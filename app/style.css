@@ -1,66 +1,318 @@
-:root { color-scheme:dark; font:15px/1.55 system-ui,sans-serif; color:#e6ecff; background:#10132a }
-* { box-sizing:border-box }
-[hidden] {display:none!important}
-body,h1,h2,p {margin:0}
-main {max-width:980px;margin:auto;padding:24px 32px}
-header,.row,nav {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-header {margin-bottom:34px;color:#afbbda}
-header b {font-size:19px;color:white}
-i {background:#88ecd3;color:#0a2832;padding:1px 6px;border-radius:9px;font-style:normal;margin-right:7px}
-#lobby {display:grid;grid-template-columns:1.12fr 1fr;gap:48px}
-form {padding:16px 0}
-aside,#drawer {background:#191e39;border:1px solid #303957;border-radius:18px;padding:22px}
-h1 {font-size:30px;margin-bottom:22px}
-h2 {font-size:18px;margin-bottom:12px;overflow-wrap:anywhere}
-label,small,p {display:block;color:#b4c0de;font-size:14px}
-label {margin:12px 0 5px}
-input:not([type=checkbox]),select,button {font:inherit;border:1px solid #404c70;border-radius:9px;color:inherit;padding:9px 12px;background:#222a4b;max-width:100%}
-input:not([type=checkbox]),select,.wide {display:block;width:100%;margin-top:6px}
-input:not([type=checkbox]),select {background:#101631;color:white}
-input {accent-color:#87edd2}
-button {cursor:pointer;font-weight:550;overflow-wrap:anywhere}
-button:hover {border-color:#8aecd4;background:#323c60}
-button:disabled {opacity:.55;cursor:default}
-:focus-visible {outline:3px solid #ffdb8b;outline-offset:2px}
-.accent,button[aria-pressed=true] {color:#082831;background:#88ecd3}
-.accent:hover {background:#afffea}
-.wide {margin:20px 0 10px;padding:13px}
-#leave {color:#ffc1bd;background:#512a40}
-form .row {margin:26px 0 10px;border-top:1px solid #343b5e;padding-top:16px}
-#recent button {width:100%;text-align:left;margin-bottom:6px}
-#recent small {overflow-wrap:anywhere}
-video {width:100%;display:block;background:#0b0f24;border-radius:10px;max-height:158px;object-fit:contain}
-meter {display:block;width:100%;margin:8px 0;accent-color:#86efcd}
-#listen {margin:8px 0}
-#status {color:#f6cd8d;overflow-wrap:anywhere}
-body.active main {max-width:none;padding:8px 12px}
-.active header {display:none}
-nav {justify-content:flex-start;gap:6px}
-nav button {font-size:14px;padding:8px 11px}
-#drawer {width:min(335px,100%);margin:10px 0 0 auto;overflow:auto;max-height:calc(100vh - 154px);padding:16px}
-#drawer p {margin:6px 0}
-#drawer article {border-top:1px solid #344261;margin-top:12px;padding-top:10px;overflow-wrap:anywhere}
-#drawer input[type=range] {padding:0}
-@media(max-width:730px){ #lobby{grid-template-columns:1fr;gap:10px}main{padding:16px}header{margin-bottom:10px} }
-
-details {margin:14px 0;border-top:1px solid #384262;padding-top:10px}
-summary {cursor:pointer;color:#b2f1e2;font-weight:600}
-#drawer button {margin:5px 5px 5px 0;padding:7px 10px;font-size:14px}
-.active #status {position:fixed;bottom:0;left:0;right:0;line-height:36px;padding:0 14px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;background:#131935}
-#drawer article small {display:block}
-#drawer article label {margin-top:5px}
-#drawer label input[type=range] {accent-color:#84f0d3}
-#drawer {scrollbar-width:thin}
-html:has(.active),body.active {height:100vh;overflow:hidden}
-body.active main {height:100%}
-@media(max-width:849px){
-    #drawer {width:100%;max-height:calc(100vh - 160px)}
-    nav {gap:5px}
-    nav button {padding:7px 8px}
+/* Jitsi Meet web palette, controls and motion. See assets/jitsi/NOTICE.txt. */
+:root {
+    color-scheme: dark;
+    font: 14px/20px Inter, "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+    color: #fff;
+    background: #141414;
+    --action: #246fe5;
+    --focus: #99bbf3;
+    --muted: #c2c2c2;
+    --line: #3d3d3d;
+    --surface: #292929;
+    --base: #141414;
+    --danger: #cb2233;
 }
-@media(max-height:650px) and (max-width:849px){
-    #drawer {max-height:calc(100vh - 152px)}
-    aside {padding:14px}
-    header {margin-bottom:8px}
-    h1 {font-size:24px;margin-bottom:14px}
+* { box-sizing: border-box; min-width: 0 }
+[hidden] { display: none !important }
+body, h1, h2, h3, p, dd { margin: 0 }
+h1 { font-size: 24px; line-height: 32px; font-weight: 600 }
+h2 { font-size: 20px; line-height: 28px; font-weight: 600 }
+h3 { font-size: 16px; line-height: 24px; font-weight: 600 }
+p, label, small { display: block; color: var(--muted); overflow-wrap: anywhere }
+button, input, select { font: inherit; color: inherit; border-radius: 6px }
+button, summary, select, input[type=checkbox], input[type=range] { cursor: pointer }
+button, .row, .brand, header, nav, footer, h2, h3, .check, .shortcuts, .previewTools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+header, .row { justify-content: space-between }
+button {
+    justify-content: center;
+    border: 0;
+    font-weight: 600;
+    min-height: 40px;
+    padding: 8px 16px;
+    background: var(--surface);
+    white-space: nowrap;
+    transition: background-color .15s, color .15s;
+}
+button.plain { background: transparent }
+button:hover:enabled, button[aria-expanded=true] { background-color: #525252 }
+button:active:enabled { background-color: var(--line) }
+button:disabled, input:disabled, select:disabled { opacity: .55; cursor: default }
+.primary { background-color: var(--action) }
+.primary:hover:enabled { background-color: #4687ed }
+.primary:active:enabled { background-color: #0056e0 }
+.danger { background-color: var(--danger) }
+.danger:hover:enabled { background-color: #e04757 }
+.danger:active:enabled { background-color: #a21b29 }
+.wide { width: 100%; margin-top: 20px }
+.icon { width: 40px; height: 40px; flex-shrink: 0; padding: 8px }
+.glyph { display: block; width: 22px; height: 22px; flex: none; filter: invert(1) }
+.icon .glyph { width: 24px; height: 24px }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+input, select { accent-color: #4687ed }
+input:not([type=checkbox],[type=range]), select {
+    width: 100%;
+    height: 40px;
+    padding: 0 10px;
+    background: var(--surface);
+    color: white;
+    border: 1px solid #525252;
+    margin-top: 6px;
+}
+input::placeholder { color: #a3a3a3 }
+input:not([type=checkbox],[type=range]):hover, select:hover { border-color: #858585 }
+input[type=checkbox] { height: 17px; width: 17px; margin: 0; flex: none }
+.check { cursor: pointer; color: #fff; font-weight: 400 }
+input[type=range] { display: block; margin: 4px 0 0; width: 100%; height: 24px }
+summary { color: var(--focus); padding: 8px 0; font-weight: 600 }
+summary:hover { color: white }
+details { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 8px }
+details p, details label { margin-top: 8px }
+.brand { font: 600 19px/24px Inter, system-ui, sans-serif; flex: none; white-space: nowrap }
+.brand span { padding: 4px 6px; background: var(--action); border-radius: 8px }
+
+/* Welcome and optional, local-only premeeting screen share the same form. */
+#lobby { min-height: 100vh; display: flex; flex-direction: column; position: relative }
+header { padding: 20px 28px; width: 100%; position: absolute; top: 0; z-index: 1 }
+header button { background-color: #ffffff30 }
+.welcome {
+    background: linear-gradient(#0003, #0006), url("assets/jitsi/welcome-background.png") center/cover #131519;
+    text-align: center;
+    padding: 112px 24px 56px;
+    min-height: clamp(425px, 55vh, 600px);
+    display: grid;
+    place-items: center;
+}
+#join { width: min(100%, 640px); margin: auto }
+#lobby:not(.preparing) h1 { font-size: 42px; line-height: 50px; font-weight: 400 }
+#intro { color: white; font-size: 18px; line-height: 26px; margin: 14px 0 28px }
+.entry { padding: 4px; display: grid; grid-template-columns: 1fr 26% auto; background: white; border-radius: 6px }
+.entry label { font-size: 0; line-height: 0 }
+.entry input:not([type=checkbox]) {
+    border: 0;
+    height: 50px;
+    font-size: 15px;
+    line-height: 22px;
+    margin: 0;
+    background: white;
+    color: #253858;
+    padding: 0 14px;
+}
+.entry input::placeholder { color: #526581 }
+.entry label + label { border-left: 1px solid #dde3eb }
+.entry input:focus-visible { outline: 2px solid #005fcc; outline-offset: -2px }
+#joinNow { background-color: #0074e0; padding-inline: 22px; border-radius: 4px }
+#joinNow:hover { background-color: #246fe5 }
+#joinNow:active { background-color: #0056e0 }
+#origin, #problem, #join .check { margin: 14px auto 0; width: fit-content; color: white; text-shadow: 0 1px 4px #040404 }
+#origin, #problem { max-width: 100%; overflow-wrap: anywhere }
+#origin.invalid, #problem:not(.notice), #check.invalid { color: #ffb6be }
+#join .check { font-size: 13px }
+#lobby:not(.preparing) { background: white }
+#history { color: #131519; width: min(688px, 100% - 40px); margin: 40px auto }
+#history h2 { font-size: 18px }
+#history .glyph { filter: none }
+#history button { color: #0056c7 }
+#history button:hover { background: #e5efff }
+#history :focus-visible { outline-color: #005fcc }
+#recent { margin-top: 16px; border-radius: 8px; background: #f2f3f4; overflow: hidden }
+#recent p { padding: 24px; color: #526581; text-align: center }
+#recent button {
+    width: 100%;
+    padding: 14px 20px;
+    gap: 16px;
+    background: transparent;
+    justify-content: space-between;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+#recent button + button { border-top: 1px solid #dce1e8 }
+#recent button:focus-visible { outline-offset: -2px }
+#recent small { color: #526581; font-size: 13px; font-weight: 400 }
+#about { color: #526581; margin: auto auto 0; text-align: center; font-size: 12px; padding: 20px }
+#privacy { color: #0056c7; padding: 4px 8px; min-height: 32px }
+#privacy:hover { background-color: #e5efff }
+#privacy:focus-visible { outline-color: #005fcc }
+dialog {
+    width: min(400px, 100vw - 32px);
+    max-height: 80vh;
+    background: var(--base);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    box-shadow: 0 4px 25px 4px #14141499;
+    padding: 20px 24px 24px;
+    margin: min(64px,10vh) auto 0;
+    animation: appear .2s ease-out;
+}
+dialog::backdrop { background: #292929bf }
+dialog h3 { margin: 16px 0 8px }
+.preparing header { position: static; background: var(--base) }
+.preparing .welcome {
+    flex: 1;
+    padding: 0;
+    background: var(--base);
+    grid-template-columns: min(40%,400px) 1fr;
+    min-height: 0;
+}
+.preparing #join { padding: 32px clamp(24px, 4vw, 50px) }
+.preparing .entry { background: transparent; display: block; padding: 0 }
+.preparing .entry label { border: none; text-align: left; font-size: 14px; line-height: 20px; margin: 18px 0 }
+.preparing .entry input { background: var(--surface); color: white; border: 1px solid #525252; height: 44px; margin-top: 6px }
+.preparing .entry input:focus-visible { outline-color: var(--focus) }
+.preparing .entry input::placeholder { color: #a3a3a3 }
+.preparing #joinNow { width: 100%; height: 44px; background-color: var(--action) }
+.preparing #joinNow:hover { background-color: #4687ed }
+.preparing #origin { font-size: 13px }
+.preparing #intro, .preparing #history, .preparing #about { display: none }
+#setup { width: min(100%, 980px); padding: 0 28px 24px 0; text-align: left; animation: appear .2s ease-out }
+#monitor {
+    background: #040404;
+    display: grid;
+    place-items: center;
+    position: relative;
+    overflow: hidden;
+    border-radius: 8px;
+    height: clamp(240px, calc(100vh - 400px), 68vh);
+}
+video { width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); position: absolute }
+.avatar { background: #6a50d3; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; color: white }
+#initial { width: 104px; height: 104px; font-size: 40px; margin-bottom: 64px }
+#initial .glyph { width: 52px; height: 52px }
+.previewTools { position: absolute; bottom: 16px; padding: 6px; border-radius: 6px; background: #141414eb }
+.previewTools .icon, .shortcuts .icon { width: 48px; height: 48px }
+:is(.previewTools,.shortcuts) [aria-pressed=false]:enabled { background: #eee }
+:is(.previewTools,.shortcuts) [aria-pressed=false]:enabled:hover { background: #ccc }
+:is(.previewTools,.shortcuts) [aria-pressed=false]:enabled .glyph { filter: none }
+#check { margin: 12px 0; min-height: 20px }
+.deviceGrid { display: grid; grid-template-columns: repeat(2,1fr); gap: 8px 16px; align-items: start }
+.deviceGrid button { align-self: end }
+meter { display: block; width: 100%; height: 12px; margin-top: 4px }
+meter::-webkit-meter-bar { background: #525252; border: 0 }
+meter::-webkit-meter-optimum-value { background: #1ec26a }
+#sample { padding: 8px }
+
+/* The native meeting surface sits between nav and the 42px status bar.
+   Electron reserves 360px for a visible panel, or hides the meeting below 850px. */
+html:has(.active), body.active { height: 100%; overflow: hidden }
+#call { height: 100vh; display: grid; grid-template-rows: auto 1fr 42px; background: var(--surface) }
+nav, #bar { background: var(--base); padding: 0 16px; flex-wrap: nowrap }
+nav { height: 56px; gap: 8px; transition: height .3s ease-in }
+nav .brand { font-size: 16px }
+#roomName { flex: 1; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; padding-left: 12px; color: #e0e0e0 }
+nav button { flex-shrink: 0; padding-inline: 12px }
+#share.live { background: #16673c }
+#share.live:hover { background: #187945 }
+#share.pending { background: #724c08 }
+#share.pending:hover { background: #92610a }
+#leave { width: 54px }
+#call.quiet nav { height: 44px }
+#call.quiet nav button:not(#tools) { opacity: 0; pointer-events: none }
+nav button, nav .brand { transition: opacity .25s, background-color .15s }
+#bar { grid-row: 3; font-size: 13px; gap: 12px }
+#bar button { min-height: 32px; padding: 4px 10px; flex: none }
+#phase { display: flex; align-items: center; gap: 8px; flex: none }
+#phase::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background-color: #f8ae1a }
+.online #phase::before { background-color: #1ec26a }
+#status { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted) }
+#bar #stop { font-size: 13px }
+#stop .glyph { height: 16px; width: 16px }
+#drawer {
+    grid-row: 2;
+    min-height: 0;
+    background: var(--base);
+    width: 360px;
+    justify-self: end;
+    display: flex;
+    flex-direction: column;
+    animation: slide .16s ease-in-out;
+}
+.drawerHeader { min-height: 60px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--line) }
+#panelTitle { flex: 1; outline: 0 }
+#panes { overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; padding: 20px 12px 24px 20px }
+#panes:has(#sharePane:not([hidden])) { scroll-padding-bottom: 60px }
+#panes > section { animation: appear .2s ease-out }
+#panes p { margin: 8px 0 16px }
+#panes h3:not(:first-child) { margin: 20px 0 12px; padding-top: 20px; border-top: 1px solid var(--line) }
+#panes label { margin-top: 14px }
+#panes article { padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+#more .shortcuts { justify-content: center; padding: 4px 0 16px; border-bottom: 1px solid var(--line); margin-bottom: 8px }
+#more > button { width: 100%; background: none; justify-content: flex-start; gap: 16px; min-height: 48px }
+#more > button:hover:enabled { background: var(--surface) }
+#more #site { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--line) }
+#more #connection { font-size: 13px }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 12px }
+dd { font-family: monospace; text-align: right; color: #ccddf9 }
+#refresh { margin-top: 20px }
+#custom { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px }
+#panes #target { color: #99bbf3 }
+#panes #guestState { color: #fff }
+#senders { padding: 14px 12px; background: var(--surface); border-radius: 6px }
+#senders dd { font-family: inherit; color: #e0e0e0 }
+#senders dd.enabled { color: #4bce88 }
+#senders dd.warning { color: #ffd18c }
+#launch { position: sticky; bottom: 0; box-shadow: 0 12px 0 12px var(--base) }
+#shareOptions { padding-bottom: 4px }
+#shareOptions :focus-visible { scroll-margin-block: 10px 72px }
+#mixPane output { float: right; color: white; font-variant-numeric: tabular-nums }
+#mixPane .volume { display: flex; align-items: flex-end; gap: 10px; margin-top: 10px }
+#mixPane .volume label { margin: 0; flex: 1 }
+#mixPane .volume button { margin: 0 0 1px; width: 36px; height: 36px; padding: 7px; flex-shrink: 0 }
+#mixPane .volume button[aria-pressed=true] { background: #e0e0e0 }
+#mixPane .volume button[aria-pressed=true] .glyph { filter: none }
+#mix article:nth-child(even) .avatar { background-color: #16673c }
+#mixPane :is(#gainHint, #shareHint) { margin: 4px 0; font-size: 13px; color: #ffd18c }
+#mix .row { justify-content: flex-start; gap: 10px }
+#mix .avatar { width: 36px; height: 36px; font-size: 16px }
+#stats dl { margin: 10px 0 0; gap: 6px; color: var(--muted) }
+#stats dd { font-family: inherit; font-variant-numeric: tabular-nums }
+#mix article label { font-size: 13px }
+#mix button { font-size: 13px; min-height: 34px; padding: 6px 10px; margin: 8px 8px 0 0; display: inline-flex; vertical-align: middle }
+#mix .glyph { width: 18px; height: 18px }
+#confirmPane .row { justify-content: flex-end; margin-top: 24px }
+@keyframes slide { from { transform: translateX(100%) } }
+@keyframes appear { from { transform: translateY(12px); opacity: .4 } }
+@media (max-width: 849px) {
+    #drawer { width: 100% }
+    #panes { padding-inline: max(20px, (100% - 480px)/2) }
+    nav .brand { display: none }
+    #roomName { padding: 0 }
+}
+@media (max-width: 720px) {
+    header { padding: 16px }
+    .preparing .welcome { display: flex; flex-direction: column-reverse; justify-content: flex-end }
+    #setup, .preparing #join { padding: 0 20px 20px }
+    .preparing #join { max-width: 440px; margin: 12px auto 0 }
+    #monitor { height: clamp(200px, 38vh, 360px) }
+    #initial { width: 80px; height: 80px; font-size: 32px }
+    nav button span { display: none }
+    nav, #bar { padding: 0 10px; gap: 6px }
+    nav button { padding: 8px }
+    #leave { width: 44px }
+}
+@media (max-width: 580px) {
+    .welcome { padding: 92px 20px 32px }
+    #lobby:not(.preparing) h1 { font-size: 32px; line-height: 40px }
+    #intro { font-size: 16px; margin: 8px 0 18px }
+    .entry { grid-template-columns: 1fr auto; gap: 4px }
+    .entry label:first-child { grid-column: 1 / -1; border-bottom: 1px solid #dde3eb }
+    .entry label + label { border: 0 }
+    #history { margin: 24px auto }
+    #recent button { flex-direction: column; align-items: start; gap: 2px }
+    #bar { font-size: 12px }
+    #status { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 17px }
+    #bar button { font-size: 13px; padding-inline: 6px }
+    #phase { font-size: 0; gap: 0 }
+    #panes { padding-inline: 16px }
+    #panes p { margin-bottom: 12px }
+    #panes h3:not(:first-child) { margin: 12px 0 8px; padding-top: 12px }
+    #panes label { margin-top: 10px }
+    #diagnostic { padding-top: 4px; margin-top: 8px }
+    #launch { margin-top: 12px }
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }
 }
