@@ -44,15 +44,40 @@ ipcRenderer.once('viewer-port', (event,name) => {
     });
     for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,release);
     window.addEventListener('blur',release);
-    function scale(value) {
+    function scale(value, anchor) {
         zoom = value === 0 ? 0 : Math.max(25,Math.min(400,value));
-        $('fit').textContent = zoom ? zoom + '%' : '适应';
+        $('fit').textContent = zoom ? Math.round(zoom) + '%' : '适应';
         $('minus').disabled = zoom === 25;
         $('plus').disabled = zoom === 400;
         canvas.style.width = zoom ? canvas.width * zoom / 100 + 'px' : '';
         canvas.style.height = zoom ? canvas.height * zoom / 100 + 'px' : '';
-        bounds(true);
+        bounds(!anchor);
+        if (anchor) {
+            const rect = canvas.getBoundingClientRect();
+            viewport.scrollBy(rect.left + anchor.u * rect.width - anchor.x,
+                rect.top + anchor.v * rect.height - anchor.y);
+        }
     }
+    canvas.addEventListener('wheel',event=>{
+        if (stopped || canvas.hidden || !event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+        const rect = canvas.getBoundingClientRect();
+        // object-fit: contain centers the decoded frame inside the fit canvas.
+        const ratio = Math.min(rect.width/canvas.width,rect.height/canvas.height);
+        const width = canvas.width*ratio, height = canvas.height*ratio;
+        const {clientX:x,clientY:y} = event;
+        const u = (x - rect.left - (rect.width-width)/2)/width;
+        const v = (y - rect.top - (rect.height-height)/2)/height;
+        if (u<0 || u>1 || v<0 || v>1) return;
+        const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+            : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? viewport.clientHeight : 1;
+        const pixels = event.deltaY*unit;
+        if (!Number.isFinite(pixels) || !pixels) return;
+        event.preventDefault();
+        const current = zoom || ratio*100;
+        if (pixels < 0 ? current >= 400 : current <= 25) return;
+        // Retain sub-percent trackpad steps. Pointer, layout and scroll use CSS pixels.
+        scale(Math.max(25,current * 2 ** (-pixels/400)),{x,y,u,v});
+    },{passive:false});
     function step(amount) {
         const current = zoom || Math.min(canvas.clientWidth/canvas.width,canvas.clientHeight/canvas.height)*100;
         scale(Math.max(25, Math.round(current/25)*25 + amount));

@@ -27,7 +27,7 @@ module.exports = async ({large,click,shot,wait})=>{
         await delay(80);
         return state();
     }
-    await resize(440,310);
+    await resize(440,312);
     for (let i=0;i<4 && !(await state()).maxY;i++) await click('plus',wc);
     const initial=await state();
     assert.ok(initial.maxX>0 && initial.maxY>0 && initial.cursor==='grab');
@@ -49,7 +49,7 @@ module.exports = async ({large,click,shot,wait})=>{
     await click('minus',wc);
     const smaller=await state();
     assert.ok(smaller.x<=smaller.maxX && smaller.y===0);
-    await resize(980,650);
+    await resize(980,652);
     const wider=await state();
     assert.ok(wider.x===0 && wider.y===0 && wider.cursor!=='grab');
     await click('fit',wc);
