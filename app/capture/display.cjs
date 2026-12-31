@@ -1,0 +1,208 @@
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { pathToFileURL } = require('node:url');
+const { sameOrigin } = require('../policy.cjs');
+
+const file = path.join(__dirname, 'display.html');
+const local = pathToFileURL(file).href;
+
+function screens(sources, displays) {
+    return sources.filter(s => /^screen:-?\d+:\d+$/.test(s.id)
+        && !(displays.length > 1 && s.id.startsWith('screen:-1:'))).map((source, i) => {
+        const display = displays.find(d => String(d.id) === source.display_id);
+        const name = (display?.label || source.name || '整屏').replace(/[\r\n&]/g, ' ').slice(0,80);
+        const size = display ? ' · ' + display.size.width + ' × ' + display.size.height : '';
+        return { source, label:(i+1) + ' · ' + name + size };
+    });
+}
+
+// Electron 45 groups getDisplayMedia and legacy chromeMediaSource requests
+// under the same permission. Never grant that permission in a remote session.
+function broker({ wc, win, origin, profile, allowed, report, ended }, electron = require('electron')) {
+    const { BrowserWindow, desktopCapturer, dialog, MessageChannelMain, screen } = electron;
+    let pending, active;
+
+    function stop(reason) {
+        const old = pending || active;
+        if (!old) return;
+        pending = active = undefined;
+        old.abort.abort();
+        if (old.window && !old.window.isDestroyed()) old.window.destroy();
+        if (old.live) {
+            if (!wc.isDestroyed() && sameOrigin(wc.getURL(),origin)) {
+                wc.send('plus-port',{origin,type:'plus-ended',id:old.id});
+            }
+            ended(reason);
+        }
+    }
+    function removed() {
+        stop('显示器配置已改变，请重新选择整屏。');
+    }
+    screen.on('display-removed', removed);
+    screen.on('display-added', removed);
+    wc.on('did-start-navigation', event => {
+        if (event.isMainFrame && !event.isSameDocument) stop();
+    });
+    wc.once('destroyed', () => {
+        screen.off('display-removed', removed);
+        screen.off('display-added', removed);
+        stop();
+    });
+    wc.ipc.handle('plus-pick', async (event, id) => {
+        const frame = event.senderFrame;
+        const valid = () => !wc.isDestroyed() && frame && frame === wc.mainFrame
+            && sameOrigin(frame.url, origin) && allowed();
+        if (pending || active || !valid() || typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return false;
+        const request = pending = { id, abort:new AbortController() };
+        const current = () => pending === request && valid();
+        try {
+            const sources = await desktopCapturer.getSources({ types:['screen'], thumbnailSize:{width:0,height:0} });
+            if (!current()) return false;
+            const list = screens(sources, screen.getAllDisplays());
+            if (!list.length) {
+                report('没有可用的整屏，请检查桌面权限或选屏门户。');
+                return false;
+            }
+            const { response } = await dialog.showMessageBox(win, {
+                message: origin + ' 将看到所选整屏，包括通知和其他窗口',
+                detail: profile?.systemAudio ? '系统声音需要另外确认。'
+                    : profile?.tone ? '将附带立体声诊断音，请先征得参会者同意。' : '仅共享画面，不采集系统声音。',
+                buttons:['取消', ...list.map(s => s.label)], defaultId:0, cancelId:0, signal:request.abort.signal
+            });
+            if (!current() || !list[response-1]) return false;
+            const { source, label } = list[response-1];
+            const hidden = request.window = new BrowserWindow({
+                show:false, webPreferences:{ sandbox:true, contextIsolation:true, nodeIntegration:false,
+                    preload:path.join(__dirname, 'display-preload.cjs'), backgroundThrottling:false,
+                    partition:'display-' + randomUUID() }
+            });
+            const page = hidden.webContents;
+            const isLocal = () => current() && !page.isDestroyed() && page.getURL() === local;
+            let used = false;
+            page.setWindowOpenHandler(() => ({ action:'deny' }));
+            page.on('will-navigate', e => e.preventDefault());
+            page.session.setPermissionCheckHandler(() => false);
+            page.session.setPermissionRequestHandler((sender, permission, done, details) => {
+                done(sender === page && isLocal() && !used && permission === 'display-capture'
+                    && details.isMainFrame && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'video');
+            });
+            page.session.setDisplayMediaRequestHandler((prompt, done) => {
+                if (!isLocal() || used || prompt.frame !== page.mainFrame || !prompt.userGesture
+                    || !prompt.videoRequested || prompt.audioRequested) {
+                    // Electron can throw after rejecting a video request without a source.
+                    try { done({}); } catch { /* denied */ }
+                    lost();
+                    return;
+                }
+                used = true;
+                done({ video:source });
+            });
+            function lost() {
+                if (pending === request || active === request) stop('整屏采集已停止。');
+            }
+            page.ipc.once('plus-ended', lost);
+            page.once('destroyed', lost);
+            page.once('render-process-gone', lost);
+            page.once('unresponsive', lost);
+            await hidden.loadFile(file);
+            if (!isLocal()) return false;
+            const { settings, constraints } = await page.executeJavaScript('window.start(' + JSON.stringify(profile || null) + ')', true);
+            if (!isLocal() || !used) return false;
+            const { port1, port2 } = new MessageChannelMain();
+            page.postMessage('plus-source', null, [port1]);
+            frame.postMessage('plus-port', { origin, type:'plus-display', id, constraints }, [port2]);
+            request.live = { label, width:settings.width, height:settings.height, fps:settings.frameRate };
+            active = request;
+            pending = undefined;
+            return true;
+        } catch {
+            if (current()) report('无法采集整屏，请检查权限和共享服务后重试。');
+            return false;
+        } finally {
+            if (pending === request) stop();
+        }
+    });
+    return { stop, get live() { return active?.live; } };
+}
+
+// Runs in the unprivileged Jitsi main frame, including for primary screen share.
+function installDisplay() {
+    const devices = navigator.mediaDevices;
+    if (!devices || !window.MediaStreamTrackGenerator) return false;
+    devices.getDisplayMedia = async () => {
+        if (!navigator.userActivation.isActive) throw new DOMException('需要主动选屏', 'NotAllowedError');
+        const id = crypto.randomUUID();
+        let constraints;
+        const port = await new Promise((resolve, reject) => {
+            function receive(event) {
+                if (event.source !== window || event.origin !== location.origin || event.data?.id !== id) return;
+                if (event.data.type === 'plus-display' && event.ports.length) {
+                    constraints = event.data.constraints;
+                    resolve(event.ports[0]);
+                } else if (event.data.type === 'plus-denied') reject(new DOMException('未选择整屏', 'NotAllowedError'));
+                else return;
+                window.removeEventListener('message', receive);
+            }
+            window.addEventListener('message', receive);
+            window.postMessage({ type:'plus-pick', id }, location.origin);
+        });
+        const video = new MediaStreamTrackGenerator({ kind:'video' });
+        const writer = video.writable.getWriter();
+        let closed = false, applying;
+        function ended(event) {
+            if (event.source === window && event.origin === location.origin
+                && event.data?.type === 'plus-ended' && event.data.id === id) close();
+        }
+        window.addEventListener('message',ended);
+        // Chromium generators cannot apply device constraints. Relay Jitsi's
+        // minimum-fps adjustment to the actual track, bounded by the preset.
+        video.getConstraints = () => structuredClone(constraints);
+        video.applyConstraints = async ({frameRate} = {}) => {
+            const min = frameRate?.min;
+            if (min === undefined) return;
+            if (closed || applying || !Number.isFinite(min) || min < 0 || min > 60) throw Error('invalid frame rate');
+            await new Promise((resolve,reject) => {
+                applying = {resolve,reject};
+                port.postMessage({type:'fps',min});
+            });
+        };
+        function close() {
+            if (closed) return;
+            closed = true;
+            port.postMessage('stop');
+            port.close();
+            writer.close().catch(() => {});
+            window.removeEventListener('pagehide', close);
+            window.removeEventListener('message',ended);
+            applying?.reject(Error('capture ended'));
+        }
+        const stop = video.stop.bind(video);
+        video.stop = () => { close(); stop(); };
+        writer.closed.then(close, close);
+        window.addEventListener('pagehide', close);
+        port.onmessageerror = close;
+        port.onmessage = async ({ data }) => {
+            if (data?.type === 'constraints' && applying) {
+                if (data.constraints) {
+                    constraints = data.constraints;
+                    applying.resolve();
+                } else applying.reject(Error('unsupported frame rate'));
+                applying = undefined;
+                return;
+            }
+            if (!data?.bytes) return close();
+            let frame;
+            try {
+                frame = new VideoFrame(data.bytes, { ...data.init, transfer:[data.bytes] });
+                await writer.write(frame);
+                if (video.readyState === 'live') port.postMessage('next');
+                else close();
+            } catch { close(); }
+            finally { frame?.close(); }
+        };
+        port.postMessage('next');
+        return new MediaStream([video]);
+    };
+    return true;
+}
+module.exports = { screens, broker, installDisplay };

@@ -1,13 +1,17 @@
-const { app, BrowserWindow, WebContentsView, globalShortcut, clipboard, desktopCapturer, dialog, ipcMain, session } = require('electron');
+const { app, BrowserWindow, WebContentsView, globalShortcut, clipboard, Menu, dialog, ipcMain, session } = require('electron');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { room, address, sameOrigin, canCapture } = require('./policy.cjs');
 const installProbe = require('./probe.cjs');
 
-const { invoke, recentRoom, bindings, preset } = require('./control.cjs');
+const { broker, installDisplay } = require('./capture/display.cjs');
+const { capability } = require('./capture/audio.cjs');
+const { profile, label, guestAddress, guestMedia, systemSession } = require('./capture/session.cjs');
+const { invoke, recentRoom, bindings } = require('./control.cjs');
 const createMedia = require('./media.cjs');
-let shareProfile = preset(), token, guestId, primaryId, started, paired, guestTimer, ownLink;
+let display, primaryDisplay, audioSession, verifiedAt, failure = '';
+let shareProfile = profile(), token, guestId, primaryId, started, paired, guestTimer, ownLink;
 function tell(wc, command, value) {
     return invoke(wc,meeting.origin,command,value);
 }
@@ -39,17 +43,45 @@ async function updateGuest(data) {
         notice = '双方正在确认共享身份';
         return;
     }
+    if (remote.bindingConfirmed === false || data.bindingConfirmed === false) return stopGuest();
+    if ((shareProfile.systemAudio || shareProfile.tone) && remote.shareAudioBlocked) {
+        Object.assign(data,guestMedia({shareAudioBlocked:true},{},false,false));
+        return failGuest('会议禁用了访客音频传输，已停止共享。');
+    }
     paired = true;
     if (!sameOrigin(share.getURL(),meeting.origin)) return stopGuest();
-    const live = await share.executeJavaScript("window.plusShare('state')");
+    const live = await Promise.race([
+        share.executeJavaScript("window.plusShare('state')"),
+        new Promise((_, reject) => setTimeout(reject,3000))
+    ]);
     if (share !== guest) return;
+    verifiedAt = performance.now();
     if (started && !live.capturing) return stopGuest();
+    const screen = display?.live;
+    if (shareProfile.systemAudio && !audioSession && (!shareProfile.video || (screen && live.video))) {
+        audioSession = systemSession({
+            wc:share, win:BrowserWindow.fromWebContents(share), origin:meeting.origin,
+            valid:() => share === guest && joined && paired && performance.now()-verifiedAt < 6000
+                && (!shareProfile.video || Boolean(display?.live)),
+            failed:reason => { if (guest === share) failGuest(reason); }
+        });
+    }
     started = live.capturing;
-    data.shareAudio = live.sound;
-    data.guestGain = live.volume;
-    const settings = live.settings || {};
-    notice = live.capturing ? '正在共享 · ' + [settings.width,settings.height].join(' × ') + ' · '
-        + (live.sound ? '诊断音' : '仅画面') : '已确认绑定 · 在共享窗口点击共享屏幕';
+    const video = Boolean(screen && live.video);
+    const audio = Boolean(live.sound && (shareProfile.tone || audioSession?.live));
+    Object.assign(data,guestMedia(remote,live,video,audio));
+    const systemAudio = Boolean(live.systemAudio && audioSession?.live);
+    const settings = screen || live.settings;
+    data.capture = { paired, video, systemAudio, requested:label(shareProfile),
+        pending:Boolean(audioSession && !systemAudio), screen, tone:shareProfile.tone && data.shareAudio };
+    const parts = [];
+    if (video) parts.push(screen.label + (settings.width ? ' · ' + settings.width + ' × ' + settings.height : ''));
+    if (systemAudio) parts.push(remote.shareAudioSender === false ? '系统声音已采集 · 发送待协商' : '系统声音');
+    else if (audioSession) parts.push('系统声音待确认');
+    else if (data.shareAudio) parts.push('诊断音');
+    else if (video) parts.push('仅画面');
+    notice = parts.length ? (video || systemAudio ? '正在共享 · ' : '') + parts.join(' · ')
+        : '已确认绑定 · 在共享窗口点击共享屏幕，或从共享菜单切换模式';
 }
 const attach = require('./bridge.cjs');
 let keys = '';
@@ -79,6 +111,9 @@ if (interaction) {
     app.commandLine.appendSwitch('ozone-override-screen-size','1440,1000');
     app.setPath('userData',path.resolve(__dirname,'../node_modules/.ui-offline'));
 }
+if (process.platform === 'linux' && !app.commandLine.hasSwitch('enable-features')) {
+    app.commandLine.appendSwitch('enable-features','WebRTCPipeWireCapturer');
+}
 const home = path.join(__dirname, 'index.html');
 const sandbox = { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true };
 let panel, primary, guest, meeting;
@@ -88,17 +123,31 @@ function state(message) {
     if (panel && !panel.isDestroyed()) panel.webContents.send('state', Boolean(primary), message);
 }
 
+function failGuest(reason) {
+    stopGuest();
+    failure = reason;
+    state(reason);
+}
+
 function stopGuest() {
+    audioSession?.stop();
+    audioSession = undefined;
+    verifiedAt = 0;
     if (primary && ownLink) tell(primary,'bind','').catch(() => {});
     ownLink = token = guestId = primaryId = undefined;
     started = paired = false;
     const old = guest;
     guest = undefined;
+    display?.stop();
+    display = undefined;
     if (old && !old.isDestroyed()) BrowserWindow.fromWebContents(old)?.destroy();
 }
 
 function leave() {
     globalShortcut.unregisterAll();
+    failure = '';
+    primaryDisplay?.stop();
+    primaryDisplay = undefined;
     stopGuest();
     if (view) panel.contentView.removeChildView(view);
     view = undefined;
@@ -177,37 +226,54 @@ function restrict(win, origin, sharing, wc) {
         ses.clearStorageData().catch(() => {});
         ses.closeAllConnections().catch(() => {});
     });
-    let selecting = false;
-    ses.setDisplayMediaRequestHandler(async (request, done) => {
-        if ((sharing && (!paired || wc !== guest)) || selecting || !trusted() || !request.userGesture || !request.videoRequested
-            || request.frame !== wc.mainFrame || !sameOrigin(request.securityOrigin, origin)) return done({});
-        selecting = true;
-        let selected;
-        try {
-            const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
-            if (sources.length && trusted() && request.frame === wc.mainFrame) {
-                const choice = dialog.showMessageBoxSync(win, {
-                    message: origin + ' 将看到所选整屏',
-                    detail: sharing && shareProfile.tone ? '附带立体声诊断音，系统声关闭' : '仅共享画面 · 系统声关闭',
-                    buttons: ['取消', ...sources.map((source, i) => (i + 1) + ' · ' + source.name)],
-                    defaultId: 0, cancelId: 0
-                });
-                selected = sources[choice - 1];
-            }
-        } catch {
-            state('无法获取屏幕，请检查桌面权限和共享服务。');
-        } finally {
-            selecting = false;
-            done(selected && trusted() && request.frame === wc.mainFrame
-                && (!sharing || (wc === guest && paired)) ? { video: selected } : {});
+    // All remote display-capture requests (including legacy desktop constraints)
+    // stay denied. The trusted broker alone can issue a one-shot screen grant.
+    const source = broker({
+        wc, win, origin, profile:sharing ? shareProfile : null, report:state,
+        allowed:() => trusted() && (sharing ? wc === guest && paired && shareProfile.video : wc === primary),
+        ended:reason => {
+            if (sharing && wc === guest) failGuest(reason || '共享已停止。');
+            else if (!sharing && wc === primary && reason) state(reason);
         }
     });
+    if (sharing) display = source;
+    else primaryDisplay = source;
+}
+
+function openGuest(options) {
+    if (!primary || !joined) return;
+    stopGuest();
+    if (options.systemAudio) {
+        const info = capability();
+        if (!info.available) return failGuest(info.reason);
+    }
+    failure = '';
+    shareProfile = options;
+    token = randomUUID();
+    guestTimer = Date.now();
+    guest = conference(true);
+}
+
+function guestMenu(win, wc) {
+    function restart(video, systemAudio) {
+        if (wc !== guest) return;
+        openGuest({ ...shareProfile, tone:false, video, systemAudio });
+    }
+    win.setMenu(Menu.buildFromTemplate([{ label:'共享', submenu:[
+        { label:'重新选屏或切换模式将重新加入访客', enabled:false },
+        { label:'仅整屏', click:() => restart(true,false) },
+        { label:'仅系统声音', click:() => restart(false,true) },
+        { label:'整屏和系统声音', click:() => restart(true,true) },
+        { type:'separator' },
+        { label:'停止共享', click:() => { if (wc === guest) stopGuest(); } }
+    ] }]));
 }
 
 function conference(sharing, setupLocalTest) {
     const target = meeting;
-    const title = sharing ? (shareProfile.tone ? '共享访客 · 诊断音' : '共享访客 · 仅画面') : '主会议';
-    const preferences = { ...sandbox, partition: 'meeting-' + randomUUID(), backgroundThrottling: false };
+    const url = sharing ? guestAddress(target,shareProfile,attach.guestAddress) : address(target,false);
+    const title = sharing ? '共享访客 · ' + label(shareProfile) : '主会议';
+    const preferences = { ...sandbox, preload:path.join(__dirname,'capture/receiver.cjs'), partition: 'meeting-' + randomUUID(), backgroundThrottling: false };
     if (!sharing) {
         view = new WebContentsView({ webPreferences: preferences });
         panel.contentView.addChildView(view);
@@ -222,10 +288,11 @@ function conference(sharing, setupLocalTest) {
     wc.on('page-title-updated', event => event.preventDefault());
     restrict(win, target.origin, sharing, wc);
     wc.on('dom-ready', () => {
-        if (sameOrigin(wc.getURL(), target.origin)) wc.executeJavaScript('(' + attach.toString() + ')(' + JSON.stringify(sharing ? {} : target.devices || {}) + ',' + createMedia.toString() + ')').catch(() => {});
+        if (sameOrigin(wc.getURL(), target.origin)) wc.executeJavaScript('(' + installDisplay.toString() + ')();(' + attach.toString() + ')(' + JSON.stringify(sharing ? {} : target.devices || {}) + ',' + createMedia.toString() + ')').catch(() => {});
     });
     if (sharing) {
         wc.setAudioMuted(true);
+        guestMenu(win,wc);
         wc.on('did-start-navigation', event => {
             if (wc === guest && paired && event.isMainFrame && !event.isSameDocument) stopGuest();
         });
@@ -236,21 +303,25 @@ function conference(sharing, setupLocalTest) {
                 state('共享访客已加载，入会后等待双方确认。');
             } catch {
                 if (!win.isDestroyed()) win.destroy();
-                state('无法初始化测试音，已关闭共享访客。');
+                state('无法初始化采集，已关闭共享访客。');
             }
         });
     }
+    if (!sharing) wc.on('did-start-navigation', event => {
+        if (wc === primary && event.isMainFrame && !event.isSameDocument) stopGuest();
+    });
     wc.on('destroyed', () => {
         if (wc === primary) leave();
         if (wc === guest) { guest = undefined; stopGuest(); }
     });
     wc.on('unresponsive', () => {
         if (wc === guest || wc === primary) stopGuest();
+        if (wc === primary) primaryDisplay?.stop();
     });
     wc.on('render-process-gone', () => sharing ? win.destroy() : leave());
     if (interaction) require('../test/interaction.cjs').intercept(wc,sharing);
     setupLocalTest?.(wc, sharing);
-    wc.loadURL(address(target, sharing)).catch(() => {
+    wc.loadURL(url).catch(() => {
         if (!wc.isDestroyed() && (sharing ? guest === wc : primary === wc)) {
             if (sharing) win.destroy(); else leave();
             state('会议加载失败，请检查地址、证书和网络。');
@@ -266,6 +337,7 @@ function bind(channel, handler) {
     });
 }
 
+app.on('before-quit', () => { stopGuest(); primaryDisplay?.stop(); });
 app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
@@ -311,9 +383,19 @@ app.whenReady().then(async () => {
             return state('正在重新连接…');
         }
         try {
+            if (command === 'reselect') {
+                if (!guest || !joined) return;
+                return openGuest(data === undefined ? shareProfile : profile(data));
+            }
+            if (command === 'device' && data?.kind === 'audiooutput' && audioSession) {
+                failGuest('音频输出正在切换，请重新授权系统声音。');
+            }
             if (command === 'shareGain') {
                 if (!guest || !paired || !Number.isFinite(data) || data < 0 || data > 2) throw Error();
-                await guest.executeJavaScript("window.plusShare('gain'," + data + ")");
+                // The updated bridge validates the paired guest and controls only
+                // the actual outbound source. Never retry a rejected gain directly.
+                if (typeof attach.guestAddress === 'function') await tell(guest,'shareGain',data);
+                else await guest.executeJavaScript("window.plusShare('gain'," + data + ")");
                 return;
             }
             const result = await invoke(primary, meeting.origin, command, data);
@@ -343,26 +425,30 @@ app.whenReady().then(async () => {
                 if (wc !== primary) return;
                 data.owners = bindings([...data.members, {id:data.id,link:ownLink}]);
                 data.self = paired ? guestId : undefined;
+                const verifiedGuest = guest;
                 await tell(wc,'mix',{owners:data.owners,self:guestId}).catch(() => {});
+                if (verifiedGuest !== guest) return;
             }
             if (wc !== primary) return;
             panel.webContents.send('media', { ...data, members: data.members || [], room: meeting.origin,
                 keys, recent: recentRoom(meeting), sharing: Boolean(guest),
-                message: notice || (joined ? '已入会 · 系统声关闭' : '等待入会 · 在会议页登录或以访客加入，失败时打开控制台重连') });
+                primaryScreen:primaryDisplay?.live, captureError:failure,
+                systemAudioCapability:{ ...capability(), verified:audioSession?.live === true },
+                message: notice || failure || (primaryDisplay?.live ? '主会议正在共享 · ' + primaryDisplay.live.label : '')
+                    || (joined ? '已入会 · 系统声关闭' : '等待入会 · 在会议页登录或以访客加入，失败时打开控制台重连') });
             notice = '';
         } catch { if (wc === primary) state('读取会议状态失败，请尝试重新连接。'); } finally { pending = false; }
     }, 900);
     bind('share', options => {
         if (!primary || !joined) return;
         if (guest) return BrowserWindow.fromWebContents(guest)?.focus();
-        try { shareProfile = preset(options); } catch { return state('请检查共享尺寸和帧率'); }
-        token = randomUUID();
-        guestTimer = Date.now();
-        guest = conference(true);
+        try { openGuest(profile(options)); } catch { state('请检查共享模式、尺寸和帧率'); }
     });
     bind('stop', stopGuest);
     bind('leave', async () => {
         const old = primary;
+        stopGuest();
+        primaryDisplay?.stop();
         if (old && joined) await Promise.race([tell(old,'hangup').catch(() => {}), new Promise(r => setTimeout(r,400))]);
         if (primary === old) leave();
     });
