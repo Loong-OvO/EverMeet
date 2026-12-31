@@ -1,0 +1,10 @@
+body { margin:0; background:#101826; color:#f0f6ff; font:16px/1.55 system-ui,sans-serif }
+main { max-width:560px; margin:5vh auto; padding:24px }
+h1 { letter-spacing:-1px }
+p { color:#bbcade }
+input,button { font:inherit; padding:12px; border-radius:9px; margin:6px 0 16px; border:1px solid #627089 }
+input { display:block; width:100%; box-sizing:border-box; color:inherit; background:#192638 }
+button { background:#84dfce; color:#102a30; cursor:pointer; font-weight:600 }
+button:hover { background:#befff4 }
+#leave { background:#ffc0b5 }
+#status { color:#ffda90 }

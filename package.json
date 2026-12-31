@@ -1,0 +1,17 @@
+{
+  "name": "jitsi-plus",
+  "version": "0.1.0-preview.1",
+  "private": true,
+  "description": "Independent desktop meeting client for Jitsi Meet",
+  "author": "Jitsi Plus contributors",
+  "main": "app/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "smoke": "electron . --smoke"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  }
+}

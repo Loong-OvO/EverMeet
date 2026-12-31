@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Jitsi Plus</title>
+<link rel="stylesheet" href="style.css">
+<main>
+<h1>Jitsi Plus</h1>
+<p>输入你信任的 Jitsi Meet 会议地址。主持人和访客均使用会议网页入会。</p>
+<form>
+<label>HTTPS 会议链接<input required type="url" placeholder="https://meet.example.org/Room" id="url"></label>
+<label>昵称<input required maxlength="48" id="name" autocomplete="off"></label>
+<button>打开会议</button>
+</form>
+<p id="status" role="status"></p>
+<section hidden>
+<button id="share">打开共享访客 · 测试音</button>
+<button id="stop">断开共享访客</button>
+<button id="leave">退出全部会议</button>
+<p>主端入会后再打开共享访客。在访客网页点击共享屏幕后，选中的画面将附带低音量左右声道测试音。请先征得参会者同意。</p>
+</section>
+<p>系统声音已禁用，当前无法保证排除会议回放。共享前请检查屏幕上的敏感内容。</p>
+</main>
+<script src="ui.js"></script>
+</html>

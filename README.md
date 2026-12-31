@@ -1,11 +1,21 @@
 # Jitsi Plus
 
-An independent desktop client for Jitsi Meet, designed for small groups that switch between sharing notes, watching videos and playing games.
+独立的 Jitsi Meet 桌面原型，使用目标部署提供的网页。当前优先验证 [双连接互通 #1](https://github.com/Loong-OvO/jitsi-plus/issues/1)。[需求](docs/requirements.md) · [架构草案](docs/architecture.md) · [路线图](docs/roadmap.md)
 
-**规划阶段** | [开发看板](https://github.com/users/Loong-OvO/projects/2) | [里程碑](https://github.com/Loong-OvO/jitsi-plus/milestones) | [需求](docs/requirements.md) | [架构](docs/architecture.md) | [路线图](docs/roadmap.md)
+## 启动
 
-在同一个会议里，你应该能把朋友的游戏声调低，同时听清他在说什么。Jitsi Plus 计划把麦克风与共享声音分开传送，让每位听众自己决定两路音量。朋友用原版网页加入时，只需能正常看到画面、听到两路声音。
+Windows 或 Linux x64，使用 Node.js 24 和 npm。运行 `npm ci`、`npm test`、`npm start`。首次启动需下载 Electron。Linux 需要图形会话及可用的 Chromium 沙箱。
 
-首版面向 Windows 和 Linux，优先做整屏与系统声音共享。仓库目前只有设计与任务跟踪，尚无可运行客户端或安装包。
+仅输入可信 HTTPS 房间链接，如 `https://meet.example.org/Room`，去掉查询参数、片段和凭据。主会议使用网页的预入会、登录、麦克风、摄像头、共享屏幕和挂断按钮。昵称通过片段预填，可在网页确认。麦摄请求须在系统对话框中同意。系统声音关闭，即使网页显示共享音频选项也不会采集回放。
 
-This is an unofficial project, not affiliated with or endorsed by Jitsi or 8x8.
+## 双连接实验
+
+1. 在获准测试的房间，主持人在主端登录开会。用另一台设备的原版网页以访客身份加入，双方戴耳机。确认人声正常，在网页连接统计中记录是否为 P2P。
+2. 取得同意后，在启动面板打开共享访客。它使用独立临时存储，禁止麦摄，播放静音。按部署策略用访客身份入会，若需大厅批准由主持人放行。拒绝时关闭访客窗口。在网页记录第三端出现时切换至 JVB 的时刻、声音中断和恢复情况。
+3. 在共享访客网页点共享屏幕，确认整屏。该窗口在 getDisplayMedia 返回的视频流中加入独立 Web Audio 测试轨，左 440 Hz、右 880 Hz 交替。原版网页应看到动态画面并同时听清主端人声和测试音。用网页参与者音量逐一归零，确认只有对应声音消失，无重复。检查接收端 WebRTC 统计中的音轨、声道和帧率。记录实际结果，不能从发送端配置推断立体声。
+4. 停止共享并断开访客，检查测试音停止、人声保持、是否恢复 P2P。重复共享、踢出访客、关闭主窗口，再用第二台客户端同时共享。退出全部会议会销毁两个窗口。网页内挂断后请同时关闭窗口。
+5. 对比两端角色和匿名域，确认访客没有主持权限。部署若自动授予主持权、禁用匿名或忽略 URL 配置，须单独记录。提交结果时隐去域名、房间、身份、地址、凭据和原始日志。
+
+`npm run smoke` 在本机启动 Electron，检查界面和分区隔离，用画布代替选屏，通过一对本地 WebRTC 连接检查视频解码、测试音能量和停止释放。无显示器的 Linux 可用 `node_modules/.bin/electron --headless --ozone-platform=headless --disable-gpu --alsa-output-device=null . --smoke`。这项测试不连接 Jitsi。
+
+当前验证源为合成测试音，尚未验证生产部署、真机屏幕、网页互通、SSO 和跨平台回送排除。仅支持同源导航，跨域登录和弹窗受限。Wayland 依赖系统门户。独立增益、自动绑定与断线清理仍待开发。
