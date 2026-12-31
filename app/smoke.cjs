@@ -66,7 +66,7 @@ module.exports = async (panel, probe, { conference, setRoom }) => {
         });
         windows.push(win);
         await ready;
-        const page = win.webContents;
+        const page = win;
         assert.equal(await page.executeJavaScript("typeof window.meeting + '/' + typeof require"), 'undefined/undefined');
         return page;
     }
@@ -82,6 +82,6 @@ module.exports = async (panel, probe, { conference, setRoom }) => {
         assert.equal(await guest.executeJavaScript("navigator.mediaDevices.getUserMedia({audio:true}).then(()=>false,()=>true)"), true);
         return await guest.executeJavaScript('(' + mediaTest.toString() + ')(' + probe.toString() + ')', true);
     } finally {
-        windows.forEach(win => { if (!win.isDestroyed()) win.destroy(); });
+        windows.forEach(win => { if (!win.isDestroyed()) win.close(); });
     }
 };

@@ -1,32 +1,48 @@
-const { app, BrowserWindow, desktopCapturer, dialog, ipcMain, session } = require('electron');
+const { app, BrowserWindow, WebContentsView, clipboard, desktopCapturer, dialog, ipcMain, session } = require('electron');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { room, address, sameOrigin, canCapture } = require('./policy.cjs');
 const installProbe = require('./probe.cjs');
 
+const { invoke, recentRoom } = require('./control.cjs');
+const attach = require('./bridge.cjs');
+let view, pending = false, joined = false, notice = '';
+function layout(top, side) {
+    if (!view || !Number.isInteger(top) || top < 42 || top > 300) return;
+    const [width,height] = panel.getContentSize();
+    view.setVisible(!side || width >= 850);
+    view.setBounds({ x: 0, y: top, width: width - (side && width >= 850 ? 360 : 0), height: Math.max(1,height-top-42) });
+}
+
 const home = path.join(__dirname, 'index.html');
 const sandbox = { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true };
 let panel, primary, guest, meeting;
 
 function state(message) {
+    if (primary) notice = message;
     if (!panel.isDestroyed()) panel.webContents.send('state', Boolean(primary), message);
 }
 
 function stopGuest() {
-    guest?.destroy();
+    if (guest && !guest.isDestroyed()) guest.close({ waitForBeforeUnload: false });
     guest = undefined;
 }
 
 function leave() {
     stopGuest();
-    primary?.destroy();
+    if (view) panel.contentView.removeChildView(view);
+    view = undefined;
+    const old = primary;
+    primary = undefined;
+    if (old && !old.isDestroyed()) old.close({ waitForBeforeUnload: false });
+    joined = false;
+    notice = '';
     primary = meeting = undefined;
     state('会议窗口已关闭');
 }
 
-function restrict(win, origin, sharing) {
-    const wc = win.webContents;
+function restrict(win, origin, sharing, wc) {
     const ses = wc.session;
     const trusted = () => !wc.isDestroyed() && sameOrigin(wc.getURL(), origin);
     ses.on('will-download', event => event.preventDefault());
@@ -112,13 +128,23 @@ function restrict(win, origin, sharing) {
 function conference(sharing, setupLocalTest) {
     const target = meeting;
     const title = sharing ? '共享访客 · 静音接收 · 测试音' : '主会议';
-    const win = new BrowserWindow({
+    const preferences = { ...sandbox, partition: 'meeting-' + randomUUID(), backgroundThrottling: false };
+    if (!sharing) {
+        view = new WebContentsView({ webPreferences: preferences });
+        panel.contentView.addChildView(view);
+        view.setVisible(false);
+        panel.maximize();
+    }
+    const win = sharing ? new BrowserWindow({
         width: 1100, height: 760, title: title + ' | ' + target.origin,
-        webPreferences: { ...sandbox, partition: 'meeting-' + randomUUID(), backgroundThrottling: false }
+        webPreferences: preferences
+    }) : panel;
+    const wc = sharing ? win.webContents : view.webContents;
+    wc.on('page-title-updated', event => event.preventDefault());
+    restrict(win, target.origin, sharing, wc);
+    wc.on('dom-ready', () => {
+        if (sameOrigin(wc.getURL(), target.origin)) wc.executeJavaScript('(' + attach.toString() + ')(' + JSON.stringify(sharing ? {} : target.devices || {}) + ')').catch(() => {});
     });
-    win.on('page-title-updated', event => event.preventDefault());
-    const wc = win.webContents;
-    restrict(win, target.origin, sharing);
     if (sharing) {
         wc.setAudioMuted(true);
         wc.on('dom-ready', async () => {
@@ -132,19 +158,19 @@ function conference(sharing, setupLocalTest) {
             }
         });
     }
-    win.on('closed', () => {
-        if (win === primary) leave();
-        if (win === guest) guest = undefined;
+    wc.on('destroyed', () => {
+        if (wc === primary) leave();
+        if (wc === guest) guest = undefined;
     });
-    wc.on('render-process-gone', () => win.destroy());
+    wc.on('render-process-gone', () => sharing ? win.destroy() : leave());
     setupLocalTest?.(wc, sharing);
     wc.loadURL(address(target, sharing)).catch(() => {
-        if (!win.isDestroyed()) {
-            win.destroy();
+        if (!wc.isDestroyed()) {
+            if (sharing) win.destroy(); else leave();
             state('会议加载失败，请检查地址、证书和网络。');
         }
     });
-    return win;
+    return wc;
 }
 
 function bind(channel, handler) {
@@ -158,25 +184,66 @@ app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
     panel = new BrowserWindow({
-        width: 720, height: 700,
+        width: 1000, height: 795, minWidth: 400, minHeight: 490, autoHideMenuBar: true,
         webPreferences: { ...sandbox, preload: path.join(__dirname, 'preload.cjs') }
     });
     panel.webContents.on('will-navigate', event => event.preventDefault());
     panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    panel.on('closed', () => { leave(); app.quit(); });
-    bind('join', (url, name) => {
-        if (primary) return primary.focus();
+    panel.on('close', leave);
+    panel.on('closed', () => app.quit());
+    session.defaultSession.setPermissionRequestHandler((sender, perm, done, details) => {
+        done(sender === panel.webContents && !primary && sender.getURL() === pathToFileURL(home).href
+            && canCapture(false, perm, details));
+    });
+    bind('layout', layout);
+    bind('join', (url, name, options) => {
+        if (primary) return panel.focus();
         try {
             meeting = room(url, name);
+            meeting.remember = options?.remember === true;
+            meeting.devices = options?.devices;
             primary = conference(false);
             state('请在主会议中完成登录或访客入会，结束时点击退出全部会议。');
         } catch {
             state('请输入完整 HTTPS 房间链接和昵称，请移除查询参数、片段及凭据。');
         }
     });
+    bind('control', async (command, data) => {
+        if (!primary) return;
+        if (command === 'invite') {
+            clipboard.writeText(meeting.href);
+            return state('已复制房间链接');
+        }
+        if (command === 'retry') {
+            const target = meeting;
+            leave();
+            meeting = target;
+            primary = conference(false);
+            return state('正在重新连接…');
+        }
+        try {
+            const result = await invoke(primary, meeting.origin, command, data);
+            if (command === 'devices') panel.webContents.send('devices', result);
+        } catch { state('操作失败，请检查会议连接或使用会议页内控制。'); }
+    });
+    setInterval(async () => {
+        if (pending || !primary) return;
+        pending = true;
+        const wc = primary;
+        try {
+            const data = await invoke(wc, meeting.origin, 'state', meeting.devices).catch(() => ({ joined:false }));
+            if (wc !== primary || panel.isDestroyed()) return;
+            if (joined && !data.joined) stopGuest();
+            joined = data.joined;
+            panel.webContents.send('media', { ...data, members: data.members || [], room: meeting.origin,
+                recent: recentRoom(meeting), sharing: Boolean(guest),
+                message: notice || (joined ? '已入会 · 系统声关闭' : '等待入会 · 在会议页登录或以访客加入，失败时打开控制台重连') });
+            notice = '';
+        } finally { pending = false; }
+    }, 900);
     bind('share', () => {
         if (!primary) return;
-        if (guest) return guest.focus();
+        if (guest) return BrowserWindow.fromWebContents(guest)?.focus();
         guest = conference(true);
     });
     bind('stop', stopGuest);

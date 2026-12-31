@@ -1,25 +1,51 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; media-src blob:; form-action 'none'; base-uri 'none'">
 <title>Jitsi Plus</title>
 <link rel="stylesheet" href="style.css">
 <main>
-<h1>Jitsi Plus</h1>
-<p>输入你信任的 Jitsi Meet 会议地址。主持人和访客均使用会议网页入会。</p>
+<header><b><i>＋</i> Jitsi Plus</b><span id="clock">本地设备</span></header>
+<div id="lobby">
 <form>
-<label>HTTPS 会议链接<input required type="url" placeholder="https://meet.example.org/Room" id="url"></label>
-<label>昵称<input required maxlength="48" id="name" autocomplete="off"></label>
-<button>打开会议</button>
+<h1>加入会议</h1>
+<label>会议链接<input required type="url" placeholder="https://meet.example.org/Room" id="url" autocomplete="off"></label>
+<small id="origin">仅访问你信任的 HTTPS 会议站点</small>
+<label>你的昵称<input required maxlength="48" id="name" autocomplete="off" placeholder="参会时显示"></label>
+<label class="check"><input type="checkbox" id="remember">在本机记住普通房间路径及昵称</label>
+<button class="accent wide">进入等候与登录页 →</button>
+<p>默认关闭麦克风与摄像头。主持人可在会议页登录，访客按房间规则入会。</p>
+<div class="row"><strong>最近房间</strong><button type="button" id="clear">清除</button></div>
+<div id="recent"></div>
 </form>
-<p id="status" role="status"></p>
-<section hidden>
-<button id="share">打开共享访客 · 测试音</button>
-<button id="stop">断开共享访客</button>
-<button id="leave">退出全部会议</button>
-<p>主端入会后再打开共享访客。在访客网页点击共享屏幕后，选中的画面将附带低音量左右声道测试音。请先征得参会者同意。</p>
+<aside>
+<h2>会前检查</h2>
+<video muted playsinline autoplay id="preview"></video>
+<meter min="0" max="1" value="0" aria-label="麦克风电平" id="level"></meter>
+<div class="row"><button id="micTest">测试麦克风</button><button id="camTest">预览摄像头</button></div>
+<label>麦克风<select id="audioinput"></select></label>
+<label>摄像头<select id="videoinput"></select></label>
+<label>扬声器<select id="audiooutput"></select></label>
+<button id="listen">播放提示音</button>
+<small id="check">点击检查时请求权限，进入会议即释放设备。</small>
+</aside>
+</div>
+<section hidden id="call">
+<nav>
+<button id="mic" disabled>麦克风</button><button id="camera" disabled>摄像头</button>
+<button id="people">成员</button><button id="chat">聊天</button><button id="invite">邀请</button>
+<button id="share" class="accent">共享</button><button id="stop" hidden>停止共享</button>
+<button id="tools" aria-expanded="false">控制台</button><button id="leave">离会</button>
+</nav>
+<div id="drawer" hidden>
+<h2 id="roomName"></h2>
+<p id="connection"></p>
+<button id="retry">重新连接</button>
+<details><summary>切换会议设备</summary><button id="refresh">读取会议设备</button><div id="devices"></div></details>
+<div id="mix"></div>
+</div>
 </section>
-<p>系统声音已禁用，当前无法保证排除会议回放。共享前请检查屏幕上的敏感内容。</p>
+<p id="status" role="status"></p>
 </main>
 <script src="ui.js"></script>
 </html>

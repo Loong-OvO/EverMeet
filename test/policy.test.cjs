@@ -38,3 +38,11 @@ test('only primary main frame can request camera and microphone approval', () =>
     assert.equal(canCapture(false, 'media', { ...details, mediaTypes: ['other'] }), false);
     assert.equal(canCapture(false, 'geolocation', details), false);
 });
+
+test('recent list needs opt in and excludes complex routes and credentials', () => {
+    const { recentRoom } = require('../app/control.cjs');
+    const simple = room(origin + '/Team', 'A');
+    assert.equal(recentRoom(simple), undefined);
+    assert.deepEqual(recentRoom({ ...simple, remember:true, devices:{ audio:'private' } }), { href:simple.href, name:'A' });
+    assert.equal(recentRoom({ ...room(origin + '/tenant/secret', 'A'), remember:true }), undefined);
+});
