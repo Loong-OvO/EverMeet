@@ -172,7 +172,21 @@ function attach(preferred, createMedia) {
                 }))
             };
         }
+        const hasDesktop = () => room.getLocalTracks().some(media.isScreen)
+            || Boolean(store.getState()['features/base/tracks']?.some(t =>
+                t.local && t.jitsiTrack?.getVideoType?.() === 'desktop' && !t.jitsiTrack.isMuted()));
         switch (command) {
+        case 'hasDesktop': return hasDesktop();
+        case 'primaryShare': {
+            // Use the web client's own startScreenShareFlow, including its
+            // moderator/disabled checks. Do not synthesize a generic keypress.
+            const state = store.getState();
+            const action = state['features/keyboard-shortcuts']?.shortcuts?.get('D');
+            if (active.role === 'guest' || hasDesktop()
+                || action?.helpDescription !== 'keyboardShortcuts.toggleScreensharing') throw Error('no desktop action');
+            action.handler();
+            return;
+        }
         case 'mic': return void client.toggleAudioMuted();
         case 'camera': return void client.toggleVideoMuted();
         case 'people':

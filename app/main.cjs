@@ -141,6 +141,7 @@ function stopGuest() {
 }
 
 function leave() {
+    restarting = undefined;
     globalShortcut.unregisterAll();
     failure = '';
     primaryDisplay?.stop();
@@ -226,21 +227,26 @@ function restrict(win, origin, sharing, wc) {
     // All remote display-capture requests (including legacy desktop constraints)
     // stay denied. The trusted broker alone can issue a one-shot screen grant.
     const source = broker({
-        wc, win, origin, profile:sharing ? shareProfile : null, report:state,
+        wc, win, origin, profile:sharing ? shareProfile : null, report:reason => {
+            if (wc !== (sharing ? guest : primary)) return;
+            if (!sharing) failure = reason;
+            state(reason);
+        },
         allowed:() => trusted() && joined && (sharing
             ? wc === guest && paired && shareProfile.video && performance.now()-verifiedAt < 6000
-            : wc === primary),
+            : wc === primary && !guest),
         ended:reason => {
             if (sharing && wc === guest) failGuest(reason || '共享已停止。');
             else if (!sharing && wc === primary && reason) state(reason);
         }
-    }, interaction ? { ...require('electron'), ...require('../test/canvas-display.cjs')() } : undefined);
+    }, interaction ? { ...require('electron'), ...require('../test/canvas-display.cjs')(undefined,() => require('../test/interaction.cjs').choice ?? 1) } : undefined);
     if (sharing) display = source;
     else primaryDisplay = source;
 }
 
 function openGuest(options) {
     if (!primary || !joined) return;
+    if (primaryDisplay?.busy || restarting) return state('请先停止当前共享。');
     if (options.systemAudio && interaction) return state('离线界面测试不采集系统声音。');
     if (options.systemAudio) {
         const info = capability();
@@ -252,6 +258,44 @@ function openGuest(options) {
     token = randomUUID();
     guestTimer = Date.now();
     guest = conference(true);
+}
+
+let restarting;
+async function startPrimary(options, reselect = false) {
+    const source = primaryDisplay;
+    const wc = primary;
+    if (guest || !joined || !source || restarting || (reselect ? !source.live : source.busy)) return;
+    failure = '';
+    try {
+        if (reselect) {
+            source.stop();
+            restarting = source;
+            // Wait for the web client to remove its old desktop track before
+            // calling its toggle. A late stop or navigation cancels the restart.
+            for (let i=0;i<20;i++) {
+                await new Promise(r => setTimeout(r,150));
+                if (restarting !== source || wc !== primary || !joined || guest) return;
+                if (!await tell(wc,'hasDesktop')) break;
+                if (i === 19) throw Error('desktop still active');
+            }
+            if (restarting !== source || wc !== primary || !joined || guest) return;
+        }
+        if (source.busy) return;
+        source.arm(options);
+        await tell(wc,'primaryShare');
+    } catch {
+        if (source === primaryDisplay && !source.live && (!reselect || restarting === source)) {
+            source.stop();
+            failure = '无法启动选屏，请使用会议网页的共享屏幕。';
+            state(failure);
+        }
+    } finally {
+        if (restarting === source) restarting = undefined;
+    }
+}
+function stopPrimary() {
+    restarting = undefined;
+    primaryDisplay?.stop();
 }
 
 function guestMenu(win, wc) {
@@ -397,9 +441,11 @@ app.whenReady().then(async () => {
             return state('正在重新连接…');
         }
         try {
-            if (command === 'stopPrimary') return primaryDisplay?.stop();
+            if (command === 'stopPrimary') return stopPrimary();
             if (command === 'reselect') {
-                if (!guest || !joined) return;
+                if (!joined) return;
+                if (data?.independent === false) return startPrimary(profile(data),true);
+                if (!guest) return;
                 return openGuest(data === undefined ? shareProfile : profile(data));
             }
             if (command === 'device' && data?.kind === 'audiooutput' && audioSession) {
@@ -428,7 +474,7 @@ app.whenReady().then(async () => {
             const data = joined ? snapshot : {joined:false};
             if (!joined) {
                 if (guest) stopGuest();
-                primaryDisplay?.stop();
+                stopPrimary();
             }
             if (data.joined) {
                 const currentGuest = guest;
@@ -447,7 +493,8 @@ app.whenReady().then(async () => {
             if (wc !== primary) return;
             panel.webContents.send('media', { ...data, members: data.members || [], room: meeting.origin,
                 keys, recent: recentRoom(meeting), sharing: Boolean(guest), shareMode:guest ? label(shareProfile) : '',
-                primaryScreen:primaryDisplay?.live, captureError:failure,
+                primaryScreen:primaryDisplay?.live, primaryPending:Boolean(restarting || (primaryDisplay?.busy && !primaryDisplay.live)),
+                captureError:failure,
                 systemAudioCapability:{ ...capability(), verified:audioSession?.live === true },
                 message: notice || failure });
             notice = '';
@@ -462,7 +509,12 @@ app.whenReady().then(async () => {
     bind('share', options => {
         if (!primary || !joined) return;
         if (guest) return BrowserWindow.fromWebContents(guest)?.focus();
-        try { openGuest(profile(options)); } catch { state('请检查共享模式、尺寸和帧率'); }
+        if (!options) return;
+        try {
+            const target = profile(options);
+            if (options?.independent === false) return startPrimary(target);
+            openGuest(target);
+        } catch { state('请检查共享模式和画质设置。'); }
     });
     bind('stop', stopGuest);
     bind('leave', async () => {

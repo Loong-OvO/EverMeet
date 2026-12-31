@@ -6,6 +6,8 @@ const { capability, capture } = require('./audio.cjs');
 function profile(options = {}) {
     const { video = true, systemAudio = false } = options;
     const quality = preset(options);
+    if (options.independent !== undefined && typeof options.independent !== 'boolean') throw Error('invalid sharing mode');
+    if (options.independent === false && (!video || systemAudio || quality.tone)) throw Error('screen only');
     if (typeof video !== 'boolean' || typeof systemAudio !== 'boolean'
         || (!video && !systemAudio) || (quality.tone && systemAudio)) throw Error('invalid capture mode');
     return { ...quality, video, systemAudio };
@@ -37,7 +39,7 @@ function guestMedia(remote, live, video, audio) {
     const result = { shareCapturing:video, shareAudio:audio };
     if (Number.isFinite(remote.guestGain)) result.guestGain = remote.guestGain;
     else if (Number.isFinite(live.volume)) result.guestGain = live.volume;
-    for (const key of ['shareGainAvailable','shareAudioBlocked','shareAudioSender','screenSender','frameRateConfigured']) {
+    for (const key of ['shareGainAvailable','shareAudioBlocked','shareAudioSender','screenSender','frameRateConfigured','bitrateConfigured']) {
         if (typeof remote[key] === 'boolean') result[key] = remote[key];
     }
     if (Number.isInteger(remote.requestedFps)) result.requestedFps = remote.requestedFps;

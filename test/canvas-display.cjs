@@ -21,6 +21,8 @@ module.exports = function canvasDisplay(granted = () => {}, choose = () => 1) {
                 devices.getDisplayMedia = async options => {
                     await request(options).catch(() => {});
                     const canvas = document.createElement('canvas');
+                    canvas.width = 960;
+                    canvas.height = 540;
                     const ctx = canvas.getContext('2d');
                     setInterval(()=>ctx.fillRect(0,0,10,10),40);
                     const stream = canvas.captureStream(20);

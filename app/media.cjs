@@ -110,6 +110,42 @@ function createMedia() {
     function isScreen(t) {
         return t.getVideoType?.() === 'desktop' && !t.isMuted() && t.getTrack?.()?.readyState !== 'ended';
     }
+    // Never increase an existing server limit. A single aggregate cap is
+    // ambiguous on simulcast, so leave layered senders under Jitsi's control.
+    let limited;
+    function releaseLimit() {
+        const old = limited;
+        limited = undefined;
+        if (!old) return;
+        const restore = async () => {
+            const params = old.sender.getParameters();
+            if (params.encodings?.length !== 1 || params.encodings[0].maxBitrate !== old.cap) return;
+            const entry = params.encodings[0];
+            if (old.previous === undefined) delete entry.maxBitrate;
+            else entry.maxBitrate = old.previous;
+            await old.sender.setParameters(params);
+        };
+        old.pending.finally(restore).catch(() => {});
+    }
+    function limitRate(sender, track, kbps) {
+        const cap = kbps * 1000;
+        if (limited && (limited.sender !== sender || limited.track !== track || limited.cap !== cap)) releaseLimit();
+        if (!Number.isInteger(kbps) || kbps < 100 || kbps > 50000 || !sender) return;
+        try {
+            const params = sender.getParameters();
+            if (params.encodings?.length !== 1) return false;
+            const entry = params.encodings[0];
+            const previous = entry.maxBitrate;
+            if (previous <= cap) return true;
+            if (limited?.busy) return;
+            entry.maxBitrate = cap;
+            const request = {sender,track,previous,cap,busy:true};
+            request.pending = sender.setParameters(params).catch(() => {}).finally(() => { request.busy = false; });
+            limited = request;
+            // Verify by reading the negotiated encoding on the next poll.
+            return false;
+        } catch { return false; }
+    }
     function local(room, guest) {
         const audio = room.getLocalAudioTrack?.();
         const mic = !guest && audio && audio !== desktopAudio() ? audio : undefined;
@@ -120,8 +156,7 @@ function createMedia() {
                 && (!mic._streamEffect || gainOf(mic) || noisePath(mic))),
             desktop:Boolean(screen)
         };
-        if (!guest) return result;
-        const capture = window.plusShare?.('state');
+        const capture = guest ? window.plusShare?.('state') : undefined;
         const link = room.getActivePeerConnection?.();
         const pc = link?.peerconnection || link;
         const transceivers = pc?.getTransceivers?.();
@@ -134,22 +169,28 @@ function createMedia() {
                 && t.sender.getParameters().encodings?.some(e => e.active !== false));
         };
         // A negotiated sender is not proof of reception. Only inbound stats describe the receiver.
-        result.shareAudioBlocked = blocked;
-        result.shareAudioSender = !blocked && sender(share);
-        result.screenSender = sender(screen);
-        result.guestGain = Number.isFinite(capture?.volume) ? capture.volume : gainOf(share)?.value;
-        result.shareGainAvailable = Boolean(!blocked && share && share === audio && !share.isMuted()
-            && (Number.isFinite(capture?.volume) || (share.setEffect && (!share._streamEffect || gainOf(share)))));
+        if (guest) {
+            result.shareAudioBlocked = blocked;
+            result.shareAudioSender = !blocked && sender(share);
+            result.guestGain = Number.isFinite(capture?.volume) ? capture.volume : gainOf(share)?.value;
+            result.shareGainAvailable = Boolean(!blocked && share && share === audio && !share.isMuted()
+                && (Number.isFinite(capture?.volume) || (share.setEffect && (!share._streamEffect || gainOf(share)))));
+        }
         const video = screen?.getTrack?.();
+        const target = video?.plusTarget;
+        result.screenSender = sender(screen);
+        const outgoing = video && transceivers?.find(t => t.sender.track === video)?.sender;
+        result.bitrateConfigured = limitRate(outgoing,video,target?.kbps);
+        if (!guest && !target) return result;
         const fps = video?.getConstraints?.().frameRate;
         const requested = fps?.max ?? fps?.ideal ?? fps;
         if (Number.isInteger(requested) && requested >= 1 && requested <= 60) {
             result.requestedFps = requested;
             try {
                 // ScreenObtainer overwrites the capture adapter's detail hint even for an 8 fps document.
-                if ('contentHint' in video) video.contentHint = requested < 15 ? 'detail' : 'motion';
-                if (lastProfile !== requested && room.setDesktopSharingFrameRate?.(requested)) lastProfile = requested;
-                result.frameRateConfigured = lastProfile === requested;
+                if ('contentHint' in video) video.contentHint = target?.hint || (requested < 15 ? 'detail' : 'motion');
+                if (lastProfile !== video && room.setDesktopSharingFrameRate?.(requested)) lastProfile = video;
+                result.frameRateConfigured = lastProfile === video;
             } catch { result.frameRateConfigured = false; }
         }
         return result;
@@ -280,6 +321,7 @@ function createMedia() {
         for (const el of routes.keys()) restore(el);
         levels.clear();
         previous.clear();
+        releaseLimit();
         ++sampling;
         lastRoom = lastMix = lastProfile = connectionKey = undefined;
         duckUntil = 0;

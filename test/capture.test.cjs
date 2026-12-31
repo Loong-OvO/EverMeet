@@ -13,7 +13,7 @@ const origin = 'https://meet.invalid';
 const target = room(origin+'/room','A+B & 同学');
 
 test('old preset remains silent, mixed diagnostics, empty and implicit modes are rejected', () => {
-    assert.deepEqual(profile(),{width:1920,height:1080,fps:20,tone:false,video:true,systemAudio:false});
+    assert.deepEqual(profile(),{width:1920,height:1080,fps:20,hint:'motion',tone:false,video:true,systemAudio:false});
     for (const options of [{video:false},{systemAudio:1},{video:0},{tone:true,systemAudio:true}]) {
         assert.throws(() => profile(options));
     }
@@ -218,4 +218,14 @@ test('capture, negotiated senders and gain availability remain distinct for both
     assert.deepEqual(guestMedia({screenSender:'yes',shareAudioSender:1,guestGain:NaN},{},true,false),{
         shareCapturing:true,shareAudio:false
     });
+});
+
+test('regular sharing refuses every audio path and checks custom target ranges', () => {
+    const ordinary = {independent:false,mode:'custom',width:640,height:2160,fps:60,hint:'detail',kbps:100};
+    assert.equal(profile(ordinary).kbps,100);
+    assert.equal(profile({...ordinary,kbps:''}).kbps,undefined);
+    for (const invalid of [{tone:true},{systemAudio:true},{independent:0},{hint:'music'},{mode:'toString'},
+        {width:639},{height:2161},{fps:true},{kbps:99},{kbps:50001},{kbps:1.5}]) {
+        assert.throws(()=>profile({...ordinary,...invalid}));
+    }
 });

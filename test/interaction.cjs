@@ -219,6 +219,66 @@ module.exports = async (win, source, readGuest) => {
     await resize(1060,835);
     await key('D');
     await capture('05-share-fixture');
+    const checked = () => js("document.getElementById('independent').checked");
+    assert.equal(await checked(),true);
+    await click('independent');
+    assert.ok(!readGuest() && !await checked());
+    assert.ok(await js("document.querySelector('#source').disabled && document.querySelector('#diagnostic').hidden"));
+    await capture('share-ordinary');
+    await click('#advanced summary');
+    assert.equal(await js("document.querySelector('#quality').value"),'balanced');
+    await js("document.getElementById('quality').focus()");
+    await key('Home');
+    const targets = () => js("['quality','width','height','fps','hint','kbps'].map(id=>document.getElementById(id).value)");
+    assert.deepEqual(await targets(),['document','2560','1440','8','detail','']);
+    await js("document.getElementById('fps').select()");
+    await wc.insertText('9');
+    await type('kbps','1200');
+    await click('#advanced summary');
+    await click('#advanced summary');
+    assert.deepEqual(await targets(),['custom','2560','1440','9','detail','1200']);
+    assert.ok(!readGuest() && !await checked());
+    await capture('share-custom');
+    await resize(400,490);
+    await capture('share-custom-narrow');
+    await js("document.getElementById('panes').scrollTop=1000");
+    await capture('share-choice-narrow');
+    await resize(1060,835);
+    await page('window.beforeMic = APP.conference._room.getLocalAudioTrack().getTrack();void 0');
+    module.exports.choice = 0;
+    await click('launch');
+    await delay(1200);
+    assert.equal(await page('window.pickError'),'NotAllowedError');
+    assert.ok(!readGuest() && !await checked() && !await page('!!window.testStream'));
+    module.exports.choice = 1;
+    await click('launch');
+    await wait("!document.getElementById('stopPrimary').hidden && !document.getElementById('guest').hidden");
+    assert.ok(!readGuest() && !await checked());
+    assert.deepEqual(await page(`(() => {
+        const t = testStream.getVideoTracks()[0], c = t.getConstraints();
+        return [testStream.getTracks().length, c.width.max,c.height.max,c.frameRate.max,t.contentHint,t.plusTarget.kbps,
+            beforeMic === APP.conference._room.getLocalAudioTrack().getTrack()];
+    })()`),[1,2560,1440,9,'detail',1200,true]);
+    await js("meeting.share({independent:true})");
+    await delay(300);
+    assert.ok(!readGuest());
+    await capture('share-ordinary-live');
+    await click('reselect');
+    assert.equal(await checked(),false);
+    await js("document.getElementById('quality').focus()");
+    await key('Home');
+    await key('Down');
+    assert.deepEqual(await targets(),['balanced','1920','1080','20','motion','']);
+    await click('launch');
+    await delay(1700);
+    assert.equal(await checked(),false);
+    assert.deepEqual(await page("primaryHistory.map(s=>s.getVideoTracks()[0].readyState)"),['ended','live']);
+    await click('stopPrimary');
+    await wait("document.getElementById('stopPrimary').hidden && document.getElementById('independent').checked");
+    assert.deepEqual(await page("primaryHistory.map(s=>s.getVideoTracks()[0].readyState)"),['ended','ended']);
+    assert.ok(!readGuest());
+    assert.doesNotMatch(await js('JSON.stringify(localStorage)'), /independent|kbps/);
+    console.log('REGULAR_SHARE_OK');
     const originalSend = wc.send;
     wc.send = function (channel, ...args) {
         if (channel === 'media') args[0].systemAudioCapability = require('../app/capture/audio.cjs').capability('linux','',()=>false);
@@ -248,7 +308,7 @@ module.exports = async (win, source, readGuest) => {
         await key('Down');
     }
     await key('End');
-    await wait("!document.getElementById('custom').hidden");
+    await wait("document.getElementById('advanced').open");
     await resize(475,670);
     await capture('05-share-narrow');
     await js("document.getElementById('fps').select()");
@@ -264,6 +324,7 @@ module.exports = async (win, source, readGuest) => {
     await wait("!document.querySelector('#stop').hidden");
     const guest = readGuest();
     assert.equal(guest.isAudioMuted(),true);
+    assert.equal(await page("navigator.mediaDevices.getDisplayMedia({video:true}).then(()=>true,()=>false)"),false);
     assert.doesNotMatch(guest.getURL(), /startSilent/);
     for (const kind of ['audio','video']) {
         assert.ok(await guest.executeJavaScript('navigator.mediaDevices.getUserMedia({' + kind + ':true}).then(()=>false,()=>true)'));
@@ -287,6 +348,10 @@ module.exports = async (win, source, readGuest) => {
     await guest.executeJavaScript("navigator.mediaDevices.getDisplayMedia({video:true}).then(s=>{ window.testStream=s; })", true);
     await wait("!document.getElementById('shareGain').disabled");
     assert.match(await js("document.getElementById('screenState').innerText"), /发送状态未知|仅本机采集/);
+    assert.deepEqual(await guest.executeJavaScript(`(() => {
+        const t=testStream.getVideoTracks()[0];
+        return [t.getConstraints().frameRate.max,t.contentHint,t.plusTarget.width,t.plusTarget.height];
+    })()`),[15,'motion',1280,720]);
     await capture('05-sharing-canvas');
     await resize(400,490);
     await capture('05-active-narrow');
@@ -428,8 +493,7 @@ module.exports = async (win, source, readGuest) => {
     await capture('08-recent');
     await click('clear');
     assert.equal(await js('localStorage.rooms || ""'),'');
-    // Reload the local control surface with a live primary screen and guest.
-    // Both partitions and the hidden source must be released.
+    // Reload the local control surface with a live primary screen. A second share is refused.
     await click('joinNow');
     await wait("document.body.classList.contains('active')");
     const reopened = source();
@@ -438,14 +502,15 @@ module.exports = async (win, source, readGuest) => {
     await reopened.executeJavaScript("navigator.mediaDevices.getDisplayMedia({video:true}).then(s=>{window.current=s})",true);
     await wait("!document.getElementById('stopPrimary').hidden");
     await click('share');
-    await click('launch');
-    await wait("!document.getElementById('stop').hidden");
-    const lastGuest = readGuest();
+    assert.ok(await js("document.getElementById('launch').hidden"));
+    await js("meeting.share({independent:true})");
+    await delay(300);
+    assert.ok(!readGuest());
     const reload = once(wc,'did-finish-load');
     wc.reload();
     await reload;
     await delay(500);
-    assert.ok(reopened.isDestroyed() && lastGuest.isDestroyed() && win.contentView.children.length === 0);
+    assert.ok(reopened.isDestroyed() && win.contentView.children.length === 0);
     assert.equal(BrowserWindow.getAllWindows().length,1);
     console.log('CONTROL_RELOAD_RELEASE_OK');
     assert.deepEqual(errors, []);

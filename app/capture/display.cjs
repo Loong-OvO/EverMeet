@@ -20,9 +20,21 @@ function screens(sources, displays) {
 // under the same permission. Never grant that permission in a remote session.
 function broker({ wc, win, origin, profile, allowed, report, ended }, electron = require('electron')) {
     const { BrowserWindow, desktopCapturer, dialog, MessageChannelMain, screen } = electron;
-    let pending, active;
+    let pending, active, armed;
+    function arm(target) {
+        if (pending || active || armed || profile) throw Error('display in use');
+        armed = { target, timer:setTimeout(() => {
+            armed = undefined;
+            report('未收到选屏请求，请通过会议网页共享屏幕。');
+        },6000) };
+    }
+    function disarm() {
+        clearTimeout(armed?.timer);
+        armed = undefined;
+    }
 
     function stop(reason) {
+        disarm();
         const old = pending || active;
         if (!old) return;
         pending = active = undefined;
@@ -53,6 +65,8 @@ function broker({ wc, win, origin, profile, allowed, report, ended }, electron =
         const valid = () => !wc.isDestroyed() && frame && frame === wc.mainFrame
             && sameOrigin(frame.url, origin) && allowed();
         if (pending || active || !valid() || typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return false;
+        const target = profile || armed?.target;
+        disarm();
         const request = pending = { id, abort:new AbortController() };
         const current = () => pending === request && valid();
         try {
@@ -69,7 +83,11 @@ function broker({ wc, win, origin, profile, allowed, report, ended }, electron =
                     : profile?.tone ? '将附带立体声诊断音，请先征得参会者同意。' : '仅共享画面，不采集系统声音。',
                 buttons:['取消', ...list.map(s => s.label)], defaultId:0, cancelId:0, signal:request.abort.signal
             });
-            if (!current() || !list[response-1]) return false;
+            if (!current()) return false;
+            if (!list[response-1]) {
+                report('已取消选屏，可重新选择。');
+                return false;
+            }
             const { source, label } = list[response-1];
             const hidden = request.window = new BrowserWindow({
                 show:false, webPreferences:{ sandbox:true, contextIsolation:true, nodeIntegration:false,
@@ -106,12 +124,12 @@ function broker({ wc, win, origin, profile, allowed, report, ended }, electron =
             page.once('unresponsive', lost);
             await hidden.loadFile(file);
             if (!isLocal()) return false;
-            const { settings, constraints } = await page.executeJavaScript('window.start(' + JSON.stringify(profile || null) + ')', true);
+            const { settings, constraints } = await page.executeJavaScript('window.start(' + JSON.stringify(target || null) + ')', true);
             if (!isLocal() || !used) return false;
             const { port1, port2 } = new MessageChannelMain();
             page.postMessage('plus-source', null, [port1]);
-            frame.postMessage('plus-port', { origin, type:'plus-display', id, constraints }, [port2]);
-            request.live = { label, width:settings.width, height:settings.height, fps:settings.frameRate };
+            frame.postMessage('plus-port', { origin, type:'plus-display', id, constraints, target }, [port2]);
+            request.live = { label, target, width:settings.width, height:settings.height, fps:settings.frameRate };
             active = request;
             pending = undefined;
             return true;
@@ -122,7 +140,7 @@ function broker({ wc, win, origin, profile, allowed, report, ended }, electron =
             if (pending === request) stop();
         }
     });
-    return { stop, get live() { return active?.live; } };
+    return { stop, arm, get busy() { return Boolean(armed || pending || active); }, get live() { return active?.live; } };
 }
 
 // Runs in the unprivileged Jitsi main frame, including for primary screen share.
@@ -132,12 +150,13 @@ function installDisplay() {
     devices.getDisplayMedia = async () => {
         if (!navigator.userActivation.isActive) throw new DOMException('需要主动选屏', 'NotAllowedError');
         const id = crypto.randomUUID();
-        let constraints;
+        let constraints, target;
         const port = await new Promise((resolve, reject) => {
             function receive(event) {
                 if (event.source !== window || event.origin !== location.origin || event.data?.id !== id) return;
                 if (event.data.type === 'plus-display' && event.ports.length) {
                     constraints = event.data.constraints;
+                    target = event.data.target;
                     resolve(event.ports[0]);
                 } else if (event.data.type === 'plus-denied') reject(new DOMException('未选择整屏', 'NotAllowedError'));
                 else return;
@@ -147,6 +166,10 @@ function installDisplay() {
             window.postMessage({ type:'plus-pick', id }, location.origin);
         });
         const video = new MediaStreamTrackGenerator({ kind:'video' });
+        if (target) {
+            video.plusTarget = target;
+            video.contentHint = target.hint || (target.fps < 15 ? 'detail' : 'motion');
+        }
         const writer = video.writable.getWriter();
         let closed = false, applying;
         function ended(event) {

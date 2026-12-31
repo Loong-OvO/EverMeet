@@ -7,7 +7,7 @@ async function invoke(wc, origin, command, data) {
     try {
         return await Promise.race([
             wc.executeJavaScript('window.plusCall(...' + JSON.stringify([command, data]) + ')',
-                !['state','mix','bind','preferences','endView'].includes(command)),
+                !['state','mix','bind','preferences','endView','hasDesktop'].includes(command)),
             new Promise((_, reject) => {
                 timeout = setTimeout(() => reject(Error('conference timeout')),
                     ['state','mix','bind'].includes(command) ? 4000 : 15000);
@@ -39,17 +39,26 @@ function bindings(members) {
     return owners;
 }
 
-const profiles = {
-    document: [2560,1440,8], balanced:[1920,1080,20], cinema:[1920,1080,24], game:[1280,720,60]
-};
+const profiles = require('./quality.js');
 function preset(options = {}) {
-    let [width,height,fps] = profiles[options.mode] || profiles.balanced;
-    if (options.mode === 'custom') {
-        width = Number(options.width); height = Number(options.height); fps = Number(options.fps);
-        if (![width,height,fps].every(Number.isInteger) || width < 640 || width > 3840
-            || height < 360 || height > 2160 || fps < 1 || fps > 60) throw Error();
+    const mode = options.mode ?? 'balanced';
+    if (mode !== 'custom' && !Object.hasOwn(profiles, mode)) throw Error('unknown preset');
+    let [width,height,fps,hint] = profiles[mode] || profiles.balanced;
+    let kbps;
+    if (mode === 'custom') {
+        const integer = (value,min,max) => {
+            if (!['number','string'].includes(typeof value) || !/^\d+$/.test(String(value))
+                || Number(value) < min || Number(value) > max) throw Error('invalid target');
+            return Number(value);
+        };
+        width = integer(options.width,640,3840);
+        height = integer(options.height,360,2160);
+        fps = integer(options.fps,1,60);
+        hint = options.hint ?? (fps < 15 ? 'detail' : 'motion');
+        if (!['detail','motion'].includes(hint)) throw Error('invalid hint');
+        if (options.kbps != null && options.kbps !== '') kbps = integer(options.kbps,100,50000);
     }
-    return { width,height,fps, tone: options.tone === true };
+    return { width,height,fps,hint, ...(kbps ? {kbps} : {}), tone: options.tone === true };
 }
 module.exports.bindings = bindings;
 module.exports.preset = preset;

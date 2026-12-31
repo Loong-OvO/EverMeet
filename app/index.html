@@ -81,7 +81,7 @@
     <nav aria-label="会议与共享">
         <div class="brand"><span data-icon="video"></span>Jitsi Plus</div>
         <span id="roomName" dir="auto"></span>
-        <button id="share" data-icon="screenshare" aria-label="独立共享" aria-keyshortcuts="D" disabled><span>独立共享</span></button>
+        <button id="share" data-icon="screenshare" aria-label="共享屏幕" aria-keyshortcuts="D" disabled><span>共享屏幕</span></button>
         <button id="mixer" data-icon="sliders" aria-label="混音与观看" disabled><span>混音</span></button>
         <button id="tools" class="icon" data-icon="dots-horizontal" aria-label="更多操作"></button>
         <button id="leave" class="icon danger" data-icon="hangup" aria-label="退出全部会议"></button>
@@ -127,13 +127,13 @@
                     <dt>切换摄像头</dt><dd>V</dd>
                     <dt>打开或关闭聊天</dt><dd>C</dd>
                     <dt>打开或关闭成员</dt><dd>P</dd>
-                    <dt>独立共享</dt><dd>D</dd>
+                    <dt>共享屏幕</dt><dd>D</dd>
                     <dt>快捷键说明</dt><dd>?</dd>
                     <dt>返回或关闭</dt><dd>Esc</dd>
                 </dl>
                 <p>会议网页使用自己的快捷键。</p>
                 <h3>全局快捷键</h3>
-                <dl><dt>切换麦克风</dt><dd>Ctrl + Shift + M</dd><dt>关闭共享访客</dt><dd>Ctrl + Shift + X</dd></dl>
+                <dl><dt>切换麦克风</dt><dd>Ctrl + Shift + M</dd><dt>停止共享</dt><dd>Ctrl + Shift + X</dd></dl>
                 <p id="shortcuts"></p>
             </section>
             <section id="sharePane" hidden>
@@ -145,7 +145,6 @@
                             <option value="both" disabled>整屏和系统声音</option>
                         </select></label>
                         <p id="scope"></p>
-                        <p id="shareIdentity">共享时会以“昵称（共享）”另行入会，需单独授权。</p>
                         <label id="preset">画质目标<select id="quality">
                             <option value="document">文档　1440p　每秒 8 帧</option>
                             <option value="balanced" selected>均衡　1080p　每秒 20 帧</option>
@@ -153,31 +152,42 @@
                             <option value="game">游戏　720p　每秒 60 帧</option>
                             <option value="custom">自定义</option>
                         </select></label>
-                        <div id="custom" hidden>
-                            <label>宽<input type="number" id="width" min="640" max="3840" value="1920" required></label>
-                            <label>高<input type="number" id="height" min="360" max="2160" value="1080" required></label>
-                            <label>帧率<input type="number" id="fps" min="1" max="60" value="20" required></label>
-                        </div>
-                        <p id="target" hidden>宽 640–3840，高 360–2160，每秒 1–60 帧</p>
+                        <details id="advanced"><summary>高级选项</summary>
+                            <div id="custom">
+                                <label>宽<input type="number" id="width" min="640" max="3840" value="1920" required></label>
+                                <label>高<input type="number" id="height" min="360" max="2160" value="1080" required></label>
+                                <label>帧率<input type="number" id="fps" min="1" max="60" value="20" required></label>
+                            </div>
+                            <div class="qualityLimits">
+                                <label>码率上限 (kbps)<input type="number" id="kbps" min="100" max="50000" placeholder="自动"></label>
+                                <label>画面偏好<select id="hint"><option value="detail">清晰优先</option><option value="motion">流畅优先</option></select></label>
+                            </div>
+                            <p id="target">实际画质会随设备和网络调整。</p>
+                        </details>
                         <p id="audioReason" hidden></p>
                         <details id="diagnostic"><summary>声音诊断</summary>
                             <label class="check"><input type="checkbox" id="tone">本次附带左右声道测试音</label>
                             <p>参会者将听到合成音。请先征得同意。</p>
                         </details>
+                        <div id="choice">
+                            <label class="check"><input type="checkbox" id="independent" checked aria-describedby="shareIdentity">使用独立共享<span class="tag">Plus</span></label>
+                            <p id="shareIdentity"></p>
+                        </div>
                     </div>
                     <div id="guest" hidden>
-                        <h3 data-icon="screenshare">共享窗口<span id="mode" class="tag"></span></h3>
+                        <h3 data-icon="screenshare">共享状态<span id="mode" class="tag"></span></h3>
                         <p id="guestState"></p>
                         <dl id="senders" hidden>
                             <dt>屏幕画面</dt><dd id="screenState"></dd>
                             <dt>共享声音</dt><dd id="audioState"></dd>
                         </dl>
+                        <p id="qualityStatus" hidden></p>
                         <p id="senderHint" hidden></p>
                         <button id="reselect" type="button" data-icon="replay">重新选择</button>
                     </div>
                     <p id="restart" hidden>重新选择会停止这次共享，需要再次入会。</p>
                     <p id="captureError" role="alert" hidden></p>
-                    <button class="primary wide" id="launch">准备共享</button>
+                    <button class="primary wide" id="launch">开启共享</button>
                 </form>
             </section>
             <section id="mixPane" hidden>
@@ -216,11 +226,12 @@
         <span id="status" role="status"></span>
         <button id="help" class="plain">入会帮助</button>
         <button id="retry" class="plain" hidden>重新连接</button>
-        <button id="stopPrimary" class="danger" data-icon="stop" hidden>停止主端共享</button>
+        <button id="stopPrimary" class="danger" data-icon="stop" hidden>停止共享</button>
         <button id="stop" class="danger" aria-keyshortcuts="Control+Shift+X" data-icon="stop" hidden>停止共享</button>
     </footer>
 </section>
 </main>
+<script src="quality.js"></script>
 <script src="ui.js"></script>
 <script src="isolation.js"></script>
 </body>

@@ -270,7 +270,7 @@ $('join').onsubmit = event => {
     $('roomName').textContent = decodeURIComponent(url.pathname.split('/').at(-1));
     $('roomName').title = url.origin;
     $('site').textContent = url.origin;
-    $('shareIdentity').textContent = '共享窗口将以“' + name.trim() + '（共享）”加入，需单独授权。';
+    $('shareIdentity').dataset.explanation = '会议中会多一位“' + name.trim() + '（共享）”，方便分开调节人声和共享音量。';
     api.open(url.href, name, { remember: $('remember').checked, devices });
 };
 
@@ -278,7 +278,7 @@ $('join').onsubmit = event => {
 // and chat. Do not overlay it with DOM popovers or a second in-call toolbar.
 const nav = document.querySelector('nav');
 const panels = {
-    tools: ['more', '更多操作'], share: ['sharePane', '独立共享'], mixer: ['mixPane', '混音与观看'],
+    tools: ['more', '更多操作'], share: ['sharePane', '共享屏幕'], mixer: ['mixPane', '混音与观看'],
     settings: ['devicePane', '设备设置'], metrics: ['statPane', '接收统计'], keyHelp: ['keys', '键盘快捷键'],
     help: ['waiting', '入会帮助'], leave: ['confirmPane', '退出全部会议？'], reconnect: ['confirmPane', '重新连接？']
 };
@@ -303,6 +303,7 @@ $('bar').addEventListener('pointerenter', wake);
 function showPanel(next, restore = true) {
     const old = panel;
     if (old === 'share' && old !== next) {
+        if (!mode && !pendingScreen && $('captureError').hidden) resetShare();
         changing = false;
         $('tone').checked = $('diagnostic').open = false;
     }
@@ -369,50 +370,87 @@ window.addEventListener('keydown', event => {
 
 // The target profile is a request. Only the bridge can report actual capture
 // and receive measurements. Opening the guest is not proof of capture.
-let changing = false, capability = {};
+let changing = false, capability = {}, mode = '', pendingScreen = false;
+const fields = ['width','height','fps','hint','kbps'];
+function setPreset() {
+    const values = sharePresets[$('quality').value];
+    if (!values) {
+        $('advanced').open = true;
+        return;
+    }
+    fields.forEach((id,index) => { $(id).value = values[index] ?? ''; });
+}
 function quality() {
+    const independent = $('independent').checked;
+    $('shareIdentity').textContent = independent ? $('shareIdentity').dataset.explanation || ''
+        : '用当前身份共享画面，麦克风保持原样。';
+    if (!independent || !capability.available) $('source').value = 'video';
+    $('source').disabled = !independent;
+    $('source').parentElement.hidden = !independent;
     const source = $('source').value;
     const video = source !== 'audio';
-    const custom = video && $('quality').value === 'custom';
-    $('preset').hidden = $('quality').disabled = !video;
-    $('custom').hidden = $('target').hidden = !custom;
-    for (const key of ['width','height','fps']) $(key).disabled = !custom;
-    $('diagnostic').hidden = source !== 'video';
+    $('preset').hidden = $('quality').disabled = $('advanced').hidden = !video;
+    for (const key of fields) $(key).disabled = !video;
+    $('diagnostic').hidden = !independent || source !== 'video';
     if ($('diagnostic').hidden) {
         $('diagnostic').open = false;
         $('tone').checked = false;
     }
-    $('scope').textContent = (video ? '所选屏幕的所有窗口和通知都将可见。' : '')
+    $('scope').textContent = (video ? '所选整屏的窗口和通知都将可见。' : '')
         + (source !== 'video' ? capability.scope || '' : '');
-    $('audioReason').hidden = !capability.reason;
+    $('audioReason').hidden = !independent || !capability.reason;
     $('audioReason').textContent = capability.reason || '';
 }
-$('quality').onchange = $('source').onchange = quality;
+function resetShare() {
+    $('independent').checked = true;
+    $('source').value = 'video';
+    $('advanced').open = $('diagnostic').open = $('tone').checked = false;
+    $('quality').value = 'balanced';
+    setPreset();
+    changing = false;
+}
+$('quality').onchange = setPreset;
+$('independent').onchange = $('source').onchange = quality;
+for (const id of fields) {
+    $(id).oninput = () => {
+        const values = sharePresets[$('quality').value];
+        if (values && fields.some((key,i) => $(key).value !== String(values[i] ?? ''))) $('quality').value = 'custom';
+    };
+    $(id).oninvalid = () => { $('advanced').open = true; };
+}
+setPreset();
 quality();
-function shareForm(sharing) {
+function shareForm() {
+    const sharing = Boolean(mode);
     $('guest').hidden = !sharing;
-    $('shareOptions').hidden = sharing && !changing;
+    $('shareOptions').hidden = (sharing && !changing) || pendingScreen;
+    $('choice').hidden = changing;
     $('restart').hidden = !changing;
+    $('restart').textContent = mode === 'primary' ? '重新选屏会停止当前画面。' : '重选会停止当前共享，共享成员需重新入会。';
     $('reselect').textContent = changing ? '取消重选' : '重新选择';
-    $('launch').textContent = changing ? '重新准备共享' : sharing ? '返回共享窗口' : '准备共享';
+    $('launch').hidden = mode === 'primary' && !changing;
+    $('launch').disabled = !joined || pendingScreen;
+    $('launch').textContent = pendingScreen ? '等待选屏' : changing ? '确认重选' : sharing ? '返回共享窗口' : '开启共享';
 }
 $('reselect').onclick = () => {
     changing = !changing;
-    shareForm(true);
-    if (changing) $('source').focus();
+    shareForm();
+    if (changing) (mode === 'primary' ? $('quality') : $('source')).focus();
 };
 $('shareForm').onsubmit = event => {
     event.preventDefault();
-    if (!joined) return;
+    if (!joined || pendingScreen || (mode === 'primary' && !changing)) return;
+    if (mode === 'guest' && !changing) return api.share();
+    const independent = $('independent').checked;
     const video = $('source').value !== 'audio';
-    const systemAudio = $('source').value !== 'video';
-    const options = { video, systemAudio, mode:video ? $('quality').value : 'balanced',
-        width:$('width').value, height:$('height').value, fps:$('fps').value,
-        tone:!systemAudio && $('diagnostic').open && $('tone').checked };
+    const systemAudio = independent && $('source').value !== 'video';
+    const options = { independent, video, systemAudio, mode:video ? $('quality').value : 'balanced',
+        ...Object.fromEntries(fields.map(id => [id,$(id).value])),
+        tone:independent && !systemAudio && $('diagnostic').open && $('tone').checked };
     if (changing) {
         api.action('reselect', options);
         changing = false;
-        shareForm(true);
+        shareForm();
     } else api.share(options);
     $('tone').checked = false;
     $('diagnostic').open = false;
@@ -664,7 +702,7 @@ function renderTracks(data) {
 // Only a negotiated sender can indicate outbound media. A running capture,
 // an open guest or an attached audio track alone says nothing about delivery.
 function guestStatus(data) {
-    const captured = data.shareCapturing === true;
+    const captured = data.shareCapturing === true || Boolean(data.primaryScreen);
     const audio = data.shareAudio === true;
     const blocked = data.shareAudioBlocked === true && Boolean(audio || data.captureError);
     const videoSending = captured && data.screenSender === true;
@@ -676,8 +714,8 @@ function guestStatus(data) {
     }
     const screenText = direction(data.screenSender, captured);
     const audioText = blocked ? '已阻止发送' : direction(data.shareAudioSender, audio);
-    $('share').classList.toggle('live', Boolean(data.sharing && (videoSending || audioSending)));
-    $('share').classList.toggle('pending', Boolean(data.sharing && !videoSending && !audioSending));
+    $('share').classList.toggle('live', videoSending || audioSending);
+    $('share').classList.toggle('pending', Boolean((mode || pendingScreen) && !videoSending && !audioSending));
     $('senders').hidden = !(captured || audio || blocked);
     $('screenState').textContent = screenText;
     $('audioState').textContent = audioText;
@@ -685,8 +723,14 @@ function guestStatus(data) {
     $('audioState').className = audioSending ? 'enabled' : blocked || audio ? 'warning' : '';
     $('senderHint').hidden = !blocked && !videoSending && !audioSending;
     $('senderHint').textContent = blocked ? '会议禁止发送共享声音。' : '请让接收方确认实际效果。';
-    $('mode').textContent = data.shareMode || '';
-    $('guestState').textContent = data.message || '';
+    $('mode').textContent = data.primaryScreen ? '主会议' : data.shareMode || '';
+    $('guestState').textContent = data.primaryScreen?.label || data.message || '';
+    const screen = data.primaryScreen || data.capture?.screen;
+    const target = screen?.target;
+    const rate = target?.kbps ? data.bitrateConfigured ? '，视频上限已应用' : '，视频上限未确认' : '';
+    $('qualityStatus').hidden = !target;
+    $('qualityStatus').textContent = target ? '目标 ' + target.width + ' × ' + target.height
+        + '，每秒 ' + target.fps + ' 帧' + rate : '';
     $('captureError').hidden = !data.captureError;
     $('captureError').textContent = data.captureError || '';
     const canAdjust = audio && !blocked && data.shareGainAvailable === true;
@@ -713,18 +757,22 @@ function controls(data) {
     $('phase').textContent = joined ? '已入会' : wasOnline ? '已断开' : '等待入会';
     $('retry').hidden = joined;
     $('help').hidden = joined || wasOnline;
-    if (!data.sharing) changing = false;
-    if (!joined) $('source').value = 'video';
+    const next = data.sharing ? 'guest' : data.primaryScreen ? 'primary' : '';
+    pendingScreen = Boolean(data.primaryPending);
+    if (!joined || (mode && !next && !pendingScreen && !data.captureError)) resetShare();
+    if (mode !== next) changing = false;
+    mode = next;
+    if (mode) $('independent').checked = mode === 'guest';
     capability = data.systemAudioCapability || {};
     for (const option of $('source').options) {
         option.disabled = option.value !== 'video' && !capability.available;
     }
     if (!capability.available) $('source').value = 'video';
     quality();
-    shareForm(Boolean(data.sharing));
+    shareForm();
     $('stop').hidden = !data.sharing;
-    $('stopPrimary').hidden = !data.primaryScreen;
-    $('stop').lastChild.textContent = data.primaryScreen ? '停止独立共享' : '停止共享';
+    $('stopPrimary').hidden = !data.primaryScreen && !pendingScreen;
+    $('stopPrimary').lastChild.textContent = pendingScreen ? '取消选屏' : '停止共享';
     const outbound = guestStatus(data);
     $('gain').disabled = !data.mic || data.micGainAvailable === false;
     $('gainHint').hidden = !$('gain').disabled;
@@ -808,7 +856,7 @@ api.onMedia(data => {
     let text = data.message || (joined ? '' : wasOnline ? '可在网页重新加入。' : '请在会议页登录或以访客身份加入。');
     if (data.sharing && outbound) text = outbound;
     if (panel === 'share' && (data.sharing || text === data.captureError)) text = '';
-    if (data.primaryScreen) text = data.sharing ? text : '主端正在采集' + data.primaryScreen.label;
-    else if (data.desktop) text = '请在会议页停止主端共享。' + (data.sharing ? text : '');
+    if (data.primaryScreen) text = panel === 'share' ? '' : outbound;
+    else if (data.desktop) text = '请在会议页停止共享。' + (data.sharing ? text : '');
     if (performance.now() >= feedbackUntil) status(text);
 });

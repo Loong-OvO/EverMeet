@@ -24,7 +24,7 @@ function fixture(sharing) {
     let publication = silent();
     const local = {
         isMuted: () => sharing ? !window.testStream : !mic,
-        getTrack: () => (window.testStream || publication).getAudioTracks()[0],
+        getTrack: () => (sharing && window.testStream || publication).getAudioTracks()[0],
         setEffect: async effect => {
             local._streamEffect = effect;
             publication = effect.startEffect(publication);
@@ -95,6 +95,17 @@ function fixture(sharing) {
         };
     };
     const state = { 'features/chat':{}, 'features/participants-pane':{} };
+    if (!sharing) state['features/keyboard-shortcuts'] = { shortcuts:new Map([['D',{
+        helpDescription:'keyboardShortcuts.toggleScreensharing',
+        handler:() => {
+            navigator.mediaDevices.getDisplayMedia({video:true,audio:true}).then(stream => {
+                window.primaryHistory ??= [];
+                window.primaryHistory.push(stream);
+                window.testStream = stream;
+                stream.getVideoTracks()[0].onended = () => { if (window.testStream === stream) window.testStream = null; };
+            }).catch(e => { window.pickError = e.name; });
+        }
+    }]]) };
     if (sharing) state['features/screen-share'] = { desktopAudioTrack:local };
     const stage = document.getElementById('stage');
     const pane = document.querySelector('aside');

@@ -10,8 +10,8 @@ if (process.isMainFrame) {
             && await ipcRenderer.invoke('plus-pick', id).catch(() => false);
         if (!ok) window.postMessage({ type:'plus-denied', id }, location.origin);
     });
-    ipcRenderer.on('plus-port', (event, { origin, type, id, constraints }) => {
-        if (origin === location.origin) window.postMessage({ type, id, constraints }, origin, event.ports);
+    ipcRenderer.on('plus-port', (event, { origin, type, id, constraints, target }) => {
+        if (origin === location.origin) window.postMessage({ type, id, constraints, target }, origin, event.ports);
         else event.ports[0]?.close();
     });
 }

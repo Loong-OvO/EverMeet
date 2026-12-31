@@ -137,6 +137,22 @@ async function exercise(factory) {
         return { room,tx,rx,players,members,tracks };
     }
     const main = await connect(), third = await connect();
+    const videoTarget = sources[1].stream.getVideoTracks()[0];
+    const sender = main.tx.getSenders().find(s => s.track === videoTarget);
+    const bystander = main.tx.getSenders().find(s => s.track?.kind === 'video' && s !== sender);
+    const cap = s => s.getParameters().encodings[0].maxBitrate;
+    const before = [cap(sender),cap(bystander)];
+    const limiter = factory();
+    const screenRoom = { getActivePeerConnection:()=>main.tx, getLocalTracks:()=>[{
+        getVideoType:()=> 'desktop', isMuted:()=>false, getTrack:()=>videoTarget
+    }] };
+    videoTarget.plusTarget = {kbps:850,hint:'detail'};
+    await until(() => limiter.local(screenRoom,false).bitrateConfigured,'desktop bitrate');
+    check(cap(sender) === 850000 && cap(bystander) === before[1],'wrong sender limited');
+    limiter.reset();
+    delete videoTarget.plusTarget;
+    await until(() => cap(sender) === before[0],'restore sender');
+    console.log('RTP_LIMIT_OK');
     const sample = async peer => {
         const report = [...(await peer.rx.getStats()).values()];
         return [...peer.players.values()].map(player => report.find(s => s.type === 'inbound-rtp'

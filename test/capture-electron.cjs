@@ -28,11 +28,11 @@ app.whenReady().then(async () => {
     wc.session.setPermissionRequestHandler((_wc, _permission, done) => done(false));
     let choice = 0, stopped = 0, grants = 0;
     const display = broker({ wc, win, origin, allowed:() => true, ended:() => stopped++,
-        report:message => console.log(message), profile:{width:1280,height:720,fps:20}
+        report:message => console.log(message), profile:{width:640,height:360,fps:12,hint:'detail'}
     }, { ...electron, ...require('./canvas-display.cjs')(() => grants++, () => choice) });
     await wc.loadURL(origin);
     assert.equal(await run('(' + installDisplay.toString() + ')()'),true);
-    assert.equal(await run('(' + probe.toString() + ')(' + JSON.stringify(profile({systemAudio:true})) + ')'), true);
+    assert.equal(await run('(' + probe.toString() + ')(' + JSON.stringify(profile({mode:'custom',width:640,height:360,fps:12,hint:'detail',systemAudio:true})) + ')'), true);
     const start = 'navigator.mediaDevices.getDisplayMedia({video:true,audio:true})';
     assert.equal(await run(start + '.then(()=>false,e=>e.name)'), 'NotAllowedError');
     assert.ok(!display.live);
@@ -42,7 +42,7 @@ app.whenReady().then(async () => {
     assert.equal(grants,1);
     assert.equal(await run('stream.getAudioTracks().length'), 0);
     await run('stream.getVideoTracks()[0].applyConstraints({frameRate:{min:5}})');
-    assert.equal(await run('stream.getVideoTracks()[0].getConstraints().frameRate.max'),20);
+    assert.equal(await run('stream.getVideoTracks()[0].getConstraints().frameRate.max'),12);
     const size = await run(`(async () => {
         const reader = new MediaStreamTrackProcessor({track:stream.getVideoTracks()[0]}).readable.getReader();
         const {value} = await reader.read();
@@ -50,7 +50,9 @@ app.whenReady().then(async () => {
         value.close();
         return size;
     })()`);
-    assert.ok(size[0] > 0 && size[1] > 0);
+    assert.deepEqual(size,[640,360]);
+    assert.ok(display.live.fps <= 12);
+    assert.equal(await run("stream.getVideoTracks()[0].contentHint"),'detail');
     await audio(true);
     await run('stream.getTracks().forEach(t=>t.stop())');
     await new Promise(resolve => setTimeout(resolve,350));

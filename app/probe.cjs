@@ -136,7 +136,7 @@ function installProbe(profile = { tone:false, width:1280, height:720, fps:10 }) 
                 });
                 await screen.applyConstraints();
             }
-            screen.contentHint = profile.fps < 15 ? 'detail' : 'motion';
+            screen.contentHint = profile.hint || (profile.fps < 15 ? 'detail' : 'motion');
             if (profile.tone !== true) return active;
             output();
             const stereo = context.createChannelMerger(2);
