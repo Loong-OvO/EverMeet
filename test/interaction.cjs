@@ -152,7 +152,9 @@ module.exports = async (win, source, readGuest) => {
     await capture('02-devices');
     await click('listen');
     await click('remember');
+    await click('classic');
     await click('joinNow');
+    await click('trustNow');
     await wait("document.body.classList.contains('active')");
     assert.equal(await js('window.previewTrack.readyState'), 'ended');
     const remote = source();

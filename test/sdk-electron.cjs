@@ -1,0 +1,195 @@
+const assert = require('node:assert/strict');
+const {setTimeout:delay} = require('node:timers/promises');
+const fs = require('node:fs');
+const path = require('node:path');
+const {captureApp} = require('./interaction.cjs');
+let posts = 0, authorized = false;
+
+module.exports = async (win,view) => {
+    const host = win.webContents;
+    const js = code => host.executeJavaScript(code,true);
+    const page = code => view().executeJavaScript(code,true);
+    const wait = async (test,label)=>{
+        for (let i=0;i<80;i++) {
+            if (await test()) return;
+            await delay(100);
+        }
+        throw Error('timeout '+label);
+    };
+    const click = async (id,wc=host) => {
+        wc.focus();
+        const [x,y] = await wc.executeJavaScript(`(async()=>{
+            const button = document.getElementById('${id}');
+            if (!button || button.disabled) return [-1,-1];
+            button.scrollIntoView({block:'nearest'});
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+            const b = button.getBoundingClientRect();
+            const x = Math.floor(b.x+b.width/2), y = Math.floor(b.y+b.height/2);
+            return button.contains(document.elementFromPoint(x,y)) ? [x,y] : [-1,-1];
+        })()`);
+        assert.ok(x>0 && y>0,'not clickable '+id);
+        for (const type of ['mouseMove','mouseDown','mouseUp']) wc.sendInputEvent({type,x,y,button:'left',clickCount:1});
+        await delay(240);
+    };
+    const key = async (wc,value)=>{
+        wc.focus();
+        for (const type of ['keyDown','keyUp']) wc.sendInputEvent({type,keyCode:value});
+        await delay(250);
+    };
+    const size = async (w,h)=>{win.setContentSize(w,h); await delay(300);};
+    const shot = async (name,source)=>{
+        await delay(220);
+        const image = source ? await source.capturePage() : await captureApp(win);
+        fs.writeFileSync(path.join(process.env.JITSI_PLUS_UI_SHOTS,name+'.png'),image.toPNG());
+    };
+    await size(1080,760);
+    await js("document.querySelector('#status').textContent='离线模拟'");
+    await click('url');
+    await host.insertText('https://meet.invalid:443/Study');
+    await click('name');
+    await host.insertText('小禾');
+    if (process.argv.includes('--step=restart')) {
+        await click('joinNow');
+        await wait(async()=>view() && !view().isLoading() && await page("typeof joined !== 'undefined' && joined"),'trust after restart');
+        assert.ok(await page('!local.size && conference.isJoined()'));
+        await click('exit',view());
+        await wait(()=>!view(),'restart release');
+        console.log('RESTART_TRUST_OK');
+        return;
+    }
+    await shot('01-home');
+    await click('joinNow');
+    await shot('02-trust');
+    assert.equal(await js("$('trustSite').textContent"),'https://meet.invalid');
+    await click('deny');
+    await shot('03-denied');
+    assert.ok(!view() && !posts);
+    await click('joinNow');
+    await key(host,'Escape');
+    assert.ok(!view() && !posts);
+    await size(400,490);
+    await click('classic');
+    await click('joinNow');
+    assert.ok(await js("$('trust').open"));
+    await click('trustClose');
+    await click('joinGuest');
+    await click('joinNow');
+    await shot('04-trust-narrow');
+    await click('trustNow');
+    await wait(()=>posts,'real JitsiConnection BOSH');
+    console.log('REAL_SDK_BOSH_OK');
+    const connected = ()=>wait(async()=>view() && !view().isLoading() && await page("typeof joined !== 'undefined' && joined"),'SDK joined');
+    await connected();
+    assert.equal(await page("conference.isJoined() && conference.getLocalTracks().length === 0"),true);
+    assert.equal(await page('typeof require + typeof meeting'),'undefinedundefined');
+    assert.ok(await page('navigator.mediaDevices.getUserMedia({audio:true}).then(s=>{s.getTracks().forEach(t=>t.stop());return false},()=>true)'));
+    assert.ok(await page('navigator.mediaDevices.getDisplayMedia({video:true}).then(()=>false,()=>true)'));
+    console.log('UNREQUESTED_CAPTURE_DENIED');
+    await click('audio',view());
+    await click('video',view());
+    await delay(600);
+    const awaitPage = expr=>wait(()=>page(expr),expr);
+    await awaitPage("local.size===2 && conference.getLocalTracks().length===2");
+    console.log('SDK_TRACKS_OK');
+    await shot('05-tracks');
+    await click('settings',view());
+    await shot('06-settings');
+    await click('dismiss',view());
+    await size(1024,720);
+    const inbound = await page('('+require('./sdk-media.cjs').toString()+')()');
+    assert.ok(inbound.audioBytes > 0 && inbound.videoBytes > 0);
+    console.log('REAL_WEBRTC_OK',inbound);
+    await shot('07-received');
+    await size(400,490);
+    await shot('07-received-narrow');
+    await click('pin',view());
+    assert.ok(await page("$('tiles').getBoundingClientRect().bottom <= bar.getBoundingClientRect().top"));
+    await shot('07-pinned');
+    await click('pin',view());
+    await page('endLoop()');
+    assert.equal(await page('remote.size'),0);
+    await click('settings',view());
+    console.log('DEVICE_COUNTS',await page("[$('audioinput').options.length,$('videoinput').options.length]"));
+    for (const kind of ['audio','video']) {
+        const hasSecond = await page("$('"+kind+"input').options.length > 1");
+        assert.ok(hasSecond,'fake device missing');
+        await page("window.previous=local.get('"+kind+"').track.getTrack();$('"+kind+"input').focus()");
+        await key(view(),'End');
+        await awaitPage("previous.readyState==='ended' && local.has('"+kind+"')");
+        assert.ok(await page("local.get('"+kind+"').track.getTrack().getSettings().deviceId === $('"+kind+"input').value"));
+        console.log('SWITCH_OK',kind);
+    }
+    await click('dismiss',view());
+    await click('video',view());
+    await awaitPage("!local.has('video')");
+    await page("window.gum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);window.tries=0;navigator.mediaDevices.getUserMedia=async()=>{tries++;throw new DOMException('','NotReadableError')};void 0");
+    await click('video',view());
+    await awaitPage("!$('notice').hidden");
+    await shot('08-unavailable');
+    assert.equal(await page("local.has('audio') && !local.has('video') && tries===1"),true);
+    await page('navigator.mediaDevices.getUserMedia=window.gum;void 0');
+    await click('video',view());
+    await awaitPage("local.has('video')");
+    await page("window.lost=local.get('audio').track.getTrack();lost.stop();lost.dispatchEvent(new Event('ended'))");
+    await awaitPage("!local.has('audio') && local.has('video')");
+    await click('audio',view());
+    await awaitPage("local.size===2");
+    assert.ok(await page("testSources.every(t=>t.readyState==='ended')"));
+    console.log('MUTE_REVOKE_RETRY_OK');
+    await size(1024,720);
+    const first = view();
+    await click('exit',view());
+    await wait(()=>!view() && first.isDestroyed(),'guest release');
+    await shot('08-left');
+    await require('./sdk-login.cjs').verify({click,wait,key,shot,host,view,js,connected});
+    assert.ok(authorized);
+    assert.equal(await page("location.search || localStorage.getItem('jwt')"),null);
+    console.log('SDK_LOGIN_OK');
+    await click('audio',view());
+    await awaitPage("local.has('audio')");
+    const prior = view();
+    await page('conference.eventEmitter.emit(sdk.events.conference.CONNECTION_INTERRUPTED);void 0');
+    await wait(()=>!view() && prior.isDestroyed(),'disconnect release');
+    assert.ok(await js("$('problem').textContent.includes('检查')"));
+    await click('joinGuest');
+    const before = posts;
+    for (const dest of ['sub.meet.invalid','meet.invalid:444','other.invalid']) {
+        await js("$('url').value='https://"+dest+"/Study'");
+        await click('joinNow');
+        assert.ok(await js("$('trust').open"));
+        await click('deny');
+    }
+    assert.equal(posts,before);
+    await js("$('url').value='https://meet.invalid/NextRoom'");
+    await click('joinNow');
+    await connected();
+    assert.ok(await page("conference.isJoined() && local.size===0"));
+    await click('exit',view());
+    await wait(()=>!view(),'second room');
+    await click('privacy');
+    await shot('10-sites');
+    await js("$('trusted').querySelector('button').id='removeTrust'");
+    await click('removeTrust');
+    await click('dismiss');
+    await click('joinNow');
+    assert.ok(await js("$('trust').open"));
+    await click('trustNow');
+    await connected();
+    console.log('ORIGIN_AND_REVOKE_OK');
+    await click('video',view());
+    await awaitPage("local.has('video')");
+    const last = view();
+    win.close();
+    await wait(()=>last.isDestroyed(),'window close');
+    console.log('WINDOW_RELEASE_OK');
+};
+module.exports.fixture = {
+    login:require('./sdk-login.cjs').fixture,
+    config:"domain: 'meet.invalid',\nmuc: 'conference.meet.invalid',",
+    post:async (url,signal,body)=>{
+        posts++;
+        if (url.searchParams.has('token')) authorized = true;
+
+        return require('./sdk-bosh.cjs')(body,signal);
+    }
+};

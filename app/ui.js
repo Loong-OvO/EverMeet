@@ -188,7 +188,62 @@ function prepare(show) {
 }
 $('prepare').onclick = () => prepare(true);
 $('back').onclick = () => prepare(false);
-$('privacy').onclick = () => $('privacyInfo').showModal();
+$('privacy').onclick = () => {
+    api.sites();
+    $('privacyInfo').showModal();
+};
+let joinMode = 'guest';
+for (const option of $('entryModes').children) option.onclick = () => {
+    joinMode = option.id === 'joinGuest' ? 'guest' : option.id;
+    for (const choice of $('entryModes').children) choice.ariaPressed = String(option === choice);
+    $('joinNow').textContent = joinMode === 'host' ? '登录入会' : '加入会议';
+    message();
+};
+api.onSites(list=>{
+    $('trusted').replaceChildren();
+    if (!list.length) $('trusted').append(element('p','暂无已信任的站点'));
+    for (const origin of list) {
+        const row = element('div','','row');
+        const revoke = element('button','撤销');
+        revoke.onclick = ()=>api.sites(origin);
+        row.append(element('p',origin),revoke);
+        $('trusted').append(row);
+    }
+});
+api.onTrust(origin=>{
+    $('trustSite').textContent = origin;
+    $('trust').showModal();
+});
+$('trust').onclose = ()=>{
+    const allow = $('trust').returnValue === 'trust';
+    api.trust(allow);
+    if (!allow) message('未连接到此站点',true);
+};
+$('trustNow').onclick = ()=>$('trust').close('trust');
+$('trustClose').onclick = $('deny').onclick = ()=>$('trust').close('deny');
+$('trust').oncancel = ()=>{ $('trust').returnValue = 'deny'; };
+$('connecting').oncancel = $('cancelConnect').onclick = ()=>api.cancel();
+api.onSdk(({origin,login,notice})=>{
+    if (origin) {
+        $('connectSite').textContent = origin;
+        $('connectTitle').textContent = login ? '正在等待主持人登录' : '正在连接会议';
+        $('connecting').showModal();
+    } else {
+        $('connecting').close();
+        $('lobby').hidden = $('prepare').hidden = false;
+        message(notice,notice === '你已离开会议' || notice === '已取消登录');
+        $('joinNow').focus();
+    }
+});
+api.onSdkReady(()=>{
+    $('connecting').close();
+    $('lobby').hidden = $('prepare').hidden = true;
+    if ($('remember').checked && /^https:\/\/[^/@?#\s]+\/[a-zA-Z0-9_-]{1,48}$/.test($('url').value)) {
+        const href = new URL($('url').value).href;
+        localStorage.rooms = JSON.stringify([{href,name:$('name').value.trim()},...savedRooms().filter(r=>r.href!==href)].slice(0,6));
+        recent();
+    }
+});
 $('dismiss').onclick = () => $('privacyInfo').close();
 
 // Match the main process policy before releasing the preview. It always
@@ -275,7 +330,7 @@ $('join').onsubmit = event => {
     $('info').ariaLabel = $('info').title = '会议详情  ' + roomDetails.name;
     $('site').textContent = url.origin;
     $('shareIdentity').dataset.explanation = '会议中会多一位“' + name.trim() + '（共享）”，方便分开调节人声和共享音量。';
-    api.open(url.href, name, { remember: $('remember').checked, devices, keys:savedKeys(), sound:soundPreferences });
+    api.open(url.href, name, { mode:joinMode, remember: $('remember').checked, devices, keys:savedKeys(), sound:soundPreferences });
 };
 
 const panels = {

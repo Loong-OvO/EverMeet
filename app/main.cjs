@@ -86,6 +86,11 @@ const totals = require('./meeting-totals.cjs')();
 let pageEpoch = 0;
 let controls;
 let view, pending = false, joined = false, notice = '';
+const sdkHost = require('./sdk/host.cjs');
+const {trustedSites,roomName} = require('./sdk/policy.cjs');
+const rehearsal = !app.isPackaged && process.argv.includes('--offline-sdk')
+    && process.env.PLUS_SDK_TEST === 'isolated' && app.commandLine.hasSwitch('use-fake-device-for-media-stream');
+let sdk, pendingTrust, sites, fixture;
 const interaction = !app.isPackaged && process.argv.includes('--offline-ui');
 const smoke = process.argv.includes('--smoke') && !interaction;
 const hotkeys = require('./shortcuts.cjs').shortcuts(interaction ? {register:()=>false} : globalShortcut,{
@@ -146,6 +151,8 @@ function stopGuest() {
 function leave(retry = false) {
     controls?.close();
     controls = undefined;
+    pendingTrust = undefined;
+    sdk?.close();
     if (retry === true) totals.reconnect();
     else totals.reset();
     restarting = undefined;
@@ -173,11 +180,16 @@ function restrict(win, origin, sharing, wc) {
     // Use the web login flow. The official Electron flow expects its own SDK and deep links.
     ses.setUserAgent(ses.getUserAgent().replace(/Electron\/[^ ]+ ?/, ''));
     const approved = new Set([origin]);
-    function authorize(url, popup = false) {
+    function authorize(url, popup = false, child = false) {
         let destination;
         try { destination = new URL(url); } catch { return false; }
         if (destination.protocol !== 'https:' || destination.username || destination.password) return false;
         if (sharing) return !popup && destination.origin === origin;
+        if (!popup && !child) {
+            if (destination.origin === origin) return true;
+            state('已阻止跨站跳转，请核对会议地址或使用主持人登录。');
+            return false;
+        }
         if (!popup && approved.has(destination.origin)) return true;
         const allow = dialog.showMessageBoxSync(win, {
             message: popup ? '允许打开登录窗口？' : '允许跳转至登录服务？',
@@ -189,10 +201,10 @@ function restrict(win, origin, sharing, wc) {
     }
     function guard(contents) {
         contents.on('will-navigate', event => {
-            if (!authorize(event.url)) event.preventDefault();
+            if (!authorize(event.url,false,contents !== wc)) event.preventDefault();
         });
         contents.on('will-redirect', event => {
-            if (event.isMainFrame && !authorize(event.url)) event.preventDefault();
+            if (event.isMainFrame && !authorize(event.url,false,contents !== wc)) event.preventDefault();
         });
     }
     guard(wc);
@@ -405,6 +417,7 @@ function bind(channel, handler) {
     });
 }
 
+if (rehearsal) app.on('window-all-closed',()=>{});
 app.on('before-quit', () => { stopGuest(); primaryDisplay?.stop(); });
 app.whenReady().then(async () => {
     // AppRun can add this switch on hosts without user namespaces, even
@@ -442,33 +455,72 @@ app.whenReady().then(async () => {
     panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     // A reload or a broken control surface must not orphan remote sessions or a capture.
     panel.webContents.on('did-start-navigation', event => {
-        if (primary && event.isMainFrame && !event.isSameDocument) leave();
+        if (event.isMainFrame && !event.isSameDocument && (primary || sdk || pendingTrust)) leave();
     });
     panel.webContents.on('render-process-gone', () => {
         leave();
         if (!panel.isDestroyed()) panel.destroy();
     });
-    panel.on('unresponsive', () => { stopGuest(); primaryDisplay?.stop(); });
+    panel.on('unresponsive', () => { sdk?.close(); stopGuest(); primaryDisplay?.stop(); });
     panel.on('close', leave);
 
-    panel.on('closed', () => app.quit());
+    panel.on('closed', () => { if (!rehearsal) app.quit(); });
     session.defaultSession.setPermissionRequestHandler((sender, perm, done, details) => {
-        done(sender === panel.webContents && !primary && sender.getURL() === pathToFileURL(home).href
+        done(sender === panel.webContents && !primary && !sdk && !pendingTrust && sender.getURL() === pathToFileURL(home).href
             && canCapture(false, perm, details));
     });
     bind('layout', next => controls?.layout(next));
-    bind('join', (url, name, options) => {
-        if (smoke) return;
-        if (primary) return panel.focus();
-        try {
-            meeting = room(url, name);
-            meeting.remember = options?.remember === true;
-            meeting.devices = options?.devices;
-            meeting.keys = options?.keys;
-            meeting.sound = shareAudio.preferences(options?.sound);
+    sites = trustedSites(path.join(app.getPath('userData'),'trusted-sites.json'));
+    const sendSdk = value => {
+        if (!panel.isDestroyed() && !panel.webContents.isDestroyed()) panel.webContents.send('sdk',value);
+    };
+    function launch(target) {
+        if (!sites.has(target.origin) || primary || sdk) return;
+        if (target.mode === 'classic') {
+            meeting = target;
             primary = conference(false);
             shortcuts();
-            state('请在会议页登录或以访客身份加入。');
+            return state('请在会议页登录或以访客身份加入。');
+        }
+        sendSdk({origin:target.origin,login:target.mode === 'host'});
+        sdk = sdkHost.open(panel,target,sites,notice=>{
+            sdk = undefined;
+            sendSdk({notice});
+        },fixture);
+    }
+    bind('sites',origin=>{
+        if (primary || sdk || pendingTrust) return;
+        try {
+            if (origin && sites.has(origin)) sites.set(origin,false);
+        } catch { state('撤销失败，请检查本机存储权限。'); }
+        panel.webContents.send('sites',sites.list());
+    });
+    bind('cancel-sdk',()=>sdk?.close('已取消连接'));
+    bind('trust',allow=>{
+        const target = pendingTrust;
+        pendingTrust = undefined;
+        if (!target || allow !== true) return;
+        try {
+            sites.set(target.origin,true);
+            launch(target);
+        } catch { state('无法保存站点信任，请检查本机存储权限。'); }
+    });
+    bind('join', (url, name, options) => {
+        if (smoke || primary || sdk || pendingTrust) return;
+        try {
+            const target = room(url,name);
+            target.mode = options?.mode;
+            if (!['host','guest','classic'].includes(target.mode)) return;
+            if (target.mode !== 'classic') {
+                try { roomName(target); } catch { return state('新会议暂支持站点根目录下的单个房间，请检查房间名。'); }
+            }
+            target.remember = options?.remember === true;
+            target.devices = options?.devices;
+            target.keys = options?.keys;
+            target.sound = shareAudio.preferences(options?.sound);
+            if (sites.has(target.origin)) return launch(target);
+            pendingTrust = target;
+            panel.webContents.send('trust',target.origin);
         } catch {
             state('请输入完整 HTTPS 房间链接和昵称，请移除查询参数、片段及凭据。');
         }
@@ -596,6 +648,13 @@ app.whenReady().then(async () => {
         if (primary === old) leave();
     });
     await panel.loadFile(home);
+    if (rehearsal) {
+        const test = require('../test/sdk-electron.cjs');
+        fixture = test.fixture;
+        try { await test(panel,()=>sdk?.contents); app.exit(0); }
+        catch (error) { console.error(error.stack); app.exit(1); }
+        return;
+    }
     if (interaction) {
         panel.setContentSize(1060,835);
         try { await require('../test/interaction.cjs')(panel, () => primary, () => guest); app.exit(0); }

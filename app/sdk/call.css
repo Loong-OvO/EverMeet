@@ -1,0 +1,41 @@
+body { display:flex; flex-direction:column; height:100dvh; overflow:hidden; background:#040404 }
+header { display:flex; align-items:center; gap:10px; padding:8px 16px; background:#141414 }
+strong, .name { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+time { margin-left:auto; font-variant-numeric:tabular-nums }
+#tiles { flex:1; min-height:0; padding:8px; display:grid; gap:6px; grid-template-columns:repeat(2,1fr); grid-auto-rows:minmax(0,1fr) }
+#tiles:has(section:only-of-type) { grid-template-columns:1fr }
+section { position:relative; background:#292929; border-radius:6px; display:grid; place-items:center; overflow:hidden; animation:appear .18s ease-out }
+.avatar { width:clamp(60px,14vmin,140px); aspect-ratio:1; background:#3d7acc; border-radius:50%; display:grid; place-items:center; font-size:clamp(22px,4vmin,40px) }
+section:nth-of-type(even) .avatar { background:#7252a9 }
+video { width:100%; height:100%; position:absolute; object-fit:contain; background:#040404 }
+#self video { transform:scaleX(-1) }
+.name { position:absolute; bottom:8px; left:8px; max-width:calc(100% - 16px); padding:3px 8px; background:#141414ce; border-radius:4px }
+nav { align-self:center; margin:2px 0 10px; background:#141414ed; border-radius:8px; padding:6px }
+nav button { padding:10px; height:44px; min-width:44px }
+nav button[aria-pressed=false] { background:#fff; color:#141414 }
+nav button[aria-pressed=false] img { filter:none }
+img { filter:invert(1); width:22px; height:22px }
+#notice { padding:8px 12px; background:#43242a; margin:0 8px 6px; border-radius:6px }
+label { margin:12px 0 }
+#deviceProblem { color:#ffb6be }
+@media(max-width:580px) {
+    #tiles:not(:has(section:nth-of-type(3))) { grid-template-columns:1fr }
+    header { padding:6px 10px; gap:6px }
+    dialog { margin:12px auto; max-height:calc(100dvh - 24px) }
+}
+@media(prefers-reduced-motion:reduce) { section { animation:none } }
+#phase { display:inline-flex }
+.joined #phase { background:#1a352d; color:#95e5c5 }
+nav { z-index:2; transition:opacity .16s ease-out, transform .16s ease-out; box-shadow:inset 0 0 0 1px #ffffff14 }
+.joined:not(.fixed) nav { position:absolute; bottom:6px }
+.joined:not(.fixed) nav.idle { opacity:0; transform:translateY(8px); pointer-events:none }
+.fixed nav { width:100%; margin:0; justify-content:center; border-radius:0 }
+.fixed #pin { background:var(--action) }
+.joined:not(.fixed) .name { bottom:auto; top:8px }
+#notice:not([hidden]) { z-index:1; margin-bottom:0 }
+.joined:not(.fixed):has(#notice:not([hidden])) #notice { margin-bottom:80px }
+@media(max-width:360px) {
+    nav { gap:5px }
+    nav button { padding:8px; min-width:36px; height:38px }
+    time,.tag { flex:none }
+}

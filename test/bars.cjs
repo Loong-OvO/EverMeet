@@ -77,7 +77,9 @@ module.exports = async ({win,source,readGuest,js,wait,key,resize,capture,directo
     await js("document.querySelector('#url').value='https://meet.invalid/Study';document.querySelector('#name').value='小禾'");
 
     await shot('home');
+    await top('classic');
     await top('joinNow');
+    await top('trustNow');
     await wait("!!document.querySelector('#summary').offsetWidth");
     const [page,bar,pop] = views();
     const web = code => source().executeJavaScript(code,true);

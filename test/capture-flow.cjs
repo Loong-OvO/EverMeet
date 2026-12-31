@@ -88,7 +88,9 @@ async function test() {
     await js(`meeting.onMedia(d=>{window.info=d});
         document.getElementById('url').value = 'https://meet.invalid/Offline';
         document.getElementById('name').value = '离线测试'`);
+    await click('classic');
     await click('joinNow');
+    await click('trustNow');
     await wait(()=>main && !main.isLoading() && main.executeJavaScript('typeof enter === "function"'),'main fixture');
     await main.executeJavaScript('window.enter()');
     await wait(()=>js('window.info?.joined'),'main');

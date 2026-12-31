@@ -88,7 +88,7 @@ module.exports = function login(parent,target,signal,fixture) {
         }
         session.webRequest.onBeforeRequest(before);
         session.webRequest.onHeadersReceived(headers);
-        if (fixture) return fixture({win,gate,before,headers});
+        if (fixture) fixture({win,headers});
         wc.loadURL(gate.start).catch(fail);
     });
 };

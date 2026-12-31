@@ -34,6 +34,11 @@
                 <label>你的昵称<input required maxlength="48" id="name" autocomplete="off" placeholder="你的昵称"></label>
                 <button id="joinNow" class="primary">加入会议</button>
             </div>
+            <div id="entryModes" aria-label="入会方式" role="group">
+                <button type="button" id="joinGuest" aria-pressed="true">访客加入</button>
+                <button type="button" id="host" aria-pressed="false">主持人登录</button>
+                <button type="button" id="classic" aria-pressed="false">旧版网页</button>
+            </div>
             <p id="origin" role="status">请使用你信任的 HTTPS 会议链接</p>
             <p id="problem" role="alert" hidden></p>
             <label class="check"><input type="checkbox" id="remember">在本机记住房间和昵称</label>
@@ -73,17 +78,31 @@
         <div id="recent"></div>
     </section>
     <footer id="about"><button class="plain" id="privacy" aria-haspopup="dialog">隐私与许可</button></footer>
+    <dialog id="trust" aria-labelledby="trustTitle">
+        <div class="row"><h2 id="trustTitle">信任此会议站点？</h2>
+            <button id="trustClose" class="plain icon" data-icon="close-large" aria-label="关闭"></button></div>
+        <p id="trustSite" dir="ltr"></p>
+        <p>此站点的所有会议都将被信任。仅在你开启后使用麦克风和摄像头，入会时默认关闭。</p>
+        <p>共享屏幕仍需单独确认。可在「隐私与许可」中撤销信任。</p>
+        <div class="row"><button id="deny" autofocus>拒绝</button><button id="trustNow" class="primary">信任</button></div>
+    </dialog>
+    <dialog id="connecting" aria-labelledby="connectTitle">
+        <h2 id="connectTitle">正在连接会议</h2><p id="connectSite" dir="ltr"></p>
+        <button class="wide" id="cancelConnect">取消</button>
+    </dialog>
     <dialog id="privacyInfo" aria-labelledby="privacyTitle">
         <div class="row">
             <h2 id="privacyTitle">隐私与许可</h2>
             <button class="icon plain" id="dismiss" data-icon="close-large" aria-label="关闭" autofocus></button>
         </div>
+        <h3>已信任的站点</h3>
+        <div id="trusted"></div>
         <h3>本机记录</h3>
         <p>本机最多记住六个房间和昵称，可在首页清除。房间名含敏感信息时请勿勾选。</p>
         <h3>设备与登录</h3>
-        <p>设备测试只在本机运行。进入会议时会停止测试，会议网站将重新请求权限。请核对会议域名和登录服务地址。</p>
+        <p>设备测试只在本机运行。进入会议时会停止测试，新会议只在你主动开启时使用麦摄。旧版网页仍需逐次授权。</p>
         <h3>开源资源</h3>
-        <p>背景和图标来自 Jitsi Meet，按 Apache 2.0 许可使用。许可和归属声明随客户端提供。Jitsi Plus 是独立客户端。</p>
+        <p>会议核心使用 lib-jitsi-meet，背景和图标来自 Jitsi Meet，均按 Apache 2.0 许可使用。许可和归属声明随客户端提供。Jitsi Plus 是独立客户端。</p>
     </dialog>
 </section>
 
