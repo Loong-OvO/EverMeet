@@ -6,27 +6,41 @@ const { nativeImage, dialog, BrowserWindow } = require('electron');
 const fixture = require('./ui-fixture.cjs');
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
 
-// BrowserWindow.capturePage omits the separate native WebContentsView on
-// Linux. Capture only the two app surfaces, at their actual layout bounds.
-async function captureApp(win, remote) {
+// Headless capture omits native siblings on Linux. Compose only app surfaces
+// in native stacking order, using their measured bounds and premultiplied alpha.
+async function captureApp(win) {
     const image = await win.capturePage();
     assert.ok(!image.isEmpty());
-    const view = win.contentView.children.find(v => v.webContents === remote);
-    if (!view?.getVisible()) return image;
-    const bounds = view.getBounds();
-    const child = await remote.capturePage();
-    assert.ok(!child.isEmpty());
-    const size = image.getSize();
-    assert.deepEqual(child.getSize(), { width:bounds.width, height:bounds.height });
-    assert.equal(bounds.y + bounds.height, size.height - 42);
-    const buffer = image.toBitmap(), pixels = child.toBitmap();
-    assert.equal(buffer.length, size.width * size.height * 4);
-    const stride = bounds.width * 4;
-    for (let row = 0; row < bounds.height; row++) {
-        const offset = ((row + bounds.y) * size.width + bounds.x) * 4;
-        pixels.copy(buffer, offset, row * stride, (row + 1) * stride);
+    const size = image.getSize(), buffer = image.toBitmap();
+    for (const view of win.contentView.children) {
+        if (!view.getVisible()) continue;
+        const {x,y,width,height} = view.getBounds();
+        assert.ok(x >= 0 && y >= 0 && x+width <= size.width && y+height <= size.height);
+        const child = await view.webContents.capturePage();
+        assert.deepEqual(child.getSize(),{width,height});
+        const pixels = child.toBitmap();
+        for (let row = 0; row < height; row++) {
+            const offset = ((row+y)*size.width+x)*4;
+            if (!view.webContents.getURL().endsWith('/surface.html')) {
+                pixels.copy(buffer,offset,row*width*4,(row+1)*width*4);
+                continue;
+            }
+            for (let col = 0; col < width*4; col += 4) {
+                const pos = row*width*4+col;
+                const alpha = (255-pixels[pos+3])/255;
+                for (let i=0;i<3;i++) buffer[offset+col+i] = Math.min(255,pixels[pos+i]+buffer[offset+col+i]*alpha);
+            }
+        }
     }
-    return nativeImage.createFromBitmap(buffer, size);
+    return nativeImage.createFromBitmap(buffer,size);
+}
+
+async function buttonTarget(win, id) {
+    const bar = win.contentView.children[1];
+    if (bar?.getVisible() && await bar.webContents.executeJavaScript('!!document.getElementById('+JSON.stringify(id)+')')) {
+        return bar.webContents;
+    }
+    return win.webContents;
 }
 
 module.exports = async (win, source, readGuest) => {
@@ -41,12 +55,13 @@ module.exports = async (win, source, readGuest) => {
             if (await js(expression)) return;
             await delay(100);
         }
-        throw Error('timeout ' + expression + ' ' + errors.join(' '));
+        throw Error('timeout ' + expression + ' ' + errors.join(' ') + ' ' + await js('JSON.stringify({hover,held,panel,popup,quiet,joined})'));
     };
     const click = async (id, fraction = .5) => {
-        wc.focus();
+        const target = await buttonTarget(win,id);
+        target.focus();
         const selector = id.startsWith('#') ? id : '#' + id;
-        const [x,y] = await js(`(async () => {
+        const [x,y] = await target.executeJavaScript(`(async () => {
             const el = document.querySelector(${JSON.stringify(selector)});
             if (!el || el.disabled || !el.getClientRects().length) return [-1,-1];
             el.scrollIntoView({block:'nearest'});
@@ -56,7 +71,7 @@ module.exports = async (win, source, readGuest) => {
             return el.contains(document.elementFromPoint(x,y)) ? [x,y] : [-1,-1];
         })()`);
         assert.ok(x >= 0 && y >= 0, 'inaccessible ' + id);
-        for (const type of ['mouseMove','mouseDown','mouseUp']) wc.sendInputEvent({type,x,y,button:'left',clickCount:1});
+        for (const type of ['mouseMove','mouseDown','mouseUp']) target.sendInputEvent({type,x,y,button:'left',clickCount:1});
         await delay(230);
     };
     const key = async keyCode => {
@@ -86,6 +101,9 @@ module.exports = async (win, source, readGuest) => {
         console.log(name, image.getSize());
     };
     const type = async (id,text) => { await click(id); await wc.insertText(text); };
+    if (process.argv.includes('--bars')) {
+        return require('./bars.cjs')({win,source,js,wait,click,key,resize,capture,directory});
+    }
     await js('localStorage.clear();localStorage.shareAudio="bad-json"');
     wc.reload();
     await once(wc,'did-finish-load');
@@ -155,13 +173,13 @@ module.exports = async (win, source, readGuest) => {
     await wait("document.getElementById('stopPrimary').hidden");
     assert.equal(await page('primaryVideo.readyState'), 'ended');
     await js('document.activeElement.blur()');
-    wc.sendInputEvent({type:'mouseMove', x:20, y:815});
+    remote.focus();
+    remote.sendInputEvent({type:'mouseMove', x:20, y:500});
     await wait("document.querySelector('#call').classList.contains('quiet')");
     await capture('04-toolbar-idle');
     wc.sendInputEvent({type:'mouseMove', x:20, y:20});
     await wait("!document.querySelector('#call').classList.contains('quiet')");
     await delay(350);
-    await click('tools');
     await click('mic');
     await click('camera');
     await wait("document.querySelector('#mic').ariaPressed==='true' && document.querySelector('#camera').ariaPressed==='true'");
@@ -169,13 +187,11 @@ module.exports = async (win, source, readGuest) => {
     await click('chat');
     assert.equal(await page('window.lastAction'), 'OPEN_CHAT');
     await capture('04-chat-fixture');
-    await click('tools');
     await click('people');
     assert.equal(await page('window.lastAction'), 'PARTICIPANTS_PANE_OPEN');
     await capture('04-members-fixture');
     await key('P');
     assert.equal(await page('window.lastAction'), 'PARTICIPANTS_PANE_CLOSE');
-    await click('tools');
     await click('settings');
     await wait("document.querySelectorAll('#devices select').length===3");
     await js("document.querySelector('#devices select').focus()");
@@ -308,7 +324,6 @@ module.exports = async (win, source, readGuest) => {
     assert.deepEqual(await targets(),['custom','2560','1440','9','detail','1200']);
     assert.ok(!readGuest() && !await checked());
     await capture('share-custom');
-    await click('tools');
     await click('settings');
     await click('sound');
     assert.equal(await js("document.querySelector('#tone').disabled"),true);
@@ -672,6 +687,7 @@ module.exports = async (win, source, readGuest) => {
     } finally { wc.debugger.detach(); }
     await primaryCapture();
     await wait("!document.getElementById('stopPrimary').hidden");
+    await click('tools');
     await click('mixer');
     const stopping = await openViewer();
     await chord(stopping.webContents,'X');
@@ -791,6 +807,7 @@ async function checkPermissions(remote, page) {
 }
 
 module.exports.captureApp = captureApp;
+module.exports.buttonTarget = buttonTarget;
 module.exports.intercept = (wc, sharing) => {
     wc.session.setDisplayMediaRequestHandler((_request, done) => done({}));
     wc.session.protocol.handle('https', request => {

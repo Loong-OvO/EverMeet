@@ -21,12 +21,12 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 600 }
 p, label, small { display: block; color: var(--muted); overflow-wrap: anywhere }
 button, input, select { font: inherit; color: inherit; border-radius: 6px }
 button, summary, select, input[type=checkbox], input[type=range] { cursor: pointer }
-button, .row, .brand, header, nav, footer, h2, h3, .check, .shortcuts, .previewTools {
+button, .row, .brand, nav, footer, h2, h3, .check, .previewTools {
     display: flex;
     align-items: center;
     gap: 8px;
 }
-header, .row { justify-content: space-between }
+.row { justify-content: space-between }
 button {
     justify-content: center;
     border: 0;
@@ -75,13 +75,11 @@ details p, details label { margin-top: 8px }
 .brand span { padding: 4px 6px; background: var(--action); border-radius: 8px }
 
 /* Welcome and optional, local-only premeeting screen share the same form. */
-#lobby { min-height: 100vh; display: flex; flex-direction: column; position: relative }
-header { padding: 20px 28px; width: 100%; position: absolute; top: 0; z-index: 1 }
-header button { background-color: #ffffff30 }
+#lobby { min-height: calc(100vh - 40px); display: flex; flex-direction: column; position: relative }
 .welcome {
     background: linear-gradient(#0003, #0006), url("assets/jitsi/welcome-background.png") center/cover #131519;
     text-align: center;
-    padding: 112px 24px 56px;
+    padding: 56px 24px;
     min-height: clamp(425px, 55vh, 600px);
     display: grid;
     place-items: center;
@@ -150,7 +148,6 @@ dialog {
 }
 dialog::backdrop { background: #292929bf }
 dialog h3 { margin: 16px 0 8px }
-.preparing header { position: static; background: var(--base) }
 .preparing .welcome {
     flex: 1;
     padding: 0;
@@ -183,10 +180,10 @@ video { width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); p
 #initial { width: 104px; height: 104px; font-size: 40px; margin-bottom: 64px }
 #initial .glyph { width: 52px; height: 52px }
 .previewTools { position: absolute; bottom: 16px; padding: 6px; border-radius: 6px; background: #141414eb }
-.previewTools .icon, .shortcuts .icon { width: 48px; height: 48px }
-:is(.previewTools,.shortcuts) [aria-pressed=false]:enabled { background: #eee }
-:is(.previewTools,.shortcuts) [aria-pressed=false]:enabled:hover { background: #ccc }
-:is(.previewTools,.shortcuts) [aria-pressed=false]:enabled .glyph { filter: none }
+.previewTools .icon { width: 48px; height: 48px }
+.previewTools [aria-pressed=false]:enabled { background: #eee }
+.previewTools [aria-pressed=false]:enabled:hover { background: #ccc }
+.previewTools [aria-pressed=false]:enabled .glyph { filter: none }
 #check { margin: 12px 0; min-height: 20px }
 .deviceGrid { display: grid; grid-template-columns: repeat(2,1fr); gap: 8px 16px; align-items: start }
 .deviceGrid button { align-self: end }
@@ -195,25 +192,65 @@ meter::-webkit-meter-bar { background: #525252; border: 0 }
 meter::-webkit-meter-optimum-value { background: #1ec26a }
 #sample { padding: 8px }
 
-/* The native meeting surface sits between nav and the 42px status bar.
-   Electron reserves 360px for a visible panel, or hides the meeting below 850px. */
+/* The window manager owns the caption buttons. Their inset and side can
+   change with system decoration settings, fullscreen and display scaling. */
+#captionArea {
+    position: sticky; top: 0; z-index: 1; container: caption / inline-size;
+    margin-left: env(titlebar-area-x, 0px); width: env(titlebar-area-width, 100%);
+}
+#titlebar {
+    position: relative; display: flex; align-items: center; gap: 8px;
+    height: 40px; padding: 0 12px; background: var(--base); app-region: drag; user-select: none;
+}
+#titlebar button {
+    app-region: no-drag; flex: none; height: 32px; min-height: 32px; padding: 0 8px;
+    background: transparent; font-weight: 500; font-size: 13px;
+}
+#titlebar button:hover, #titlebar [aria-expanded=true] { background: var(--line) }
+#titlebar .brand { font-size: 14px; line-height: 18px; padding-right: 12px }
+#titlebar .brand span { border-radius: 6px; padding: 4px }
+#titlebar .glyph { width: 18px; height: 18px }
+#summary { display: flex; align-items: center; gap: 4px }
+#titlebar #info { flex: 0 1 auto; min-width: 34px; max-width: 30vw; font-weight: 600 }
+#roomName { text-overflow: ellipsis; white-space: nowrap; overflow: hidden }
+#titlebar #duration { font-variant-numeric: tabular-nums }
+#network[data-state=live] .glyph { filter: invert(81%) sepia(53%) saturate(473%) hue-rotate(85deg) }
+#network[data-state=offline] .glyph { filter: invert(60%) sepia(43%) saturate(4464%) hue-rotate(321deg) }
+#network[data-state=stale] .glyph { filter: invert(92%) sepia(77%) saturate(1222%) hue-rotate(312deg) }
+#network[data-state=unknown] .glyph { opacity: .65 }
+#titlebar #fullscreen { width: 34px; margin-inline: 4px 8px }
+#status { flex: 1; min-width: 20px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; color: var(--muted); font-size: 13px }
+/* Use only the rectangle left by native window controls to decide the row
+   count. The time, room name and transient status cannot move the breakpoint. */
+@container caption (width < 560px) {
+    #titlebar:has(#summary:not([hidden])) { height: 76px; padding-bottom: 36px }
+    #titlebar .brand { padding-right: 0 }
+    #titlebar #fullscreen { margin: 0 }
+    #summary {
+        position: absolute; top: 40px; left: calc(0px - env(titlebar-area-x, 0px));
+        height: 36px; width: 100vw; padding: 0 10px; background: #1f1f1f;
+    }
+    #titlebar #info { max-width: none }
+    #titlebar #duration { margin-left: auto }
+    #titlebar #summary button { font-size: 14px }
+    #summary :focus-visible { outline-offset: -2px }
+}
+@container caption (width < 300px) {
+    #titlebar { padding-inline: 8px; gap: 4px }
+    #status { min-width: 0 }
+    #titlebar #prepare, #titlebar #back { padding-inline: 4px }
+}
+@container caption (width < 240px) {
+    #titlebar:has(#summary[hidden]) .brand b { display: none }
+}
+@media (max-width: 520px) { #phase { display: none } }
 html:has(.active), body.active { height: 100%; overflow: hidden }
-#call { height: 100vh; display: grid; grid-template-rows: auto 1fr 42px; background: var(--surface) }
-nav, #bar { background: var(--base); padding: 0 16px; flex-wrap: nowrap }
-nav { height: 56px; gap: 8px; transition: height .3s ease-in }
-nav .brand { font-size: 16px }
-#roomName { flex: 1; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; padding-left: 12px; color: #e0e0e0 }
-nav button { flex-shrink: 0; padding-inline: 12px }
+body.active { display: grid; grid-template-rows: auto minmax(0,1fr) }
+#call { height: 100%; display: grid; grid-template-rows: 1fr var(--dock,0px); background: var(--base) }
 #share.live { background: #16673c }
 #share.live:hover { background: #187945 }
 #share.pending { background: #724c08 }
 #share.pending:hover { background: #92610a }
-#leave { width: 54px }
-#call.quiet nav { height: 44px }
-#call.quiet nav button:not(#tools) { opacity: 0; pointer-events: none }
-nav button, nav .brand { transition: opacity .25s, background-color .15s }
-#bar { grid-row: 3; font-size: 13px; gap: 12px }
-#bar button { min-height: 32px; padding: 4px 10px; flex: none }
 .tag {
     display: inline-block;
     font-family: inherit;
@@ -229,7 +266,7 @@ nav button, nav .brand { transition: opacity .25s, background-color .15s }
     vertical-align: middle;
 }
 #phase { flex: none; color: #ffcd83; background: #ffba3d14 }
-.online #phase { color: #89dda8; background: #35b86c1c }
+#phase.online { color: #89dda8; background: #35b86c1c }
 #panes .row:has(.tag) { justify-content: flex-start; flex-wrap: wrap }
 #stats .row strong, #mix .row strong { overflow-wrap: anywhere }
 #shareOptions > label:first-child { margin-top: 0 }
@@ -238,11 +275,9 @@ nav button, nav .brand { transition: opacity .25s, background-color .15s }
 #guestState:empty, #shortcuts:empty { display: none }
 #senders { grid-template-columns: minmax(60px,1fr) auto }
 #senders dd { overflow-wrap: anywhere }
-#status { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted) }
-#bar #stop { font-size: 13px }
 :is(#stop,#stopPrimary) .glyph { height: 16px; width: 16px }
 #drawer {
-    grid-row: 2;
+    grid-row: 1;
     min-height: 0;
     background: var(--base);
     width: 360px;
@@ -260,7 +295,7 @@ nav button, nav .brand { transition: opacity .25s, background-color .15s }
 #panes h3:not(:first-child) { margin: 20px 0 12px; padding-top: 20px; border-top: 1px solid var(--line) }
 #panes label { margin-top: 14px }
 #panes article { padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
-#more .shortcuts { justify-content: center; padding: 4px 0 16px; border-bottom: 1px solid var(--line); margin-bottom: 8px }
+#more > button.direct { display: none }
 #more > button { width: 100%; background: none; justify-content: flex-start; gap: 16px; min-height: 48px }
 #more > button:hover:enabled { background: var(--surface) }
 #more #site { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--line) }
@@ -325,20 +360,13 @@ dd { font-family: monospace; text-align: right; color: #ccddf9 }
 @media (max-width: 849px) {
     #drawer { width: 100% }
     #panes { padding-inline: max(20px, (100% - 480px)/2) }
-    nav .brand { display: none }
-    #roomName { padding: 0 }
 }
 @media (max-width: 720px) {
-    header { padding: 16px }
     .preparing .welcome { display: flex; flex-direction: column-reverse; justify-content: flex-end }
     #setup, .preparing #join { padding: 0 20px 20px }
     .preparing #join { max-width: 440px; margin: 12px auto 0 }
     #monitor { height: clamp(200px, 38vh, 360px) }
     #initial { width: 80px; height: 80px; font-size: 32px }
-    nav button span { display: none }
-    nav, #bar { padding: 0 10px; gap: 6px }
-    nav button { padding: 8px }
-    #leave { width: 44px }
 }
 @media (max-width: 580px) {
     .welcome { padding: 92px 20px 32px }
@@ -349,11 +377,6 @@ dd { font-family: monospace; text-align: right; color: #ccddf9 }
     .entry label + label { border: 0 }
     #history { margin: 24px auto }
     #recent button { flex-direction: column; align-items: start; gap: 2px }
-    #bar { font-size: 12px }
-    #status { overflow-wrap: anywhere; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 17px }
-    #bar button { font-size: 13px; padding-inline: 6px }
-    #phase { padding-inline: 5px }
-    #bar:has(#stopPrimary:not([hidden])):has(#stop:not([hidden])) #status { position: absolute; clip-path: inset(100%); width: 1px }
     #panes { padding-inline: 16px }
     #panes p { margin-bottom: 12px }
     #panes h3:not(:first-child) { margin: 12px 0 8px; padding-top: 12px }
@@ -385,3 +408,4 @@ dd { font-family: monospace; text-align: right; color: #ccddf9 }
     #panes #keys p { margin: 6px 0 0 }
     #panes #keys label { margin-top: 6px }
 }
+#titlebar[inert] { visibility: hidden }

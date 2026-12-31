@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { spawn, execFileSync } = require('node:child_process');
-const { app, dialog, BrowserWindow } = require('electron');
+const { app, dialog, BrowserWindow, session } = require('electron');
 const fixture = require('./capture-fixture.cjs');
 const inspect = require('../app/isolation.js');
 const root = path.resolve(__dirname,'../out');
@@ -46,7 +46,7 @@ app.on('web-contents-created',(_,page) => {
         panel = page;
         panel.once('did-finish-load', () => test().then(() => exit(0),e=>{console.error(e); exit(1);}));
     } else {
-        if (openingViewer) return; // separate local viewer
+        if (openingViewer || (main && page.session === session.fromPartition('meeting-controls-' + main.id))) return;
         require('./interaction.cjs').intercept(page,Boolean(main));
         if (!main) main = page;
         else guest = page;
@@ -67,8 +67,9 @@ async function test() {
     }
     const win = BrowserWindow.fromWebContents(panel);
     async function click(id) {
-        panel.focus();
-        const [x,y] = await js(`(() => {
+        const target = await require('./interaction.cjs').buttonTarget(win,id);
+        target.focus();
+        const [x,y] = await target.executeJavaScript(`(() => {
             const el = document.getElementById('${id}');
             el.scrollIntoView({block:'nearest'});
             const rect = el.getBoundingClientRect();
@@ -76,7 +77,7 @@ async function test() {
             if (el.disabled || !el.contains(document.elementFromPoint(x,y))) throw Error('inaccessible ${id}');
             return [x,y];
         })()`);
-        for (const type of ['mouseMove','mouseDown','mouseUp']) panel.sendInputEvent({type,x,y,button:'left',clickCount:1});
+        for (const type of ['mouseMove','mouseDown','mouseUp']) target.sendInputEvent({type,x,y,button:'left',clickCount:1});
         await delay(300);
     }
     async function selectMode(keyCode) {
@@ -192,7 +193,6 @@ async function test() {
     await wait(()=>js('Math.abs(info.guestGain-.4)<.02'),'gain');
     const first = guest;
     await guest.executeJavaScript('window.startTrack=local.getTrack();void 0');
-    await click('tools');
     await click('settings');
     await click('sound');
     await click('soundBalanced');

@@ -1,0 +1,59 @@
+:root { background: transparent; overflow: hidden }
+body { margin: 0; user-select: none }
+#toolbar {
+    background: #141414f5; padding: 8px; gap: 8px; justify-content: center;
+    width: max-content; border-radius: 8px; height: 64px;
+    box-shadow: inset 0 0 0 1px #ffffff14;
+}
+#toolbar.docked { width: 100%; border-radius: 0; background: var(--base); box-shadow: none }
+#toolbar button { flex: none; width: 48px; height: 48px; padding: 0; border-radius: 6px }
+#toolbar .glyph { width: 24px; height: 24px }
+#toolbar :is(#mic,#camera) { border-radius: 6px 0 0 6px }
+#toolbar :is(#audioMenu,#videoMenu) { width: 26px; border-radius: 0 6px 6px 0; margin-left: -7px }
+#toolbar :is(#audioMenu,#videoMenu) .glyph { width: 16px; height: 16px }
+#toolbar :is(#mic,#camera)[aria-pressed=false] { background: #eee }
+#toolbar :is(#mic,#camera)[aria-pressed=false]:hover { background: #ccc }
+#toolbar :is(#mic,#camera)[aria-pressed=false] .glyph { filter: none }
+#toolbar [aria-pressed=true]:is(#pin,#native) { background: var(--action) }
+#toolbar #pin .glyph { width: 20px; height: 20px }
+#toolbar #leave { width: 64px; margin-left: 4px }
+#toolbar button:has(span) { width: auto; padding: 0 14px }
+#toolbar.compact { padding: 6px; gap: 5px; height: 52px }
+#toolbar.compact button { width: 40px; height: 40px }
+#toolbar.compact :is(#audioMenu,#videoMenu) { margin-left: -4px; width: 22px }
+#toolbar.compact #leave { width: 48px }
+#toolbar.compact .glyph { width: 21px; height: 21px }
+#toolbar.compact button:has(span) { width: auto; padding: 0 10px }
+#toolbar.tiny { gap: 3px; padding-inline: 4px }
+#toolbar.tiny button { width: 34px }
+#toolbar.tiny :is(#audioMenu,#videoMenu) { margin-left: -2px; width: 18px }
+#toolbar.tiny #leave { width: 38px; margin-left: 0 }
+#toolbar.enter { animation: rise .24s ease-out }
+#toolbar.hide { animation: rise .22s ease-in reverse both }
+@keyframes rise { from { opacity: 0; transform: translateY(100%) } }
+#detail {
+    background: #1f1f1f; border-radius: 10px; border: 1px solid #494949; padding: 0 18px 16px;
+    overflow: auto; max-height: 100vh; scrollbar-width: thin;
+}
+#detail.enter { animation: drop .16s ease-out }
+@keyframes drop { from { opacity: .3; transform: translateY(-8px) } }
+#detail .row { height: 52px; position: sticky; top: 0; background: #1f1f1f }
+#dismiss { width: 32px; height: 32px; min-height: 32px; margin-right: -8px }
+#dismiss .glyph { width: 18px; height: 18px }
+#detail h3 { font-size: 16px }
+#fields { user-select: text }
+#fields dl { margin: 0; gap: 10px 12px; grid-template-columns: auto 1fr; color: var(--muted) }
+#fields dl + dl { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line) }
+#fields dd { font: inherit; color: #fff; overflow-wrap: anywhere; font-variant-numeric: tabular-nums }
+#fields .tag { justify-self: end; color: #ccddf9; background: #246fe533 }
+#link { padding: 0 8px; min-height: 34px; margin: 10px 0 -6px -8px; color: #99bbf3 }
+#detail.compact { padding: 0 14px 12px }
+#detail.compact .row { height: 42px }
+#detail.compact dl { row-gap: 6px }
+#detail.compact dl + dl { margin-top: 9px; padding-top: 9px }
+#detail.tiny dl { row-gap: 4px }
+#detail.tiny dl + dl { margin-top: 6px; padding-top: 6px }
+#detail.tiny { padding-bottom: 8px }
+
+/* Fullscreen caption floats over the origin of the meeting, with no drag strip. */
+#titlebar { app-region: no-drag; animation: drop .18s ease-out }

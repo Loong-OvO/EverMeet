@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Jitsi Plus</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="surface.css">
+</head>
+<body>
+<div id="captionArea">
+<div id="titlebar" hidden>
+    <div class="brand"><span data-icon="video"></span><b>Jitsi Plus</b></div>
+    <div id="summary">
+        <button id="info" data-icon="info-circle" aria-label="会议详情"><span id="roomName" dir="auto"></span></button>
+        <span id="phase" class="tag"></span>
+        <button id="duration" aria-label="会议时长">未开始</button>
+        <button id="network" data-icon="connection" aria-label="网络状态"></button>
+    </div>
+    <span id="status" role="status"></span>
+    <button id="fullscreen" class="icon" data-icon="exit-fullscreen" aria-label="退出全屏"></button>
+</div>
+</div>
+<nav id="toolbar" aria-label="会议控制" hidden></nav>
+<section id="detail" role="dialog" aria-labelledby="heading" hidden>
+    <div class="row">
+        <h3 id="heading"></h3>
+        <button id="dismiss" class="plain icon" aria-label="关闭详情"><img class="glyph" alt="" src="assets/jitsi/close-large.svg"></button>
+    </div>
+    <div id="fields"></div>
+    <button id="link" class="plain" hidden></button>
+</section>
+</body>
+</html>

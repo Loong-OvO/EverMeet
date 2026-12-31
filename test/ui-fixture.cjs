@@ -1,6 +1,8 @@
 // Offline meeting page only. The app never loads this markup in a real call.
 // No platform screen picker, microphone, camera, signalling or live chat.
 function fixture(sharing) {
+    window.pageClicks = 0;
+    document.addEventListener('pointerdown',() => window.pageClicks++);
     window.partner = '';
     window.link = '';
     window.ready = sharing;
@@ -110,6 +112,7 @@ function fixture(sharing) {
     const stage = document.getElementById('stage');
     const pane = document.querySelector('aside');
     function render() {
+        document.getElementById('new-toolbox').hidden = !window.ready;
         stage.textContent = window.ready ? '小满' : '等候入会';
         document.getElementById('name').textContent = window.ready ? '小满  ep-alpha' : '请等待主持人放行';
         document.getElementById('self').textContent = '小禾  麦克风' + (mic ? '开' : '关') + '  视频' + (camera ? '开' : '关');
@@ -143,6 +146,7 @@ module.exports = sharing => `<!doctype html>
     [hidden] { display:none }
     body { margin:0; color:white; font:14px/1.5 "Noto Sans CJK SC",sans-serif; display:flex; height:100vh; background:#292929 }
     main { flex:1; display:grid; place-content:center; text-align:center; position:relative }
+    #new-toolbox { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); background:#141414; padding:12px; border-radius:6px }
     #stage { display:grid; place-items:center; width:144px; height:144px; border-radius:50%; background:#4079d3; font-size:28px; margin:auto }
     #name { margin-top:16px }
     #self, small { position:absolute; bottom:16px; left:16px; background:#141414; border-radius:6px; padding:6px 10px }
@@ -156,6 +160,7 @@ module.exports = sharing => `<!doctype html>
 </style>
 <main>
     <small>离线测试</small>
+    <div class="new-toolbox visible" id="new-toolbox" hidden>网页会控</div>
     <div id="stage"></div><div id="name"></div><div id="self"></div>
 </main>
 <aside hidden>
