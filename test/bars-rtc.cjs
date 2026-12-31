@@ -5,9 +5,16 @@ const assert = require('node:assert/strict');
 const {setTimeout:delay} = require('node:timers/promises');
 
 module.exports = async function verify({win,source,readGuest,js,wait,web,top,tool,tap,shot,detail,views}) {
+    // Remap the fixture at its measurement size before starting either PC.
+    // On virtual Xwayland, growing the mapped window can leave the new
+    // right-hand area painted but unreachable by the compositor pointer.
+    win.hide();
     win.setContentSize(1360,835);
     win.center();
+    win.show();
+    win.focus();
     await delay(450);
+    assert.deepEqual(win.getContentSize(),[1360,835]);
     const fields = () => detail(`Object.fromEntries([...document.querySelectorAll('#fields dt')]
         .map(dt => [dt.textContent,dt.nextElementSibling.textContent]))`);
     const label = "document.querySelector('small').textContent='离线 WebRTC'";
