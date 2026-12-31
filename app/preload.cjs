@@ -1,5 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('meeting', {
+    onDiagnostics: fn => ipcRenderer.on('show-diagnostics',()=>fn()),
+    diagnosticsClosed: () => ipcRenderer.send('diagnostics-closed'),
+    diagnostics: command => ipcRenderer.invoke('local-diagnostics',command),
     open: (url, name, devices) => ipcRenderer.send('join', url, name, devices),
     preview: enabled => ipcRenderer.send('preview',enabled),
     trust: allow => ipcRenderer.send('trust',allow),

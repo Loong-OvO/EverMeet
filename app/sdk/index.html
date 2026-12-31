@@ -20,17 +20,17 @@
 <nav aria-label="会议控制">
     <button id="audio" disabled aria-label="开启麦克风"><img alt="" src="/assets/jitsi/mic-slash.svg"></button>
     <button id="video" disabled aria-label="开启摄像头"><img alt="" src="/assets/jitsi/video-off.svg"></button>
-    <button id="settings" disabled aria-label="设备设置"><img alt="" src="/assets/jitsi/gear.svg"></button>
+    <button id="settings" disabled aria-label="设置"><img alt="" src="/assets/jitsi/gear.svg"></button>
     <button id="pin" aria-pressed="false" aria-label="固定到底栏"><img alt="" src="/assets/jitsi/pin.svg"></button>
     <button id="exit" class="danger"><img alt="" src="/assets/jitsi/hangup.svg">离开</button>
 </nav>
 <dialog id="devices" aria-labelledby="devicesTitle">
-    <div class="row"><h2 id="devicesTitle">设备设置</h2><button id="dismiss" class="plain" aria-label="关闭"><img alt="" src="/assets/jitsi/close-large.svg"></button></div>
+    <div class="row"><h2 id="devicesTitle">设置</h2><button id="dismiss" class="plain" aria-label="关闭"><img alt="" src="/assets/jitsi/close-large.svg"></button></div>
     <label>麦克风<select id="audioinput"></select></label>
     <label>摄像头<select id="videoinput"></select></label>
     <label>扬声器<select id="audiooutput"></select></label>
     <p id="deviceProblem" role="alert"></p>
-    <button id="refresh" class="wide">重新检测设备</button>
+    <div class="row"><button id="refresh">重新检测设备</button><button id="openDiagnostics" class="plain" aria-haspopup="dialog">本地诊断</button></div>
 </dialog>
 <script src="vendor/dist/umd/lib-jitsi-meet.min.js"></script>
 <script src="call.js"></script>

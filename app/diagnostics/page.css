@@ -1,0 +1,62 @@
+#debug { color:#0056c7; padding:4px 8px; min-height:32px }
+#debug:hover { background:#e5efff }
+#debug:focus-visible { outline-color:#005fcc }
+#diagnostics {
+    width:min(580px,100vw - 24px);
+    max-height:90vh;
+    margin: auto;
+    border-radius:12px;
+}
+#diagnostics[open] { display:flex; flex-direction:column; gap:12px }
+#diagnostics label { color:white; cursor:pointer; font-weight:600 }
+#diagToggle {
+    appearance:none;
+    width:40px;
+    height:24px;
+    background:var(--line);
+    border-radius:16px;
+    margin:0;
+    padding:4px;
+}
+#diagToggle:checked { background:var(--action) }
+#diagToggle::before {
+    content:"";
+    display:block;
+    width:16px;
+    height:16px;
+    border-radius:50%;
+    background:white;
+    transition:transform .12s;
+}
+#diagToggle:checked::before { transform:translateX(16px) }
+#diagActions { justify-content:flex-start; flex-wrap:wrap }
+#diagClear { margin-left:auto }
+#diagStatus:empty, #diagRows:empty { display:none }
+#diagRows { margin:0; padding:0; overflow:auto; list-style:none; scrollbar-gutter:stable }
+#diagRows li {
+    display:grid;
+    grid-template-columns:112px 82px 1fr;
+    align-items:baseline;
+    gap:6px;
+    padding:12px 0;
+    border-top:1px solid var(--line);
+}
+#diagRows time { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums }
+#diagRows span, #diagRows code {
+    justify-self:start;
+    background:var(--surface);
+    color:#dce5f4;
+    padding:2px 8px;
+    border-radius:6px;
+    font-size:12px;
+}
+#diagRows code { margin-left:6px; color:#ffcf99; background:#392f25 }
+#diagRows small { margin-top:4px; font-size:13px }
+@media (max-width:520px) {
+    #diagnostics { padding:12px 16px 18px }
+    #diagRows li { grid-template-columns:1fr auto; align-items:center }
+    #diagRows div { grid-column:1/-1 }
+}
+@media (prefers-reduced-motion:reduce) {
+    #diagnostics, #diagnostics button, #diagToggle::before { transition:none; animation:none }
+}

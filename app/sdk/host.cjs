@@ -22,7 +22,11 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
     const name = roomName(target);
     const pipe = transport(target,name,signal,fixture?.post);
     const status = lifecycle(observe);
-    const step = stage => status.step(stage,fail);
+    let stage;
+    const step = next => {
+        stage = next;
+        status.step(next,fail);
+    };
     let view, reference = null, ready = false, initialized = false;
     const current = () => !signal.aborted && !panel.isDestroyed() && sites.has(target.origin);
     const size = () => {
@@ -115,7 +119,10 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
                 if (current() && u.origin === local) {
                     if (u.pathname === '/http-bind' && req.method === 'POST') {
                         try {
-                            return await pipe.post(Buffer.from(await req.arrayBuffer()),u.search);
+                            const body = Buffer.from(await req.arrayBuffer());
+                            if (stage === 'connect' && body.includes('<auth ')) step('xmpp');
+                            if (stage === 'room' && body.includes('<presence ') && body.includes('http://jabber.org/protocol/muc')) step('join');
+                            return await pipe.post(body,u.search);
                         } catch (err) {
                             const code = ['BOSH_HTTP','BOSH_DENIED','BOSH_RESPONSE','BOSH_REQUEST','FOCUS_SCOPE'].includes(err.message)
                                 ? err.message : ready ? 'LOST' : 'CONNECT';
@@ -147,7 +154,7 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
         });
         wc.ipc.on('sdk-state',(event,value)=>{
             if (!trusted(event.senderFrame)) return;
-            if (!ready && ['connect','join','wait'].includes(value)) {
+            if (!ready && ['connect','room','wait'].includes(value)) {
                 if (value === 'wait' && reference) return fail('FOCUS_AUTH');
                 step(value);
                 if (value === 'wait') panel.webContents.send('sdk',{waiting:true});
@@ -155,6 +162,10 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
                 ready = true;
                 step('joined');
                 panel.webContents.send('sdk-joined');
+            } else if (value === 'diagnostics' && ready && view.getVisible()) {
+                view.setVisible(false);
+                panel.webContents.focus();
+                panel.webContents.send('show-diagnostics');
             } else if (value === 'left') close('你已离开会议');
             else if (value === 'cancel') close('已取消入会');
             else if (typeof value === 'string' && Object.hasOwn(errors,value)) fail(value);
@@ -167,7 +178,13 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
         if (current()) wc.focus();
     }
     Promise.resolve().then(start).catch(failed);
-    return {close,get contents() { return view?.webContents; }};
+    function resume() {
+        if (ready && current() && !view.getVisible()) {
+            view.setVisible(true);
+            view.webContents.focus();
+        }
+    }
+    return {close,resume,get contents() { return view?.webContents; }};
 }
 
 module.exports = { open, transport };

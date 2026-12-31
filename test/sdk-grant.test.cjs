@@ -53,7 +53,7 @@ test('status contains only fixed identifiers and owner wait has a separate bound
     assert.ok(queue.has(limit));
     limit();
     status.step('joined',fail);
-    assert.deepEqual(events.slice(-2),[{stage:'wait',code:'WAIT_TIMEOUT'},{stage:'closed',code:'OK'}]);
+    assert.deepEqual(events.slice(-2),[{stage:'wait',code:'WAIT_TIMEOUT'},{stage:'closed',code:'END'}]);
     assert.equal(events.length,9);
     assert.equal(queue.size,0);
 });
@@ -67,5 +67,5 @@ test('joining cancels wait expiration and ignores an unrecognized error',()=>{
     status.step('joined',()=>{});
     assert.equal(queue.size,0);
     status.end('private-test-marker');
-    assert.deepEqual(events.map(e=>e.code),['OK','OK','OK']);
+    assert.deepEqual(events.map(e=>e.code),['WAIT','OK','END']);
 });

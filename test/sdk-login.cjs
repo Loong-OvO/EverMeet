@@ -41,7 +41,7 @@ function fixture({win,headers}) {
     });
     win.once('closed',()=>{session.protocol.unhandle('https');active=null;});
 }
-async function verify({click,wait,key,shot,host,view,js,connected,scenario}) {
+async function verify({click,wait,key,shot,host,view,js,connected,scenario,diagnostics}) {
     await click('host');
     for (const action of ['cancel','invalid','denied','expired','auth','focus','ok']) {
         scenario.blocked = action === 'focus';
@@ -66,7 +66,10 @@ async function verify({click,wait,key,shot,host,view,js,connected,scenario}) {
             assert.ok(!view());
             const message = await js(action === 'cancel' ? "$('problem').textContent" : "$('problem').querySelector('.tag')?.textContent");
             assert.ok(message.includes({cancel:'取消',invalid:'CALLBACK',denied:'LOGIN_DENIED',expired:'EXPIRED',focus:'FOCUS_AUTH',auth:'AUTH'}[action]));
-            if (action === 'focus') await shot('focus-rejected');
+            if (action === 'focus') {
+                await shot('focus-rejected');
+                await diagnostics(false);
+            }
         } else await connected();
         assert.equal(visits,0);
     }

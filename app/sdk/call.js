@@ -280,6 +280,7 @@ $('audiooutput').onchange = ()=>{
 navigator.mediaDevices.ondevicechange = devices;
 $('refresh').onclick = devices;
 $('settings').onclick = ()=>{ devices(); $('devices').showModal(); };
+$('openDiagnostics').onclick = ()=>client.state('diagnostics');
 $('dismiss').onclick = ()=>$('devices').close();
 const bar = document.querySelector('nav');
 let idle;
@@ -332,7 +333,7 @@ async function start() {
     connection.addEventListener(ev.CONNECTION_ESTABLISHED,()=>{
         try {
             if (closed || conference) return;
-            client.state('join');
+            client.state('room');
             const room = connection.initJitsiConference(name,{p2p:{enabled:true,stunServers:[]},openBridgeChannel:true});
             enter(room);
             room.setDisplayName(config.nickname);

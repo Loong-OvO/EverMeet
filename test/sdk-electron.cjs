@@ -8,6 +8,25 @@ const scenario = { states:[], wrongDomain:false, attempts:[], joined:0, blocked:
 
 module.exports = async (win,view) => {
     const host = win.webContents;
+    const output = process.env.JITSI_PLUS_UI_SHOTS;
+    require('electron').app.setPath('downloads',output);
+    async function diagnostics(restart) {
+        await click('debug');
+        await wait(()=>js("!$('diagExport').disabled"),'diagnostics available');
+        assert.ok(await js("$('diagRows').textContent.includes('FOCUS_AUTH')"));
+        await shot(restart ? 'diagnostics-restarted' : 'diagnostics-failure');
+        await click('diagExport');
+        const name = await js("$('diagStatus').textContent.split(' ').at(-1)");
+        assert.ok(/^Jitsi-Plus-\d+\.json$/.test(name));
+        const report = fs.readFileSync(path.join(output,name),'utf8');
+        assert.ok(!/UNKNOWN|private-test-marker|小禾|Study|meet[.]invalid|https?:|fixture|jwt|cookie|eyJ/i.test(report));
+        const rows = JSON.parse(report);
+        for (const [stage,code] of [['认证回调','CALLBACK'],['认证回调','EXPIRED'],['XMPP 认证','AUTH'],['创建会议','FOCUS_AUTH']]) {
+            assert.ok(rows.some(r=>r.code===code && r.stage===stage),code);
+        }
+        await click('diagClose');
+        console.log(restart ? 'DIAG_RESTART_OK' : 'DIAG_EXPORT_OK');
+    }
     const js = code => host.executeJavaScript(code,true);
     const page = code => view().executeJavaScript(code,true);
     const wait = async (test,label)=>{
@@ -53,6 +72,7 @@ module.exports = async (win,view) => {
         return require('./sdk-wait.cjs')({win,view,js,page,click,key,wait,shot,size,scenario});
     }
     if (process.argv.includes('--step=restart')) {
+        await diagnostics(true);
         await click('joinNow');
         await wait(async()=>view() && !view().isLoading() && await page("typeof joined !== 'undefined' && joined"),'trust after restart');
         assert.ok(await page('!local.size && conference.isJoined()'));
@@ -112,6 +132,11 @@ module.exports = async (win,view) => {
     await shot('05-tracks');
     await click('settings',view());
     await shot('06-settings');
+    await click('openDiagnostics',view());
+    await wait(()=>js("$('diagnostics').open && $('diagToggle').checked"),'settings diagnostics');
+    await shot('diagnostics-setting');
+    await click('diagClose');
+    assert.ok(await page("joined && local.size===2 && $('devices').open"));
     await click('dismiss',view());
     await size(1024,720);
     const inbound = await page('('+require('./sdk-media.cjs').toString()+')()');
@@ -160,13 +185,13 @@ module.exports = async (win,view) => {
     await click('exit',view());
     await wait(()=>!view() && first.isDestroyed(),'guest release');
     await shot('08-left');
-    await require('./sdk-login.cjs').verify({click,wait,key,shot,host,view,js,connected,scenario});
+    await require('./sdk-login.cjs').verify({click,wait,key,shot,host,view,js,connected,scenario,diagnostics});
     assert.ok(authorized && !scenario.wrongDomain);
     assert.ok(await page("connection.token && connection.token === connection.xmpp.token && !connection.token.includes('.')"));
     for (const code of ['CALLBACK','LOGIN_DENIED','EXPIRED','FOCUS_AUTH','AUTH']) {
         assert.ok(scenario.states.some(e=>e.code===code));
     }
-    assert.deepEqual(scenario.states.slice(-7).map(e=>e.stage),['config','login','callback','sdk','connect','join','joined']);
+    assert.deepEqual(scenario.states.slice(-9).map(e=>e.stage),['config','login','callback','sdk','connect','xmpp','room','join','joined']);
     console.log('HOST_DOMAIN_BOSH_FOCUS_OK');
     assert.equal(await page("location.search || localStorage.getItem('jwt')"),null);
     console.log('SDK_LOGIN_OK');

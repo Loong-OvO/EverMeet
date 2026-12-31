@@ -439,6 +439,7 @@ app.whenReady().then(async () => {
         width: 1000, height: 795, minWidth: 400, minHeight: 490, autoHideMenuBar: true,
         webPreferences: { ...sandbox, preload: path.join(__dirname, 'preload.cjs') }
     });
+    const record = require('./diagnostics/main.cjs')(panel);
     panel.removeMenu();
     hotkeys.listen(panel.webContents);
     function fullscreen(enabled) {
@@ -491,7 +492,10 @@ app.whenReady().then(async () => {
         sdk = sdkHost.open(panel,target,sites,(notice,code)=>{
             sdk = undefined;
             sendSdk({notice,code});
-        },fixture);
+        },fixture,event=>{
+            record(event.stage,event.code);
+            fixture?.observe?.(event);
+        });
     }
     bind('sites',origin=>{
         if (primary || sdk || pendingTrust) return;
@@ -500,6 +504,7 @@ app.whenReady().then(async () => {
         } catch { state('撤销失败，请检查本机存储权限。'); }
         panel.webContents.send('sites',sites.list());
     });
+    bind('diagnostics-closed',()=>sdk?.resume());
     bind('cancel-sdk',()=>sdk?.close('已取消连接'));
     bind('trust',allow=>{
         const target = pendingTrust;

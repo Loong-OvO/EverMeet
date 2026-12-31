@@ -36,14 +36,14 @@ function lifecycle(observe=()=>{},schedule=setTimeout,clear=clearTimeout) {
     }
     function step(next,fail) {
         if (stage === 'closed' || next === stage) return;
-        if (!['config','login','callback','sdk','connect','join','wait','joined'].includes(next)) return;
+        if (!['config','login','callback','sdk','connect','xmpp','room','join','wait','joined'].includes(next)) return;
         clear(deadline);
         stage = next;
-        emit();
+        emit(next === 'joined' ? 'OK' : next === 'wait' ? 'WAIT' : 'BEGIN');
         if (next === 'wait') limit = schedule(()=>fail('WAIT_TIMEOUT'),30*60*1000);
         if (next === 'joined') clear(limit);
-        if (['sdk','connect','join'].includes(next)) {
-            deadline = schedule(()=>fail(next === 'join' ? 'JOIN_TIMEOUT' : 'CONNECT_TIMEOUT'),45000);
+        if (['sdk','connect','xmpp','room','join'].includes(next)) {
+            deadline = schedule(()=>fail(['room','join'].includes(next) ? 'JOIN_TIMEOUT' : 'CONNECT_TIMEOUT'),45000);
         }
     }
     function end(code) {
@@ -52,7 +52,7 @@ function lifecycle(observe=()=>{},schedule=setTimeout,clear=clearTimeout) {
         if (stage === 'closed') return;
         if (typeof code === 'string' && Object.hasOwn(errors,code)) emit(code);
         stage = 'closed';
-        emit();
+        emit('END');
     }
     return {step,end};
 }

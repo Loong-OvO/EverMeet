@@ -234,6 +234,7 @@ api.onSdk(({origin,login,notice,code,waiting})=>{
         $('connecting').showModal();
     } else {
         $('connecting').close();
+        $('diagnostics').close();
         $('lobby').hidden = $('prepare').hidden = false;
         message(notice,notice === '你已离开会议' || notice?.startsWith('已取消'));
         if (code) $('problem').append(' ',element('span',code,'tag'));
@@ -610,6 +611,7 @@ window.addEventListener('keydown', event => {
         event.preventDefault();
         return api.fullscreen(!full);
     }
+    if ($('diagnostics').open) return;
     if (event.key === 'Escape') {
         if (!active && !$('setup').hidden) prepare(false);
         else if (popup) showPopup(null,true);

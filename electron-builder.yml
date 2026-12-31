@@ -1,6 +1,7 @@
 appId: org.jitsiplus.desktop
 productName: Jitsi Plus
 asar: true
+beforePack: ./scripts/build-channel.cjs
 files:
   - app/**/*
   - "!app/capture/windows.cs"
