@@ -51,8 +51,13 @@ async function run() {
     assert.equal(await js("getComputedStyle(document.querySelector('.meeting-notice')).animationName"),reduced ? 'none' : 'notice-in');
     await shot(reduced ? 'reduced' : 'wide');
     win.setContentSize(320,300);
-    await wait(400);
-    assert.ok(await js("innerWidth === 320 && document.querySelector('aside').getBoundingClientRect().bottom < document.querySelector('nav').getBoundingClientRect().top"));
+    // Wait for the compositor to deliver the resize to the renderer.
+    for(let i=0;i<40 && !await js('innerWidth===320 && innerHeight===300');i++)await wait(50);
+    assert.ok(await js(`(()=>{
+        const box=document.querySelector('aside').getBoundingClientRect();
+        return innerWidth===320 && innerHeight===300 && innerWidth-box.right===16
+            && innerHeight-box.bottom===84 && box.bottom<document.querySelector('nav').getBoundingClientRect().top;
+    })()`));
     await shot('narrow');
     const {x,y} = await js(`(()=>{
         const b=document.querySelector('aside button').getBoundingClientRect();
@@ -84,7 +89,7 @@ async function run() {
     if (desktop) assert.ok(win.isFullScreen());
     assert.ok(await js(`(()=>{
         const box = document.querySelector('.meeting-notice').getBoundingClientRect();
-        return box.left === 16 && innerHeight-box.bottom === 84 && box.bottom < document.querySelector('nav').getBoundingClientRect().top;
+        return innerWidth-box.right === 16 && innerHeight-box.bottom === 84 && box.bottom < document.querySelector('nav').getBoundingClientRect().top;
     })()`));
     await shot(desktop ? 'full' : 'fixed');
     win.setFullScreen(false);
