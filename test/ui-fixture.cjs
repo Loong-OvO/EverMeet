@@ -64,6 +64,36 @@ function fixture(sharing) {
         brush.fillStyle = '#fff';
         brush.fillText('离线画布', 250, 225);
     }, 100);
+    // Send a canvas through a local peer pair. The conference membership is
+    // synthetic, but the metrics pane reads the browser's own inbound report.
+    window.startStats = async () => {
+        const tx = new RTCPeerConnection({iceServers:[]}), rx = new RTCPeerConnection({iceServers:[]});
+        tx.onicecandidate = e => e.candidate && rx.addIceCandidate(e.candidate);
+        rx.onicecandidate = e => e.candidate && tx.addIceCandidate(e.candidate);
+        const item = members[1].getTracks().find(t => !t.isAudioTrack());
+        rx.ontrack = e => {
+            item.getTrack = () => e.track;
+            item.getSourceName = () => 'screen-1-v0';
+            const player = document.createElement('video');
+            player.muted = true;
+            player.srcObject = new MediaStream([e.track]);
+            window.rtcPlayer = player;
+            player.play();
+        };
+        tx.addTrack(screens['screen-1']);
+        await tx.setLocalDescription(await tx.createOffer());
+        await rx.setRemoteDescription(tx.localDescription);
+        await rx.setLocalDescription(await rx.createAnswer());
+        await tx.setRemoteDescription(rx.localDescription);
+        room.getActivePeerConnection = () => rx;
+        window.stopStats = () => {
+            tx.close();
+            rx.close();
+            room.getActivePeerConnection = () => null;
+            window.rtcPlayer.srcObject = null;
+            item.getTrack = () => screens['screen-1'];
+        };
+    };
     const state = { 'features/chat':{}, 'features/participants-pane':{} };
     if (sharing) state['features/screen-share'] = { desktopAudioTrack:local };
     const stage = document.getElementById('stage');

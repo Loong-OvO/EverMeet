@@ -23,10 +23,11 @@ async function updateGuest(data) {
     if (!remote?.joined || !remote.id) {
         if (guestId) return failGuest('共享访客已离开，请重新加入。');
         if (Date.now() - guestTimer > 180000) return failGuest('共享访客入会超时，请重试。');
-        notice = '等待共享访客入会';
+        notice = '请在共享窗口加入会议';
         return;
     }
     if (!primaryId) primaryId = data.id;
+    if (shareProfile.systemAudio && !capability().available) return failGuest('声音隔离不可用，已停止共享。');
     if (!paired && Date.now() - guestTimer > 180000) return failGuest('共享身份确认超时，请重新加入。');
     if (primaryId !== data.id || (guestId && guestId !== remote.id)) return stopGuest();
     guestId = remote.id;
@@ -48,7 +49,7 @@ async function updateGuest(data) {
     }
     if (!sameOrigin(share.getURL(),meeting.origin)) return stopGuest();
     const live = await Promise.race([
-        share.executeJavaScript("window.plusShare('state')"),
+        share.executeJavaScript("window.plusShare('state')", false),
         new Promise((_, reject) => setTimeout(reject,3000))
     ]);
     if (share !== guest) return;
@@ -74,7 +75,7 @@ async function updateGuest(data) {
     const parts = [];
     if (video) parts.push(screen.label);
     if (audioSession && !systemAudio) parts.push('等待系统声音授权或初始化');
-    notice = parts.join('，') || (systemAudio ? '' : '身份已确认，请在访客窗口点击共享屏幕。');
+    notice = parts.join('，') || (systemAudio ? '' : '身份已确认，请在共享窗口点击“共享屏幕”。');
 }
 const attach = require('./bridge.cjs');
 let keys = '';
@@ -240,12 +241,12 @@ function restrict(win, origin, sharing, wc) {
 
 function openGuest(options) {
     if (!primary || !joined) return;
-    stopGuest();
-    if (options.systemAudio && interaction) return failGuest('离线界面测试不采集系统声音。');
+    if (options.systemAudio && interaction) return state('离线界面测试不采集系统声音。');
     if (options.systemAudio) {
         const info = capability();
-        if (!info.available) return failGuest(info.reason);
+        if (!info.available) return state(info.reason);
     }
+    stopGuest();
     failure = '';
     shareProfile = options;
     token = randomUUID();
@@ -260,7 +261,7 @@ function guestMenu(win, wc) {
         openGuest({ ...shareProfile, tone:false, video, systemAudio });
     }
     win.setMenu(Menu.buildFromTemplate([{ label:'共享', submenu:[
-        { label:'重新选屏或切换模式将重新加入访客', enabled:false },
+        { label:'更换屏幕或模式需重新入会', enabled:false },
         { label:'仅整屏', click:() => restart(true,false) },
         { label:'仅系统声音', enabled:info.available, click:() => restart(false,true) },
         { label:'整屏和系统声音', enabled:info.available, click:() => restart(true,true) },
@@ -272,7 +273,7 @@ function guestMenu(win, wc) {
 function conference(sharing, setupLocalTest) {
     const target = meeting;
     const url = sharing ? guestAddress(target,shareProfile,attach.guestAddress) : address(target,false);
-    const title = sharing ? '共享访客（' + label(shareProfile) + '）' : '主会议';
+    const title = sharing ? '共享窗口（' + label(shareProfile) + '）' : '主会议';
     const preferences = { ...sandbox, preload:path.join(__dirname,'capture/receiver.cjs'), partition: 'meeting-' + randomUUID(), backgroundThrottling: false };
     if (!sharing) {
         view = new WebContentsView({ webPreferences: preferences });
@@ -301,7 +302,7 @@ function conference(sharing, setupLocalTest) {
             try {
                 if (!sameOrigin(wc.getURL(), target.origin)
                     || !await wc.executeJavaScript('(' + installProbe.toString() + ')(' + JSON.stringify(shareProfile) + ')')) throw Error();
-                state('共享访客已加载，入会后等待双方确认。');
+                state('请在共享窗口加入会议。');
             } catch {
                 if (!win.isDestroyed()) win.destroy();
                 state('无法初始化采集，已关闭共享访客。');
@@ -436,7 +437,7 @@ app.whenReady().then(async () => {
                 });
                 if (wc !== primary) return;
                 data.owners = bindings([...data.members, {id:data.id,link:ownLink}]);
-                data.self = paired ? guestId : undefined;
+                data.self = guestId;
                 const verifiedGuest = guest;
                 await tell(wc,'mix',{owners:data.owners,self:guestId}).catch(() => {
                     if (wc === primary && verifiedGuest && verifiedGuest === guest) failGuest('无法确认本机回放隔离，已停止共享。');

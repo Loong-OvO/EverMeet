@@ -168,7 +168,7 @@ function attach(preferred, createMedia) {
                     id:p.getId(), name:String(p.getDisplayName() || '未命名').slice(0,96), link:linkOf(p),
                     screen:p.getTracks().some(media.isScreen),
                     audio:p.getTracks().some(t => t.isAudioTrack() && !t.isMuted()),
-                    receive:media.level(p.getId())
+                    identity:media.identity(p), receive:media.level(p.getId())
                 }))
             };
         }

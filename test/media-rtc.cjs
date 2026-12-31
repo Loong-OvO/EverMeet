@@ -52,7 +52,7 @@ async function exercise(factory) {
             brush.fillRect(0,0,640,360);
             brush.fillStyle = 'white';
             brush.font = '28px sans-serif';
-            brush.fillText('Offline WebRTC  /  ' + id,30,60);
+            brush.fillText('Offline WebRTC    ' + id,30,60);
             brush.font = '16px monospace';
             brush.fillText('Synthetic canvas   640 x 360   frame ' + (++frame),30,100);
             brush.fillRect(30 + frame * 5 % 540,160,40,40);
@@ -142,6 +142,13 @@ async function exercise(factory) {
         return [...peer.players.values()].map(player => report.find(s => s.type === 'inbound-rtp'
             && s.trackIdentifier === player.srcObject.getTracks()[0].id)?.totalAudioEnergy);
     };
+    let previousReport, rawReport;
+    const nativeStats = main.rx.getStats.bind(main.rx);
+    main.rx.getStats = async () => {
+        previousReport = rawReport;
+        rawReport = await nativeStats();
+        return rawReport;
+    };
     const read = () => receive.stats(main.room,main.tracks);
     const mix = () => receive.tick(main.room,[...main.members.values()],{'share-a':'a','share-b':'b'});
     const guestRoom = {getLocalAudioTrack:()=>share,getLocalTracks:()=>[share],getActivePeerConnection:()=>main.tx};
@@ -191,6 +198,13 @@ async function exercise(factory) {
     check(main.players.get('b').volume === 1 && main.players.get('share-b').volume === 1,'other pair changed');
     check([...third.players.values()].every(el => el.volume === 1),'third receiver affected');
     check(document.querySelectorAll('audio').length === 8,'extra audio players');
+    await receive.handle(main.room,'preferences',{voice:1,share:1,duck:true,attenuation:.3});
+    receive.speaking('b',.8);
+    const attenuated = () => main.players.get('share-a').volume;
+    check(attenuated() > .12 && attenuated() < .4,'fade started smoothly');
+    await until(()=>Math.abs(attenuated()-.12)<.005,'ducked share');
+    check(main.players.get('b').volume === 1 && third.players.get('share-a').volume === 1,'duck leaked');
+    await until(()=>attenuated() === .4,'natural duck recovery');
     await receive.handle(main.room,'watch','share-a');
     const video = () => document.querySelector('dialog video');
     check(participants.pinnedParticipant === 'share-a-v0' && video().videoWidth === 640,'pin or decode');
@@ -198,7 +212,22 @@ async function exercise(factory) {
     check(video().style.width === '125%' && video().muted,'zoom or muted video');
     await receive.handle(main.room,'watch','share-b');
     check(document.querySelectorAll('dialog').length === 1 && participants.pinnedParticipant === 'share-b-v0','switch');
+    await read();
+    await delay(400);
     const rows = await read();
+    for (const row of rows) {
+        const raw = main.tracks.find(t => t.track.getSourceName() === row.source).track.getTrack();
+        const sample = [...rawReport.values()].find(s => s.type === 'inbound-rtp' && s.trackIdentifier === raw.id);
+        const prior = previousReport.get(sample.id);
+        const rate = Math.round(8*(sample.bytesReceived-prior.bytesReceived)/(sample.timestamp-prior.timestamp));
+        check(row.kbps === rate && row.lost === sample.packetsLost,'bitrate/loss mismatch');
+        const pair = rawReport.get(rawReport.get(sample.transportId)?.selectedCandidatePairId);
+        if (pair?.currentRoundTripTime != null) check(row.rtt === Math.round(pair.currentRoundTripTime*1000),'rtt mismatch');
+        if (row.type === 'desktop') check(row.width === sample.frameWidth && row.height === sample.frameHeight
+            && row.fps === (sample.framesPerSecond ?? Math.round(1000*(sample.framesDecoded-prior.framesDecoded)
+                /(sample.timestamp-prior.timestamp))), 'dimension/fps mismatch');
+    }
+    console.log('STATS_MATCH_OK');
     const screens = rows.filter(s=>s.type === 'desktop');
     check(rows.length === 6 && screens.length === 2 && screens.every(s => s.width === 640 && s.height === 360
         && s.kbps > 0 && s.fps > 0),'inbound media stats ' + JSON.stringify(screens));

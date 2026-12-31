@@ -163,7 +163,24 @@ function createMedia() {
         } else await sendGain(desktopAudio(), value);
     }
 
-    function level(id) { return levels.get(id) ?? 1; }
+    // Only role defaults leave this meeting. A guest may inherit a share override
+    // only while its mutually confirmed owner is the same live participant.
+    let preferences = { voice:1, share:1, attenuation:.25 };
+    const identities = new WeakMap();
+    let sequence = 0;
+    function identity(member) {
+        if (!identities.has(member)) identities.set(member, ++sequence);
+        return identities.get(member);
+    }
+    function routeFor(id) {
+        const shared = lastMix && Object.hasOwn(lastMix.owners,id);
+        const owner = shared ? lastMix.owners[id] : id;
+        return { owner, kind:shared ? 'share' : 'voice' };
+    }
+    function level(id) {
+        const { owner, kind } = routeFor(id);
+        return levels.get(owner)?.[kind] ?? preferences[kind];
+    }
     function restore(el) {
         const route = routes.get(el);
         el.removeEventListener?.('volumechange', route.changed);
@@ -193,7 +210,7 @@ function createMedia() {
         if (el.volume !== route.value) route.base = el.volume;
         route.target = target;
         const next = target * route.base;
-        const ramp = fade && target > 0 && Math.abs(next - route.value) > .003;
+        const ramp = fade && Math.abs(next - route.value) > .003;
         write(el, route, ramp ? route.value + (next - route.value) * .24 : next);
         return ramp;
     }
@@ -224,8 +241,8 @@ function createMedia() {
                     || elements.find(el => !el.muted && !el.paused) || elements[0];
                 for (const el of elements) {
                     used.add(el);
-                    const target = el !== primary || id === self ? 0 : level(id) * (shared && ducking ? .25 : 1);
-                    moving = routeElement(el, id, target, fade && shared) || moving;
+                    const target = el !== primary || id === self ? 0 : level(id) * (shared && ducking ? preferences.attenuation : 1);
+                    moving = routeElement(el, id, target, fade && shared && el === primary && id !== self) || moving;
                 }
             }
         }
@@ -247,7 +264,10 @@ function createMedia() {
     function forget(id) {
         levels.delete(id);
         if (overlay?.id === id) closeView();
-        if (lastMix) lastMix.participants = lastMix.participants.filter(p => p.getId() !== id);
+        if (lastMix) {
+            lastMix.participants = lastMix.participants.filter(p => p.getId() !== id);
+            lastMix.people.delete(id);
+        }
         for (const [el,route] of routes) if (route.id === id) restore(el);
     }
     function onPlay(event) {
@@ -260,6 +280,7 @@ function createMedia() {
         for (const el of routes.keys()) restore(el);
         levels.clear();
         previous.clear();
+        ++sampling;
         lastRoom = lastMix = lastProfile = connectionKey = undefined;
         duckUntil = 0;
     }
@@ -272,12 +293,11 @@ function createMedia() {
     function tick(room, participants, owners = {}, self) {
         enter(room);
         if (overlay && !overlay.valid()) closeView();
-        const live = new Set(participants.map(p => p.getId()));
-        for (const id of levels.keys()) if (!live.has(id)) levels.delete(id);
-        lastMix = { participants, owners, self };
-        if (duck) for (const p of participants) {
-            for (const track of p.getTracks()) if (track.isAudioTrack() && !track.isMuted()) speaking(p.getId(), track.audioLevel);
+        const people = new Map(participants.map(p => [p.getId(), p]));
+        for (const [id, override] of levels) {
+            if (people.get(id) !== override.member || Object.hasOwn(owners,id)) levels.delete(id);
         }
+        lastMix = { participants, owners, self, people };
         render(true);
     }
 
@@ -404,15 +424,27 @@ function createMedia() {
 
     async function handle(room, command, data) {
         enter(room);
-        if (command === 'duck') {
+        if (command === 'preferences') {
+            for (const value of [data.voice,data.share,data.attenuation]) validGain(value,1);
+            preferences = { voice:data.voice, share:data.share, attenuation:data.attenuation };
+            duck = data.duck === true;
+            if (!duck) duckUntil = 0;
+            if (data.reset) levels.clear();
+            render(true);
+        } else if (command === 'duck') {
             duck = data === true;
             if (!duck) duckUntil = 0;
             render(true);
         } else if (command === 'receive') {
             validGain(data.value, 1);
-            if (!lastMix?.participants.some(p => p.getId() === data.id)
-                || (room.getParticipantById && !room.getParticipantById(data.id))) throw Error('unknown participant');
-            levels.set(data.id, data.value);
+            const { owner, kind } = routeFor(data.id);
+            const member = lastMix?.people.get(owner);
+            const endpoint = lastMix?.people.get(data.id);
+            if (!member || !endpoint || data.id === lastMix.self
+                || (data.identity != null && (identity(endpoint) !== data.identity || data.owner !== owner))
+                || (room.getParticipantById && (room.getParticipantById(data.id) !== endpoint
+                    || room.getParticipantById(owner) !== member))) throw Error('participant changed');
+            levels.set(owner, { ...levels.get(owner), member, [kind]:data.value });
             render();
         } else if (command === 'watch' || command === 'pop') await watch(room,data,command === 'pop');
         else if (command === 'gain') {
@@ -429,63 +461,72 @@ function createMedia() {
             return raw && raw.readyState !== 'ended' && (!kind || !raw.kind || raw.kind === kind)
                 && (!track.getParticipantId || track.getParticipantId() === id);
         });
-        const byId = stat.trackIdentifier && candidates.find(t => t.track.getTrack().id === stat.trackIdentifier);
-        const bySsrc = Number.isFinite(stat.ssrc) && candidates.find(t => t.track.getSsrc?.() === stat.ssrc);
-        if (stat.trackIdentifier && !byId) return;
-        if (byId && bySsrc && byId !== bySsrc) return;
-        return byId || bySsrc;
+        const byId = stat.trackIdentifier ? candidates.filter(t => t.track.getTrack().id === stat.trackIdentifier) : [];
+        const bySsrc = Number.isFinite(stat.ssrc) ? candidates.filter(t => t.track.getSsrc?.() === stat.ssrc) : [];
+        if (stat.trackIdentifier && byId.length !== 1) return;
+        if (bySsrc.length > 1 || (byId.length && bySsrc.length && byId[0] !== bySsrc[0])) return;
+        return byId[0] || bySsrc[0];
     }
+    let sampling = 0;
     async function stats(room, tracks) {
-        const connection = room.getActivePeerConnection?.();
-        if (!connection?.getStats || !tracks.length) {
-            previous.clear();
+        const sample = ++sampling;
+        const current = () => {
+            const connection = room.getActivePeerConnection?.();
+            return connection?.peerconnection || connection;
+        };
+        const key = current();
+        const unavailable = () => {
+            if (sample === sampling) previous.clear();
             return [];
-        }
-        const key = connection.peerconnection || connection.id || (connection.getTransceivers && connection);
+        };
+        if (!key || !tracks.length || ['failed','closed','disconnected'].includes(key.connectionState)) return unavailable();
         if (key !== connectionKey) {
             previous.clear();
             connectionKey = key;
         }
-        let timeout;
-        let report;
+        let timeout, report;
         try {
-            report = await Promise.race([connection.getStats(), new Promise(resolve => {
+            const reader = key.getStats ? key : room.getActivePeerConnection();
+            report = await Promise.race([reader.getStats(), new Promise(resolve => {
                 timeout = setTimeout(resolve, 600);
             })]);
-        } finally { clearTimeout(timeout); }
-        if (!report || key !== connectionKey || (connection.peerconnection
-            && room.getActivePeerConnection()?.peerconnection !== connection.peerconnection)) return [];
+        } catch { return unavailable(); }
+        finally { clearTimeout(timeout); }
+        if (!report || key !== current() || sample !== sampling || key !== connectionKey) return unavailable();
         const rows = [], live = new Set();
         const samples = [...report.values()];
-        const fallback = samples.find(s => s.type === 'candidate-pair' && s.state === 'succeeded' && s.nominated);
+        const fallback = samples.filter(s => s.type === 'candidate-pair' && s.state === 'succeeded' && s.nominated);
         for (const s of samples) {
             if (s.type !== 'inbound-rtp') continue;
             const match = matchTrack(s, tracks);
             if (!match) continue;
             const { id, track } = match;
             const selected = report.get(s.transportId)?.selectedCandidatePairId;
-            const pair = selected ? report.get(selected) : fallback;
-            const rtt = pair?.currentRoundTripTime;
+            const pair = selected ? report.get(selected) : fallback.length === 1
+                && (!fallback[0].transportId || fallback[0].transportId === s.transportId) ? fallback[0] : undefined;
+            const rtt = pair?.type === 'candidate-pair' && (!pair.state || pair.state === 'succeeded')
+                ? pair.currentRoundTripTime : undefined;
             const source = track.getSourceName?.();
             const identity = JSON.stringify([s.id, s.ssrc, id, source, track.getTrack().id]);
             const before = previous.get(identity);
             const elapsed = s.timestamp - before?.timestamp;
             function rate(field, scale) {
-                if (!(elapsed > 0) || !Number.isFinite(s[field]) || !Number.isFinite(before[field])) return;
+                if (!Number.isFinite(s.timestamp) || !Number.isFinite(before?.timestamp) || !(elapsed > 0) || !Number.isFinite(s[field]) || !Number.isFinite(before[field])) return;
                 const delta = s[field] - before[field];
                 if (delta >= 0) return Math.round(scale * delta / elapsed);
             }
             live.add(identity);
             previous.set(identity, { timestamp:s.timestamp, bytesReceived:s.bytesReceived, framesDecoded:s.framesDecoded });
             const kind = s.kind || s.mediaType;
-            rows.push({ id, source, type:kind === 'audio' ? 'audio' : track.getVideoType() || kind,
-                width:s.frameWidth, height:s.frameHeight, fps:s.framesPerSecond ?? rate('framesDecoded',1000),
+            rows.push({ id, source, type:kind === 'audio' ? 'audio' : track.getVideoType?.() || kind,
+                width:s.frameWidth, height:s.frameHeight, fps:Number.isFinite(s.framesPerSecond)
+                    ? s.framesPerSecond : rate('framesDecoded',1000),
                 kbps:rate('bytesReceived',8), lost:s.packetsLost,
-                rtt:Number.isFinite(rtt) ? Math.round(rtt * 1000) : undefined });
+                rtt:Number.isFinite(rtt) && rtt >= 0 ? Math.round(rtt * 1000) : undefined });
         }
         for (const id of previous.keys()) if (!live.has(id)) previous.delete(id);
         return rows;
     }
-    return { handle, tick, stats, enter, reset, forget, local, level, speaking, isScreen, shareGain };
+    return { handle, tick, stats, enter, reset, forget, local, level, identity, speaking, isScreen, shareGain };
 }
 module.exports = createMedia;

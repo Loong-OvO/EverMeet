@@ -272,3 +272,62 @@ test('only a live peer connection with explicit transport information reports P2
     primary.room.isP2PActive = () => false;
     assert.equal((await primary.call('state')).transport, 'JVB');
 });
+
+test('playback defaults persist across sessions, manual share volume follows only the same confirmed owner', async () => {
+    const media = createMedia();
+    const member = id => ({ getId:()=>id, getDisplayName:()=> '同名', getTracks:()=>[] });
+    const room = {}, first = member('one'), second = member('two'), old = member('g'), next = member('otherGuest');
+    const prefs = { voice:.72, share:.36, attenuation:.25, duck:true };
+    await media.handle(room,'preferences',prefs);
+    media.tick(room,[first,second,old],{g:'one'});
+    const request = { id:'g', value:.2, identity:media.identity(old), owner:'one' };
+    await media.handle(room,'receive',request);
+    assert.equal(media.level('one'),.72);
+    assert.equal(media.level('g'),.2);
+    media.forget('g');
+    media.tick(room,[first,second,next],{otherGuest:'one'});
+    assert.equal(media.level('otherGuest'),.2);
+    media.tick(room,[first,second,old],{g:'two'});
+    assert.equal(media.level('g'),.36);
+    await assert.rejects(media.handle(room,'receive',request));
+    media.tick(room,[member('one'),second,next],{otherGuest:'one'});
+    assert.equal(media.level('otherGuest'),.36);
+    await media.handle(room,'receive',{id:'two',value:0});
+    await media.handle(room,'preferences',{...prefs,reset:true});
+    assert.equal(media.level('two'),.72);
+    await media.handle(room,'receive',{id:'two',value:0});
+    media.tick({},[second],{});
+    assert.equal(media.level('two'),.72);
+    await assert.rejects(media.handle(room,'preferences',{...prefs,share:NaN}));
+});
+
+test('a lost report, ambiguous identity or transport switch never borrows old counters', async () => {
+    const media = createMedia();
+    const stat = { id:'s', type:'inbound-rtp',trackIdentifier:'t',kind:'video',timestamp:0,bytesReceived:100 };
+    const report = new Map([['s',stat],...[1,2].map(i=>[String(i),{
+        type:'candidate-pair',state:'succeeded',nominated:true,currentRoundTripTime:i }])]);
+    const track = { getTrack:()=>({id:'t',kind:'video'}) };
+    const tracks = [{id:'a',track}];
+    let pc = {getStats:async()=>report};
+    const room = {getActivePeerConnection:()=>pc};
+    const read = () => media.stats(room,tracks);
+    assert.equal((await read())[0].rtt,undefined);
+    stat.timestamp += 1000;
+    assert.equal((await read())[0].kbps,0);
+    pc.getStats = async () => { throw Error('gone'); };
+    assert.deepEqual(await read(),[]);
+    pc.getStats = async()=>report;
+    stat.timestamp += 1000;
+    assert.equal((await read())[0].kbps,undefined);
+    let resolve;
+    pc.getStats = () => new Promise(r=>{resolve=r;});
+    const late = read();
+    pc = {getStats:async()=>report};
+    resolve(report);
+    assert.deepEqual(await late,[]);
+    assert.equal((await read())[0].fps,undefined);
+    tracks.push({id:'b',track});
+    assert.deepEqual(await read(),[]);
+    pc.connectionState='disconnected';
+    assert.deepEqual(await read(),[]);
+});

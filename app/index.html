@@ -145,6 +145,7 @@
                             <option value="both" disabled>整屏和系统声音</option>
                         </select></label>
                         <p id="scope"></p>
+                        <p id="shareIdentity">共享时会以“昵称（共享）”另行入会，需单独授权。</p>
                         <label id="preset">画质目标<select id="quality">
                             <option value="document">文档　1440p　每秒 8 帧</option>
                             <option value="balanced" selected>均衡　1080p　每秒 20 帧</option>
@@ -165,7 +166,7 @@
                         </details>
                     </div>
                     <div id="guest" hidden>
-                        <h3 data-icon="screenshare">共享访客<span id="mode" class="tag"></span></h3>
+                        <h3 data-icon="screenshare">共享窗口<span id="mode" class="tag"></span></h3>
                         <p id="guestState"></p>
                         <dl id="senders" hidden>
                             <dt>屏幕画面</dt><dd id="screenState"></dd>
@@ -174,9 +175,9 @@
                         <p id="senderHint" hidden></p>
                         <button id="reselect" type="button" data-icon="replay">重新选择</button>
                     </div>
-                    <p id="restart" hidden>重新选择会关闭当前共享访客，需要再次入会。</p>
+                    <p id="restart" hidden>重新选择会停止这次共享，需要再次入会。</p>
                     <p id="captureError" role="alert" hidden></p>
-                    <button class="primary wide" id="launch">打开共享访客</button>
+                    <button class="primary wide" id="launch">准备共享</button>
                 </form>
             </section>
             <section id="mixPane" hidden>
@@ -187,6 +188,14 @@
                 <p id="shareHint" hidden></p>
                 <h3>本机播放</h3>
                 <label class="check"><input type="checkbox" id="duck">有人说话时降低共享音量</label>
+                <details id="preferences">
+                    <summary>播放偏好</summary>
+                    <label>默认人声<output for="voiceDefault"></output><input id="voiceDefault" type="range" min="0" max="100"></label>
+                    <label>默认共享声<output for="shareDefault"></output><input id="shareDefault" type="range" min="0" max="100"></label>
+                    <label id="attenuationRow">说话时共享声保留<output for="attenuation"></output><input id="attenuation" type="range" min="0" max="100"></label>
+                    <p>默认值保存在本机。单独调整仅在本次会议生效。</p>
+                    <button id="resetLevels" class="plain">恢复默认并清除调整</button>
+                </details>
                 <div id="mix"></div>
             </section>
             <section id="statPane" hidden>

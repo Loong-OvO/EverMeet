@@ -270,6 +270,7 @@ $('join').onsubmit = event => {
     $('roomName').textContent = decodeURIComponent(url.pathname.split('/').at(-1));
     $('roomName').title = url.origin;
     $('site').textContent = url.origin;
+    $('shareIdentity').textContent = '共享窗口将以“' + name.trim() + '（共享）”加入，需单独授权。';
     api.open(url.href, name, { remember: $('remember').checked, devices });
 };
 
@@ -319,8 +320,8 @@ function showPanel(next, restore = true) {
         if (section === 'confirmPane') {
             const leaving = next === 'leave';
             $('question').textContent = leaving
-                ? '主会议和共享访客都会关闭。其他参会者可以继续会议。'
-                : '当前会议和共享访客会关闭，你可能需要重新验证身份。';
+                ? '主会议和共享窗口都会关闭。其他参会者可以继续会议。'
+                : '当前会议和共享窗口会关闭，你可能需要重新验证身份。';
             $('confirm').textContent = leaving ? '退出全部' : '重新连接';
             $('cancel').focus();
         } else $('panelTitle').focus();
@@ -393,7 +394,7 @@ function shareForm(sharing) {
     $('shareOptions').hidden = sharing && !changing;
     $('restart').hidden = !changing;
     $('reselect').textContent = changing ? '取消重选' : '重新选择';
-    $('launch').textContent = changing ? '停止当前共享并重新加入' : sharing ? '返回共享访客' : '打开共享访客';
+    $('launch').textContent = changing ? '重新准备共享' : sharing ? '返回共享窗口' : '准备共享';
 }
 $('reselect').onclick = () => {
     changing = !changing;
@@ -420,10 +421,43 @@ $('shareForm').onsubmit = event => {
 $('diagnostic').ontoggle = () => { if (!$('diagnostic').open) $('tone').checked = false; };
 $('stop').onclick = () => api.stop();
 $('stopPrimary').onclick = () => api.action('stopPrimary');
-$('duck').checked = localStorage.duck === 'true';
-$('duck').onchange = () => {
-    localStorage.duck = String($('duck').checked);
-    api.action('duck', $('duck').checked);
+const defaults = { voiceDefault:100, shareDefault:100, attenuation:25 };
+function syncPreferences() {
+    $('attenuationRow').hidden = !$('duck').checked;
+    for (const key of Object.keys(defaults)) $(key).previousElementSibling.value = $(key).value + '%';
+}
+function applyPreferences(reset = false) {
+    syncPreferences();
+    if (joined) api.action('preferences', { voice:$('voiceDefault').value / 100, share:$('shareDefault').value / 100,
+        attenuation:$('attenuation').value / 100, duck:$('duck').checked, reset });
+}
+function savePreferences() {
+    const values = { duck:$('duck').checked };
+    for (const key of Object.keys(defaults)) values[key] = Number($(key).value);
+    localStorage.setItem('playback',JSON.stringify(values));
+    localStorage.removeItem('duck');
+    applyPreferences();
+}
+function readPreferences() {
+    let settings;
+    try { settings = JSON.parse(localStorage.playback || 'null'); } catch { /* damaged local preference */ }
+    $('duck').checked = settings ? settings.duck === true : localStorage.duck === 'true';
+    for (const [key,defaultLevel] of Object.entries(defaults)) {
+        const value = settings?.[key];
+        $(key).value = Number.isInteger(value) && value >= 0 && value <= 100 ? value : defaultLevel;
+        $(key).oninput = syncPreferences;
+        $(key).onchange = savePreferences;
+    }
+    syncPreferences();
+}
+readPreferences();
+$('duck').onchange = savePreferences;
+$('resetLevels').onclick = () => {
+    localStorage.removeItem('playback');
+    localStorage.removeItem('duck');
+    readPreferences();
+    for (const {input} of playback.values()) delete input.dataset.restore;
+    applyPreferences(true);
 };
 const confirmed = { gain:100, shareGain:100 };
 // Mute a single route without touching conference mute, other routes or the
@@ -489,8 +523,11 @@ api.onDevices(devices => {
 });
 
 let signature = '', localEndpoint;
+const names = new Map();
+let nextName = 0;
 const playback = new Map();
-function receiveControl(member, title, type, saved) {
+function receiveControl(member, title, type, saved, owner) {
+    if (saved?.identity !== member.identity || saved?.owner !== owner) saved = undefined;
     const label = element('label', type);
     const input = element('input');
     input.type = 'range';
@@ -510,9 +547,9 @@ function receiveControl(member, title, type, saved) {
     display();
     input.oninput = () => {
         display();
-        api.action('receive', { id:member.id, value:Number(input.value) / 100 });
+        api.action('receive', { id:member.id, identity:member.identity, owner, value:Number(input.value) / 100 });
     };
-    playback.set(member.id, { input, display });
+    playback.set(member.id, { input, display, identity:member.identity, owner });
     return label.parentElement;
 }
 
@@ -520,20 +557,31 @@ function renderTracks(data) {
     const members = data.members.filter(m => m.id !== data.self);
     const owners = data.owners || {};
     const ownerOf = id => Object.hasOwn(owners, id) ? owners[id] : undefined;
+    for (const member of members) {
+        if (ownerOf(member.id)) continue;
+        if (members.some(m => !ownerOf(m.id) && m.id !== member.id && m.name === member.name)
+            && !names.has(member.identity)) names.set(member.identity, ++nextName);
+    }
     function title(id, heading) {
         const member = members.find(m => m.id === id);
         const name = member?.name || '未命名';
-        const duplicate = !member || members.some(m => m.id !== id && m.name === name);
+        const number = names.get(member?.identity);
+        const duplicate = number && members.some(m => !ownerOf(m.id) && m.id !== id && m.name === name);
+        const distinction = '同名 ' + number;
         if (heading) {
             const strong = element('strong', name);
             strong.dir = 'auto';
             strong.title = id;
             heading.append(strong);
-            if (duplicate) heading.append(element('span', id, 'tag'));
+            if (duplicate) {
+                const badge = element('span', distinction, 'tag');
+                badge.title = '参会编号 ' + id;
+                heading.append(badge);
+            }
         }
-        return duplicate ? name + '（' + id + '）' : name;
+        return duplicate ? name + '（' + distinction + '）' : name;
     }
-    const next = JSON.stringify([data.id, members.map(m => [m.id, m.name, m.screen, ownerOf(m.id)])]);
+    const next = JSON.stringify([data.id, members.map(m => [m.id, m.identity, m.name, m.screen, ownerOf(m.id)])]);
     if (signature !== next) {
         signature = next;
         const focus = document.activeElement;
@@ -558,7 +606,7 @@ function renderTracks(data) {
             $('mix').append(item);
             for (const member of tracks.sort((a,b) => Number(b.id === id) - Number(a.id === id))) {
                 const type = ownerOf(member.id) ? '共享声' : member.screen ? '合并音频' : '人声';
-                item.append(receiveControl(member, title(id), type, saved.get(member.id)));
+                item.append(receiveControl(member, title(id), type, saved.get(member.id), id));
                 const { input } = playback.get(member.id);
                 if (focus?.dataset.source === member.id) input.focus({ preventScroll:true });
                 if (!member.screen) continue;
@@ -587,18 +635,21 @@ function renderTracks(data) {
     }
     const format = (n, unit) => Number.isFinite(n) ? n + unit : '—';
     $('transport').hidden = !['JVB','P2P'].includes(data.transport);
-    $('transport').textContent = data.transport === 'P2P' ? '点对点 P2P' : '会议桥 JVB';
-    $('stats').replaceChildren(...(data.stats || []).map(s => {
+    $('transport').textContent = data.transport === 'P2P' ? '点对点 P2P' : data.transport === 'JVB' ? '会议桥 JVB' : '';
+    const sources = (data.stats || []).filter(s => members.some(m => m.id === s.id));
+    $('stats').replaceChildren(...sources.map(s => {
         const kind = { desktop:'屏幕', audio:'声音', camera:'摄像头', video:'视频' }[s.type] || '媒体';
         const owner = ownerOf(s.id);
         const heading = element('div', '', 'row');
         title(owner || s.id, heading);
-        heading.append(element('span', owner && s.type === 'audio' ? '共享声音' : kind, 'tag'));
+        const tag = element('span', owner && s.type === 'audio' ? '共享声音' : kind, 'tag');
+        if (s.source) tag.title = '来源 ' + s.source;
+        heading.append(tag);
         const line = element('article');
         const fields = element('dl');
         const add = (label, value) => fields.append(element('dt', label), element('dd', value));
         if (s.type !== 'audio') {
-            add('分辨率', s.width && s.height ? s.width + ' × ' + s.height : '—');
+            add('分辨率', Number.isFinite(s.width) && Number.isFinite(s.height) && s.width > 0 && s.height > 0 ? s.width + ' × ' + s.height : '—');
             add('帧率', format(s.fps, ' fps'));
         }
         add('接收码率', format(s.kbps, ' kbps'));
@@ -673,7 +724,7 @@ function controls(data) {
     shareForm(Boolean(data.sharing));
     $('stop').hidden = !data.sharing;
     $('stopPrimary').hidden = !data.primaryScreen;
-    $('stop').lastChild.textContent = data.primaryScreen ? '停止访客共享' : '停止共享';
+    $('stop').lastChild.textContent = data.primaryScreen ? '停止独立共享' : '停止共享';
     const outbound = guestStatus(data);
     $('gain').disabled = !data.mic || data.micGainAvailable === false;
     $('gainHint').hidden = !$('gain').disabled;
@@ -684,9 +735,12 @@ function controls(data) {
     if (!joined) {
         $('devices').replaceChildren();
         $('stats').replaceChildren();
+        $('transport').hidden = true;
         $('mix').replaceChildren();
         playback.clear();
         signature = '';
+        names.clear();
+        nextName = 0;
         $('tone').checked = false;
         $('diagnostic').open = false;
     }
@@ -738,9 +792,10 @@ api.onMedia(data => {
             localStorage.rooms = JSON.stringify([data.recent, ...others].slice(0, 6));
             recent();
         }
-        if ($('duck').checked) api.action('duck', true);
     }
+    const entering = data.joined && !joined;
     joined = data.joined;
+    if (entering) applyPreferences();
     wasOnline ||= joined;
     if (data.room) $('site').textContent = $('roomName').title = data.room;
     const outbound = controls(data);

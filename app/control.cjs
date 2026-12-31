@@ -6,7 +6,8 @@ async function invoke(wc, origin, command, data) {
     let timeout;
     try {
         return await Promise.race([
-            wc.executeJavaScript('window.plusCall(...' + JSON.stringify([command, data]) + ')', true),
+            wc.executeJavaScript('window.plusCall(...' + JSON.stringify([command, data]) + ')',
+                !['state','mix','bind','preferences','endView'].includes(command)),
             new Promise((_, reject) => {
                 timeout = setTimeout(() => reject(Error('conference timeout')),
                     ['state','mix','bind'].includes(command) ? 4000 : 15000);

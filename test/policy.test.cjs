@@ -74,18 +74,17 @@ test('custom capture is bounded and only explicit diagnostics enable tone', () =
 test('native stats mapping uses deltas, missing data remains absent and ignores unrelated tracks', async () => {
     const mix = require('../app/media.cjs')();
     const row = {type:'inbound-rtp',id:'v',trackIdentifier:'selected',kind:'video',timestamp:1000,bytesReceived:12};
-    const room = { getActivePeerConnection: () => ({getStats: async () => new Map([
-        ['v',row],['other',{...row,id:'unused',trackIdentifier:'abc'}]
-    ])}) };
+    const pc = {getStats: async () => new Map([
+        ['v',{...row}],['other',{...row,id:'unused',trackIdentifier:'abc'}]
+    ])};
+    const room = { getActivePeerConnection: () => pc };
     const streams = [{id:'endpoint',track:{ getTrack:()=>({id:'selected'}),getVideoType:()=> 'desktop' }}];
     const initial = await mix.stats(room,streams);
     assert.equal(initial.length,1);
     assert.equal(initial[0].kbps,undefined);
     assert.equal(initial[0].rtt,undefined);
     row.timestamp += 1000; row.bytesReceived += 125000;
-    // The real RTCStatsReport returns new objects per sample.
-    const next = { getActivePeerConnection: () => ({ getStats: async () => new Map([['v',{...row,timestamp:3000,bytesReceived:250012}]]) }) };
-    assert.equal((await mix.stats(next,streams))[0].kbps,1000);
+    assert.equal((await mix.stats(room,streams))[0].kbps,1000);
 });
 
 test('receiver levels target the bound element and restore previous volume after removal', async () => {
