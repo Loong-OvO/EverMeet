@@ -71,6 +71,9 @@ module.exports = async (win,view) => {
     await host.insertText('https://meet.invalid:443/Study');
     await click('name');
     await host.insertText('小禾');
+    if (process.argv.some(v=>['--step=promote','--step=cookies','--step=cleared'].includes(v))) {
+        return require('./sdk-promote.cjs')({win,host,view,js,page,wait,click,key,shot,size,scenario});
+    }
     if (process.argv.includes('--step=wait')) {
         return require('./sdk-wait.cjs')({win,view,js,page,click,key,wait,shot,size,scenario});
     }
@@ -230,6 +233,7 @@ module.exports = async (win,view) => {
     await shot('10-sites');
     await js("$('trusted').querySelector('button').id='removeTrust'");
     await click('removeTrust');
+    await wait(()=>js("!$('trusted').querySelector('button')"),'trust removed');
     await click('dismiss');
     await click('joinNow');
     assert.ok(await js("$('trust').open"));
@@ -256,13 +260,13 @@ module.exports.fixture = {
         const xml = body.toString();
         if (!xml.includes(' sid=') && !xml.includes('to="'+expected+'"')) scenario.wrongDomain = true;
         return require('./sdk-bosh.cjs')(body,signal,{
-            authRejected:scenario.authRejected,
+            authRejected:scenario.authRejected, moderator:token && scenario.moderator,
             block(iq) {
                 scenario.attempts.push(Date.now());
                 const attr = iq.match(/ token="([^"]+)"/)?.[1];
                 if (token) {
                     authorized = require('./sdk-login.cjs').matches(token) && attr === token;
-                    return !authorized || scenario.blocked;
+                    return !authorized || (scenario.blocked && !scenario.admitHost);
                 }
                 return !!attr || scenario.blocked;
             },

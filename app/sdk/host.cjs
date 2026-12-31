@@ -19,6 +19,66 @@ const files = new Set(['/style.css','/sdk/index.html','/sdk/call.css','/sdk/call
 const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};
 
 function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
+    // The incumbent owns all media until the server admits a replacement.
+    // There is no role assumption based on the return from the IdP.
+    let active, pending, switching = false, ended = false, deadline;
+    function stop(message,code) {
+        if (ended) return;
+        ended = true;
+        clearTimeout(deadline);
+        pending?.close();
+        active?.close();
+        done(message,code);
+    }
+    function start(next,staged) {
+        const call = connect(panel,next,sites,(message,code)=>{
+            if (ended) return;
+            if (call === active) {
+                if (!switching) return stop(message,code);
+                clearTimeout(deadline);
+                active = pending;
+                pending = undefined;
+                switching = false;
+                active.activate();
+            } else if (pending === call) {
+                pending = undefined;
+                if (switching) return stop(message,code);
+                active.send('result',code);
+            }
+        },fixture,observe,staged,{
+            begin(devices) {
+                if (ended || call !== active || pending || !sites.has(target.origin)) return;
+                pending = start({...target,mode:'host',devices},true);
+            },
+            leaving() {
+                if (active !== call) return;
+                if (switching) stop('你已离开会议');
+                else pending?.close();
+            },
+            withdraw() {
+                // Once our new presence is sent, the old roster can see our own
+                // moderator. It must not cancel its own handover.
+                if (call === active && !switching && !pending?.admitting) pending?.close();
+            },
+            admitted() {
+                if (pending !== call || ended || switching) return;
+                switching = true;
+                deadline = setTimeout(()=>active.close(),1200);
+                active.send('retire');
+            }
+        });
+        return call;
+    }
+    active = start(target,false);
+    function forget() {
+        if (switching || (target.mode === 'host' && !active.ready)) stop('已取消登录');
+        else pending?.close();
+    }
+    return {close:stop, forget, resume:()=>active.resume(), origin:target.origin,
+        get contents() { return active.contents; }};
+}
+
+function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
     const abort = new AbortController();
     const { signal } = abort;
     const name = roomName(target);
@@ -35,6 +95,14 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
         const [width,height] = panel.getContentSize();
         view.setBounds({x:0,y:40,width,height:Math.max(0,height-40)});
     };
+    function send(action,code) {
+        if (current() && view && !view.webContents.isDestroyed()) view.webContents.send('sdk-handoff',action,code);
+    }
+    function attach() {
+        panel.contentView.addChildView(view);
+        panel.on('resize',size);
+        size();
+    }
     function close(message,code) {
         if (signal.aborted) return;
         unbind?.();
@@ -42,7 +110,7 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
         status.end(code);
         panel.off('resize',size);
         if (view) {
-            if (!panel.isDestroyed()) panel.contentView.removeChildView(view);
+            if (!panel.isDestroyed() && !staged) panel.contentView.removeChildView(view);
             const wc = view.webContents;
             if (!wc.isDestroyed()) {
                 const session = wc.session;
@@ -93,9 +161,9 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
         // Chromium checks for media permission to enumerate device labels.
         // A capture still requires a one-use request of the matching kind.
         session.setPermissionCheckHandler((sender,p,origin)=>sender === wc && p === 'media'
-            && ready && trusted(wc.mainFrame) && [local,local+'/'].includes(origin));
+            && ready && !staged && trusted(wc.mainFrame) && [local,local+'/'].includes(origin));
         session.setPermissionRequestHandler((sender,permission,accept,details) => {
-            const allowed = sender === wc && trusted(wc.mainFrame) && ready && canCapture(false,permission,details)
+            const allowed = sender === wc && trusted(wc.mainFrame) && ready && !staged && canCapture(false,permission,details)
                 && [local,local+'/'].includes(details.securityOrigin)
                 && details.mediaTypes.length === 1 && requested.delete(details.mediaTypes[0]);
             accept(allowed);
@@ -148,7 +216,7 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
             return new Response(null,{status:403});
         });
         wc.ipc.handle('sdk-device',(event,kind,enable)=>{
-            if (!trusted(event.senderFrame) || !ready || !['audio','video'].includes(kind)) return false;
+            if (!trusted(event.senderFrame) || staged || !ready || !['audio','video'].includes(kind)) return false;
             if (enable === true) requested.add(kind);
             else requested.delete(kind);
             return true;
@@ -156,8 +224,17 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
         wc.ipc.handle('sdk-start',event => {
             if (!trusted(event.senderFrame) || initialized) return;
             initialized = true;
-            return { hosts:domains, reference, name, nickname:target.name, devices:target.devices,
+            return { hosts:domains, reference, staged, name, nickname:target.name, devices:target.devices,
                 origin:target.origin, simulation:Boolean(fixture) };
+        });
+        wc.ipc.on('sdk-attempt',(event,devices)=>{
+            if (!trusted(event.senderFrame) || staged || !view.getVisible()
+                || !(ready || stage === 'wait')) return;
+            const selected = {};
+            for (const key of ['audioinput','videoinput','audiooutput']) {
+                if (typeof devices?.[key] === 'string' && devices[key].length <= 512) selected[key] = devices[key];
+            }
+            handoff.begin(selected);
         });
         wc.ipc.on('sdk-state',(event,value)=>{
             if (!trusted(event.senderFrame)) return;
@@ -170,22 +247,26 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
             } else if (value === 'joined' && !ready) {
                 ready = true;
                 step('joined');
-                panel.webContents.send('sdk-joined');
-            } else if (value === 'diagnostics' && ready && view.getVisible()) {
+                if (staged) handoff.admitted();
+                else panel.webContents.send('sdk-joined');
+            } else if (value === 'leaving') {
+                handoff.leaving();
+            } else if (value === 'withdraw') {
+                handoff.withdraw();
+            } else if (value === 'diagnostics' && !staged && ready && view.getVisible()) {
                 view.setVisible(false);
                 panel.webContents.focus();
                 panel.webContents.send('show-diagnostics');
             } else if (value === 'left') close('你已离开会议');
             else if (value === 'cancel') close('已取消入会');
             else if (typeof value === 'string' && Object.hasOwn(errors,value)) fail(value);
-            else if (value === 'fullscreen') panel.setFullScreen(!panel.isFullScreen());
+            else if (value === 'fullscreen' && !staged) panel.setFullScreen(!panel.isFullScreen());
         });
-        panel.contentView.addChildView(view);
+        if (!staged) attach();
+        else wc.setAudioMuted(true);
         unbind = bindNotifications(panel,view,trusted,fixture?.Native);
-        panel.on('resize',size);
-        size();
         await wc.loadURL(entry);
-        if (current()) wc.focus();
+        if (current() && !staged) wc.focus();
     }
     Promise.resolve().then(start).catch(failed);
     function resume() {
@@ -194,7 +275,16 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
             view.webContents.focus();
         }
     }
-    return {close,resume,get contents() { return view?.webContents; }};
+    function activate() {
+        if (!current() || !staged || !ready) return failed();
+        staged = false;
+        attach();
+        view.webContents.setAudioMuted(false);
+        send('activate');
+        view.webContents.focus();
+        panel.webContents.send('sdk-joined');
+    }
+    return {close,resume,send,activate,get ready(){return ready;},get admitting(){return stage === 'join' || ready;},get contents() { return view?.webContents; }};
 }
 
 module.exports = { open, transport };

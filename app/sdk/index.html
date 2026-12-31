@@ -9,13 +9,15 @@
 <link rel="stylesheet" href="notify/notices.css">
 </head>
 <body>
-<header><strong id="room"></strong><span id="phase" class="tag">连接中</span><span id="example" class="tag" hidden>离线模拟</span><time id="clock"></time></header>
+<header><strong id="room"></strong><span id="phase" class="tag">连接中</span><span id="example" class="tag" hidden>离线模拟</span><button class="plain" id="tryHost" hidden>尝试主持人登录</button><time id="clock"></time></header>
 <div id="pending" hidden>
     <div class="avatar" aria-hidden="true"><img src="/assets/jitsi/video.svg" alt=""></div>
     <h2 role="status">等待主持人入会</h2>
     <p>会议开始后将自动加入</p>
-    <button id="cancelWait">取消等待</button>
+    <button class="primary" id="waitLogin">尝试主持人登录</button>
+    <button class="plain" id="cancelWait">取消等待</button>
 </div>
+<p id="loginResult" role="status" hidden></p>
 <main id="tiles"></main>
 <nav aria-label="会议控制">
     <button id="audio" disabled aria-label="开启麦克风"><img alt="" src="/assets/jitsi/mic-slash.svg"></button>

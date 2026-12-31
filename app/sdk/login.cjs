@@ -1,20 +1,21 @@
 const { BrowserWindow, dialog } = require('electron');
-const { randomUUID } = require('node:crypto');
+const { withLogin } = require('./auth-session.cjs');
 const { authorization } = require('./policy.cjs');
 
 module.exports = function login(parent,target,signal,fixture,onCallback) {
+    return withLogin(target.origin,signal,(auth,attempt)=>show(parent,target,attempt,fixture,onCallback,auth));
+};
+
+function show(parent,target,signal,fixture,onCallback,auth) {
     const gate = authorization(target);
     const win = new BrowserWindow({
         parent, modal:true, show:false, width:520, height:680, title:'主持人登录',
-        webPreferences:{ partition:'login-'+randomUUID(), sandbox:true, contextIsolation:true,
+        webPreferences:{ session:auth, v8CacheOptions:'none', sandbox:true, contextIsolation:true,
             nodeIntegration:false, webSecurity:true, devTools:false, disableDialogs:true }
     });
     win.removeMenu();
     const wc = win.webContents, session = wc.session;
-    session.setPermissionCheckHandler(() => false);
-    session.setPermissionRequestHandler((_wc,_type,done) => done(false));
-    session.setDevicePermissionHandler(() => false);
-    session.on('will-download', e => e.preventDefault());
+    wc.on('login',(event,_details,_info,callback)=>{ event.preventDefault(); callback(); });
     wc.setWindowOpenHandler(() => ({ action:'deny' }));
     wc.on('will-frame-navigate',event=>{
         if (!event.isMainFrame || !event.url.startsWith('https://')) event.preventDefault();
@@ -30,10 +31,6 @@ module.exports = function login(parent,target,signal,fixture,onCallback) {
             clearTimeout(timer);
             signal.removeEventListener('abort',cancel);
             if (!win.isDestroyed()) win.destroy();
-            session.webRequest.onBeforeRequest(null);
-            session.webRequest.onHeadersReceived(null);
-            session.closeAllConnections().catch(()=>{});
-            session.clearStorageData().catch(()=>{});
             if (token) resolve(token);
             else reject(Error(cancelled ? 'CANCEL' : failure));
         }
@@ -49,6 +46,7 @@ module.exports = function login(parent,target,signal,fixture,onCallback) {
         if (signal.aborted) return cancel();
 
         function before(details,done) {
+            if (settled || details.webContentsId !== wc.id) return done({cancel:true});
             const main = details.resourceType === 'mainFrame';
             let allow = false;
             try {
@@ -57,21 +55,28 @@ module.exports = function login(parent,target,signal,fixture,onCallback) {
                     failure = 'CALLBACK';
                     onCallback();
                 }
-                allow = !settled && details.webContentsId === wc.id
-                    && (main ? gate.allow(details.url) : gate.phase === 'login'
+                allow = main ? gate.allow(details.url) : gate.phase === 'login'
                         && ['https:','data:','blob:'].includes(url.protocol)
                         && !url.searchParams.has('jwt') && !url.username && !url.password
                         && details.resourceType !== 'subFrame'
-                        && !(url.origin === target.origin && url.pathname.startsWith('/jitsi-openid/')));
+                        && !(url.origin === target.origin && url.pathname.startsWith('/jitsi-openid/'));
                 if (main && gate.phase === 'denied') failure = 'LOGIN_DENIED';
             } catch { /* deny */ }
             done({cancel:!allow});
             if (main && !allow) fail();
         }
         function headers(details,done) {
-            if (details.resourceType !== 'mainFrame') return done({});
+            if (settled || details.webContentsId !== wc.id) return done({cancel:true});
+            const responseHeaders = {...details.responseHeaders};
+            for (const key of Object.keys(responseHeaders)) {
+                if (['cache-control','referrer-policy'].includes(key.toLowerCase())) delete responseHeaders[key];
+            }
+            responseHeaders['Cache-Control'] = ['no-store'];
+            responseHeaders['Referrer-Policy'] = ['no-referrer'];
+            const key = Object.keys(responseHeaders).find(k=>k.toLowerCase()==='content-security-policy') || 'Content-Security-Policy';
+            responseHeaders[key] = [...(responseHeaders[key] || []),"worker-src 'none'; frame-src 'none'; object-src 'none'"];
+            if (details.resourceType !== 'mainFrame') return done({responseHeaders});
             try {
-                if (settled || details.webContentsId !== wc.id) throw Error();
                 const location = Object.entries(details.responseHeaders || {}).find(([key]) => key.toLowerCase() === 'location')?.[1];
                 if (gate.phase === 'start' || gate.phase === 'callback') {
                     if (details.statusCode !== 302 || location?.length !== 1) throw Error();
@@ -93,7 +98,7 @@ module.exports = function login(parent,target,signal,fixture,onCallback) {
                         return finish(token);
                     }
                 } else if (details.statusCode >= 400) throw Error();
-                done({});
+                done({responseHeaders});
             } catch (err) {
                 if (err.message === 'EXPIRED') failure = 'EXPIRED';
                 done({cancel:true});

@@ -45,3 +45,16 @@ nav { z-index:2; transition:opacity .16s ease-out, transform .16s ease-out; box-
 @media(prefers-reduced-motion:reduce) { #pending { animation:none } nav { transition:none } }
 #devices .row:last-child button { margin-top:0 }
 .joined.interrupted #phase { background:#403421; color:#ffe0a8 }
+#tryHost { flex:none; padding:3px 6px; min-height:28px; font-size:13px; color:#99bbf3 }
+#tryHost[hidden] { display:none }
+#pending #cancelWait { margin-top:6px }
+#loginResult { font-size:13px; text-align:center; background:#242424; padding:6px; color:#ffcb92 }
+time,#phase { flex:none }
+@media(max-width:540px) {
+    header { flex-wrap:wrap }
+    header strong { flex:1 }
+    #tryHost { order:1; margin:auto; flex-basis:100% }
+    #pending { padding:10px }
+    #pending p { margin-bottom:12px }
+}
+@media(max-height:380px) { #pending .avatar { display:none } }

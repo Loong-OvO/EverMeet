@@ -56,7 +56,7 @@ function hosts(text,host) {
 function authorization(target) {
     const name = roomName(target);
     const start = new URL('/jitsi-openid/authenticate',target.origin);
-    start.searchParams.set('state',JSON.stringify({room:name}));
+    start.searchParams.set('state',JSON.stringify({room:name,nonce:randomUUID()}));
     start.searchParams.set('room',name);
     const callback = target.origin + '/jitsi-openid/callback';
     let state, phase = 'start', issuer, returnUrl;

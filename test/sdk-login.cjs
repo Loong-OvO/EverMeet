@@ -3,10 +3,12 @@
 const assert = require('node:assert/strict');
 const service = 'https://meet.invalid';
 const callback = service + '/jitsi-openid/callback';
-const challenge = 'https://login.invalid/start?response_type=code&client_id=demo&state=sample&redirect_uri='+encodeURIComponent(callback);
+const challengeBase = 'https://login.invalid/start?response_type=code&client_id=demo&state=sample&redirect_uri='+encodeURIComponent(callback);
 const encode = obj=>Buffer.from(JSON.stringify(obj)).toString('base64url');
 let active, issued, visits = 0;
 function fixture({win,headers}) {
+    const state = require('node:crypto').randomUUID();
+    const challenge = challengeBase.replace('state=sample','state='+state);
     issued = undefined;
     active = win;
     const session = win.webContents.session;
@@ -26,9 +28,9 @@ function fixture({win,headers}) {
         main{max-width:340px;margin:0 auto}small{background:#292929;border-radius:5px;padding:4px 8px}
         a{display:block;padding:12px;margin:18px 0;background:#246fe5;color:white;text-decoration:none;border-radius:6px;text-align:center}</style>
         <main><small>离线模拟</small><h2>登录服务</h2><p>此窗口没有麦克风、摄像头或屏幕权限。</p>
-        <a id="ok" href="${callback}?state=sample&code=demo">确认登录</a>
-        <a id="expired" href="${callback}?state=sample&code=expired">模拟过期</a>
-        <a id="denied" href="${callback}?state=sample&error=access_denied">模拟拒绝</a>
+        <a id="ok" href="${callback}?state=${state}&code=demo">确认登录</a>
+        <a id="expired" href="${callback}?state=${state}&code=expired">模拟过期</a>
+        <a id="denied" href="${callback}?state=${state}&error=access_denied">模拟拒绝</a>
         <a id="invalid" href="${callback}?state=different&code=demo">模拟无效回调</a></main></html>`,
         {headers:{'Content-Type':'text/html; charset=utf-8'}});
         if (url.origin+url.pathname === callback) {
@@ -74,4 +76,4 @@ async function verify({click,wait,key,shot,host,view,js,connected,scenario,diagn
         assert.equal(visits,0);
     }
 }
-module.exports = {fixture,verify,matches:value=>!!issued && value === issued};
+module.exports = {fixture,verify,current:()=>active,matches:value=>!!issued && value === issued};

@@ -5,7 +5,71 @@ const local = new Map(), remote = new Map(), tiles = new Map();
 const busy = new Set();
 let connection, conference, joined = false, closed = false, clock;
 let waiting = false, retry, watchdog, hostMode = false;
+let staged = false, attempting = false, resultTimer;
 const preferences = {};
+function eligible() {
+    if (closed || staged || interrupted) return false;
+    if (waiting) return true;
+    if (!joined) return false;
+    const knownMember = member => !member.isModerator() && ['participant','visitor'].includes(member.getRole?.());
+    return knownMember(conference) && conference.getParticipants().every(p=>p.isHidden?.() || knownMember(p));
+}
+function refreshLogin() {
+    const offer = eligible();
+    $('tryHost').hidden = !joined || !offer;
+    for (const id of ['tryHost','waitLogin']) {
+        $(id).disabled = attempting || !offer || !!busy.size;
+        $(id).textContent = attempting ? '正在登录' : '尝试主持人登录';
+    }
+    if (attempting && !offer) client.state('withdraw');
+    if (joined) for (const kind of ['audio','video']) render(kind);
+}
+function loginResult(text) {
+    clearTimeout(resultTimer);
+    $('loginResult').textContent = text;
+    $('loginResult').hidden = !text;
+    if (text) resultTimer = setTimeout(()=>loginResult(''),8000);
+}
+$('waitLogin').onclick = $('tryHost').onclick = ()=>{
+    if (attempting || busy.size || !eligible()) return;
+    attempting = true;
+    loginResult('');
+    clearTimeout(retry);
+    clearTimeout(watchdog);
+    retry = undefined;
+    refreshLogin();
+    const devices = {...preferences};
+    for (const key of ['audioinput','videoinput','audiooutput']) {
+        const input = $(key);
+        if (input.value) devices[key] = input.selectedOptions[0].text;
+        input.disabled = true;
+    }
+    client.attempt(devices);
+};
+client.handoff(async (action,code)=>{
+    if (closed) return;
+    if (action === 'retire') return finish('left',true);
+    if (action === 'activate') {
+        // Refresh device labels under the now-active capture policy before
+        // attaching any remote playback to the selected output.
+        await devices();
+        if (closed) return;
+        staged = false;
+        for (const participant of conference.getParticipants()) {
+            for (const track of participant.getTracks()) addRemote(track);
+        }
+        if (!conference.isModerator()) loginResult('已重新入会，主持人权限由会议服务决定');
+    } else if (action === 'result') {
+        attempting = false;
+        if (code) loginResult('登录未完成，可重试  '+code);
+        if (waiting) {
+            if (watchdog) watchdog = setTimeout(()=>finish('JOIN_TIMEOUT'),45000);
+            else waitForHost();
+        }
+    }
+    for (const id of ['audioinput','videoinput','audiooutput']) $(id).disabled = false;
+    refreshLogin();
+});
 const sdk = window.JitsiMeetJS;
 
 let notices, watchConference, stopWatching, interrupted, problemSource;
@@ -64,7 +128,7 @@ async function output(el) {
     }
 }
 function addRemote(track) {
-    if (closed || track.isLocal() || remote.has(track)) return;
+    if (closed || staged || track.isLocal() || remote.has(track)) return;
     const id = track.getParticipantId();
     const container = tile(id,conference.getParticipantById(id)?.getDisplayName());
     const el = mount(track,container);
@@ -81,8 +145,8 @@ function removeRemote(track) {
 }
 function render(kind) {
     const button = $(kind), mic = kind === 'audio', live = local.has(kind);
-    button.disabled = !joined || Boolean(interrupted) || busy.has(kind);
-    $(kind+'input').disabled = busy.has(kind);
+    button.disabled = !joined || Boolean(interrupted) || busy.has(kind) || (attempting && !live);
+    $(kind+'input').disabled = attempting || busy.has(kind);
     button.setAttribute('aria-pressed',String(live));
     button.title = button.ariaLabel = (live ? '关闭' : '开启')+(mic ? '麦克风' : '摄像头');
     button.firstChild.src = '/assets/jitsi/'+(mic ? live ? 'mic' : 'mic-slash' : live ? 'video' : 'video-off')+'.svg';
@@ -117,10 +181,11 @@ async function stop(kind) {
     await discard(item.track);
 }
 async function toggle(kind,replace=false) {
-    if (!joined || interrupted || closed || busy.has(kind)) return;
+    if (!joined || staged || interrupted || closed || busy.has(kind) || (attempting && !local.has(kind))) return;
     const epoch = mediaEpoch;
     const stale = ()=>closed || mediaEpoch !== epoch;
     busy.add(kind);
+    refreshLogin();
     render(kind);
     let track;
     try {
@@ -170,12 +235,14 @@ async function toggle(kind,replace=false) {
     } finally {
         if (track) await discard(track);
         busy.delete(kind);
+        refreshLogin();
         render(kind);
     }
 }
-function finish(state) {
+function finish(state,retiring=false) {
     if (closed) return;
     closed = true;
+    if (!retiring) client.state('leaving');
     clearTimeout(interrupted);
     if (!['left','cancel','LOST'].includes(state)) notices?.emit('error');
     stopWatching?.();
@@ -201,6 +268,7 @@ function finish(state) {
 function waitForHost() {
     if (closed || joined || retry) return;
     clearTimeout(watchdog);
+    watchdog = undefined;
     if (!waiting) {
         waiting = true;
         client.state('wait');
@@ -209,6 +277,8 @@ function waitForHost() {
         $('pending').hidden = false;
         $('cancelWait').focus();
     }
+    refreshLogin();
+    if (attempting) return;
     retry = setTimeout(()=>{
         retry = undefined;
         if (closed || joined || !waiting) return;
@@ -257,6 +327,7 @@ function enter(room) {
         client.state('NETWORK');
         interrupted = setTimeout(()=>finish('LOST'),5000);
         mediaEpoch++;
+        refreshLogin();
         document.body.classList.add('interrupted');
         $('phase').textContent = '连接中断';
         for (const kind of ['audio','video']) {
@@ -271,6 +342,7 @@ function enter(room) {
         document.body.classList.remove('interrupted');
         client.state('RESTORED');
         role();
+        refreshLogin();
         for (const kind of ['audio','video']) render(kind);
     });
     room.on(ev.CONFERENCE_LEFT,()=>finish('ENDED'));
@@ -284,11 +356,14 @@ function enter(room) {
         tiles.delete(id);
     });
     const role = () => { if (joined && !interrupted) $('phase').textContent = room.isModerator() ? '主持人' : '已入会'; };
-    room.on(ev.USER_ROLE_CHANGED,role);
+    for (const event of [ev.USER_JOINED,ev.USER_LEFT,ev.USER_ROLE_CHANGED]) {
+        room.on(event,()=>{ role(); refreshLogin(); });
+    }
     room.on(ev.CONFERENCE_JOINED,()=>{
         if (closed || joined) return;
         const wasWaiting = waiting;
         waiting = false;
+        if (wasWaiting && attempting) client.state('withdraw');
         clearTimeout(retry);
         clearTimeout(watchdog);
         document.body.classList.remove('waiting');
@@ -298,10 +373,11 @@ function enter(room) {
         reveal();
         client.state('joined');
         role();
+        refreshLogin();
         for (const kind of ['audio','video']) render(kind);
         $('settings').disabled = false;
         if (wasWaiting) $('audio').focus();
-        devices();
+        if (!staged) devices();
         const start = performance.now();
         clock = setInterval(()=>{
             const sec = Math.floor((performance.now()-start)/1000);
@@ -361,6 +437,7 @@ async function start() {
     if (closed) return;
     notices = module.mountNotices(client.notice);
     watchConference = module.watchConference;
+    staged = config.staged;
     Object.assign(preferences,config.devices);
     $('room').textContent = config.name;
     $('room').title = config.origin;

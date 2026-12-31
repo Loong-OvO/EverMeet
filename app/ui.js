@@ -200,14 +200,17 @@ for (const option of $('entryModes').children) option.onclick = () => {
     $('joinNow').textContent = joinMode === 'host' ? '登录入会' : '加入会议';
     message();
 };
-api.onSites(list=>{
+api.onSites((list,message)=>{
+    $('siteResult').textContent = message || '';
     $('trusted').replaceChildren();
     if (!list.length) $('trusted').append(element('p','暂无已信任的站点'));
     for (const origin of list) {
         const row = element('div','','row');
-        const revoke = element('button','撤销');
+        const revoke = element('button','撤销信任');
+        const clear = element('button','清除登录状态','plain');
+        clear.onclick = ()=>api.sites(origin,'clear');
         revoke.onclick = ()=>api.sites(origin);
-        row.append(element('p',origin),revoke);
+        row.append(element('p',origin),revoke,clear);
         $('trusted').append(row);
     }
 });

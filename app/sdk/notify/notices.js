@@ -89,7 +89,7 @@ export function mountNotices(send = ()=>{}) {
                 },200));
             }
         }
-        for (const {group,type,text} of items) {
+        for (const {group,type,text,count} of items) {
             let node = nodes.get(group);
             if (!node) {
                 node = document.createElement('div');
@@ -98,15 +98,16 @@ export function mountNotices(send = ()=>{}) {
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'plain';
-                button.textContent = '×';
+                const icon = document.createElement('i');
+                icon.ariaHidden = 'true';
                 button.setAttribute('aria-label','关闭通知');
                 button.onclick = ()=>notices.dismiss(group);
-                node.append(label,button);
+                node.append(icon,label,button);
                 nodes.set(group,node);
                 stack.append(node);
             }
-            node.className = 'meeting-notice '+type;
-            if (node.firstChild.textContent !== text) node.firstChild.textContent = text;
+            node.className = 'meeting-notice '+type+(count>1 && type==='normal' ? ' group' : '');
+            if (node.children[1].textContent !== text) node.children[1].textContent = text;
         }
     }
     let closed = false;

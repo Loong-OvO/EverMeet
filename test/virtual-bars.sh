@@ -3,7 +3,10 @@
 # virtual compositor and network namespace. Never fall back to a real display.
 set -eu
 cd "$(dirname "$0")/.."
+export PLUS_NOTICE_TEST= PLUS_MOTION=
 case "${1:-}" in
+    --notices) export PLUS_BARS_RTC= PLUS_NOTICE_TEST=1 ;;
+    --notices-reduced) export PLUS_BARS_RTC= PLUS_NOTICE_TEST=1 PLUS_MOTION=--force-prefers-reduced-motion ;;
     --rtc) export PLUS_BARS_RTC=--bars-rtc ;;
     '') export PLUS_BARS_RTC= ;;
     *) exit 2 ;;
@@ -29,8 +32,14 @@ set -eu
 test "$DISPLAY" = :173
 test "$WAYLAND_DISPLAY" = wayland-0
 export PLUS_VIRTUAL_X11=yes
+if test "$PLUS_NOTICE_TEST" = 1; then
+    export NOTICE_SHOTS="$JITSI_PLUS_UI_SHOTS"
+    set -- test/notify/window.cjs ${PLUS_MOTION:-}
+else
+    set -- . --offline-ui --bars $PLUS_BARS_RTC
+fi
 exec node_modules/electron/dist/electron --ozone-platform=x11 --disable-gpu --alsa-output-device=null \
-    --user-data-dir="$HOME/profile" --use-fake-device-for-media-stream --disable-background-networking . --offline-ui --bars $PLUS_BARS_RTC
+    --user-data-dir="$HOME/profile" --use-fake-device-for-media-stream --disable-background-networking "$@"
 SESSION
 chmod 700 "$HOME/session"
 exec unshare --user --map-current-user --net --keep-caps -- sh -ec '

@@ -73,6 +73,21 @@ async function run() {
     await shot('dismissed');
     await wait(2600);
     assert.ok(await js("!document.querySelector('.meeting-notice')"));
+    // Ozone headless has no window manager. Exercise fixed controls there,
+    // and verify actual fullscreen under the virtual KWin session.
+    const desktop = !app.commandLine.hasSwitch('headless');
+    if (desktop) win.setFullScreen(true);
+    else win.setContentSize(1024,720);
+    await wait(300);
+    await js("document.body.classList.add('fixed');document.getElementById('demo').click()");
+    await wait(300);
+    if (desktop) assert.ok(win.isFullScreen());
+    assert.ok(await js(`(()=>{
+        const box = document.querySelector('.meeting-notice').getBoundingClientRect();
+        return box.left === 16 && innerHeight-box.bottom === 84 && box.bottom < document.querySelector('nav').getBoundingClientRect().top;
+    })()`));
+    await shot(desktop ? 'full' : 'fixed');
+    win.setFullScreen(false);
     await verifyView(win);
     console.log('PASS view IPC, fake native, isolated renderer, focus, narrow, mouse, keyboard, expiry');
 }

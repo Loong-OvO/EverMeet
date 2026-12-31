@@ -70,3 +70,12 @@ test('bridge redirect is one shot, scoped to the original HTTPS callback, login 
         assert.throws(()=>bad.finish(callback,input));
     }
 });
+
+test('each authentication has a fresh initiation and rejects a stale IdP callback',()=>{
+    const old = started();
+    const next = authorization(target);
+    assert.notEqual(old.start,next.start);
+    next.begin(challenge.replace('state=example','state=next'));
+    assert.ok(!next.allow(callback));
+    assert.ok(next.allow(callback.replace('state=example','state=next')));
+});

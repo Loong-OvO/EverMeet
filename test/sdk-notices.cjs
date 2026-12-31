@@ -31,7 +31,9 @@ async function verify({win,page,wait,shot,size,scenario}) {
     await delay(200);
     assert.ok(await page(`(()=>{
         const stack=document.querySelector('.meeting-notices');
-        return stack.textContent.includes('2 人入会') && stack.textContent.includes('主持人已到场')
+        const rect=stack.getBoundingClientRect();
+        return rect.left===16 && innerHeight-rect.bottom===84 && rect.width===320
+            && stack.textContent.includes('2 人入会') && stack.textContent.includes('主持人已到场')
             && stack.textContent.includes('有人离会') && !stack.textContent.includes('示例成员')
             && stack.getBoundingClientRect().bottom < bar.getBoundingClientRect().top;
     })()`));

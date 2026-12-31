@@ -21,8 +21,29 @@ unshare --user --map-current-user --net --keep-caps sh -ec '
     bwrap --unshare-user --ro-bind / / --dev /dev --tmpfs /tmp --tmpfs /run --tmpfs /sys --proc /proc \
     --bind "$profile" "$profile" --bind "$JITSI_PLUS_UI_SHOTS" "$JITSI_PLUS_UI_SHOTS" -- \
 sh -ec '
-    for step in first restart wait; do
-        timeout 115s node_modules/.bin/electron --headless --ozone-platform=headless --disable-gpu --alsa-output-device=null \
+    for step in first restart wait promote cookies cleared; do
+        timeout 160s node_modules/.bin/electron --headless --ozone-platform=headless --disable-gpu --alsa-output-device=null \
     --use-fake-device-for-media-stream --user-data-dir="$HOME" . --offline-sdk "--step=$step"
     done
 '
+
+# Inspect only this run's synthetic profile, without printing any contents.
+node - "$profile" <<'JS'
+const fs = require('node:fs');
+const path = require('node:path');
+function inspect(dir) {
+    for (const entry of fs.readdirSync(dir,{withFileTypes:true})) {
+        const file = path.join(dir,entry.name);
+        if (entry.isDirectory()) inspect(file);
+        if (!entry.isFile() || file.endsWith('.png')) continue;
+        const bytes = fs.readFileSync(file);
+        for (const marker of ['.fixture','?jwt=','jitsi-openid/callback','code=demo']) {
+            if (bytes.includes(marker) || bytes.includes(Buffer.from(marker,'utf16le'))) {
+                throw Error('Unexpected authentication residue');
+            }
+        }
+    }
+}
+inspect(process.argv[2]);
+console.log('AUTH_PROFILE_OK');
+JS

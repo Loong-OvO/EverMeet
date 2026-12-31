@@ -497,12 +497,22 @@ app.whenReady().then(async () => {
             fixture?.observe?.(event);
         });
     }
-    bind('sites',origin=>{
-        if (primary || sdk || pendingTrust) return;
-        try {
-            if (origin && sites.has(origin)) sites.set(origin,false);
-        } catch { state('撤销失败，请检查本机存储权限。'); }
-        panel.webContents.send('sites',sites.list());
+    const clearing = new Set();
+    bind('sites',async (origin,action)=>{
+        if (primary || pendingTrust || (sdk && sdk.origin !== origin)) return;
+        let message = '';
+        if (origin && sites.has(origin) && !clearing.has(origin)) {
+            clearing.add(origin);
+            if (action === 'clear') sdk?.forget();
+            else sdk?.close('已撤销站点信任');
+            try {
+                await require('./sdk/auth-session.cjs').clearLogin(origin);
+                if (action !== 'clear') sites.set(origin,false);
+                message = action === 'clear' ? '本机登录状态已清除' : '已撤销信任并清除本机登录状态';
+            } catch { message = '清除失败，请检查存储权限后重试'; }
+            finally { clearing.delete(origin); }
+        }
+        if (!panel.isDestroyed()) panel.webContents.send('sites',sites.list(),message);
     });
     bind('diagnostics-closed',()=>sdk?.resume());
     bind('cancel-sdk',()=>sdk?.close('已取消连接'));
@@ -519,6 +529,7 @@ app.whenReady().then(async () => {
         if (smoke || primary || sdk || pendingTrust) return;
         try {
             const target = room(url,name);
+            if (clearing.has(target.origin)) return state('正在清除登录状态，请稍后重试。');
             target.mode = options?.mode;
             if (!['host','guest','classic'].includes(target.mode)) return;
             if (target.mode !== 'classic') {

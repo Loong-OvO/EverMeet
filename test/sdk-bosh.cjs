@@ -29,7 +29,7 @@ module.exports = async function reply(body,signal,scenario = {}) {
     } else if (xml.includes('<presence ') && xml.includes('@conference.meet.invalid/')) {
         const from = xml.match(/ to="([^"]+)"/)?.[1];
         if (xml.includes('xmlns="http://jabber.org/protocol/muc"') && !xml.includes('type="unavailable"')) scenario.presence?.();
-        result = '<presence xmlns="jabber:client" from="'+from+'"><x xmlns="http://jabber.org/protocol/muc#user"><item role="participant" affiliation="member" jid="'+jid+'"/><status code="110"/></x></presence>';
+        result = '<presence xmlns="jabber:client" from="'+from+'"><x xmlns="http://jabber.org/protocol/muc#user"><item role="'+(scenario.moderator?'moderator':'participant')+'" affiliation="member" jid="'+jid+'"/><status code="110"/></x></presence>';
     }
     if (!result) await delay(250);
     return '<body xmlns="http://jabber.org/protocol/httpbind" sid="local" requests="2" hold="1" wait="60" ver="1.6">'+result+'</body>';
