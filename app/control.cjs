@@ -2,7 +2,17 @@ const { sameOrigin } = require('./policy.cjs');
 
 async function invoke(wc, origin, command, data) {
     if (!wc || wc.isDestroyed() || !sameOrigin(wc.getURL(), origin)) throw Error();
-    return wc.executeJavaScript('window.plusCall(...' + JSON.stringify([command, data]) + ')', true);
+    // Prevent a suspended tab or an unresolved page promise from stalling the host poll.
+    let timeout;
+    try {
+        return await Promise.race([
+            wc.executeJavaScript('window.plusCall(...' + JSON.stringify([command, data]) + ')', true),
+            new Promise((_, reject) => {
+                timeout = setTimeout(() => reject(Error('conference timeout')),
+                    ['state','mix','bind'].includes(command) ? 4000 : 15000);
+            })
+        ]);
+    } finally { clearTimeout(timeout); }
 }
 
 function recentRoom(target) {
@@ -20,7 +30,7 @@ function bindings(members) {
         if (typeof item.link !== 'string' || !valid.test(item.id)) continue;
         const [version, role, id, nonce, extra] = item.link.split(':');
         if (version !== '1' || role !== 'guest' || extra !== undefined || !valid.test(id) || id === item.id
-            || !/^[a-f0-9-]{36}$/.test(nonce)) continue;
+            || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(nonce)) continue;
         if (members.some(m => m.id === id && m.link === '1:owner:' + item.id + ':' + nonce)) {
             Object.defineProperty(owners,item.id,{ value:id, enumerable:true });
         }

@@ -40,7 +40,7 @@ function windows({ launch, input, ready, fail }) {
 
 // All backends deliver 48 kHz interleaved S16LE. Hold a short bounded queue
 // per input so graph changes can revoke a tap before buffered samples leave.
-function capture({ send, error, excluded, temporary, backend = process.platform === 'win32' ? windows : pipewire }) {
+function capture({ send, error, excluded, backend = process.platform === 'win32' ? windows : pipewire }) {
     const abort = new AbortController();
     const { signal } = abort;
     const children = [], queues = [];
@@ -99,7 +99,7 @@ function capture({ send, error, excluded, temporary, backend = process.platform 
         try { send(frame); } catch { fail('共享音轨已断开。'); }
     }
     try {
-        backend({ launch, input, ready:() => { verified = true; }, fail, excluded, temporary, signal });
+        backend({ launch, input, ready:() => { verified = true; }, fail, excluded, signal });
     } catch { fail('无法启动隔离采集，请检查本机音频服务。'); }
     return stop;
 }

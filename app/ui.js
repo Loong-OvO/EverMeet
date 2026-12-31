@@ -290,7 +290,7 @@ window.onresize = layout;
 function wake() {
     clearTimeout(hideTimer);
     $('call').classList.remove('quiet');
-    if (joined && !panel && $('stop').hidden) {
+    if (joined && !panel && $('stop').hidden && $('stopPrimary').hidden) {
         hideTimer = setTimeout(() => {
             if (!nav.matches(':hover, :focus-within')) $('call').classList.add('quiet');
         }, 4000);
@@ -419,6 +419,7 @@ $('shareForm').onsubmit = event => {
 };
 $('diagnostic').ontoggle = () => { if (!$('diagnostic').open) $('tone').checked = false; };
 $('stop').onclick = () => api.stop();
+$('stopPrimary').onclick = () => api.action('stopPrimary');
 $('duck').checked = localStorage.duck === 'true';
 $('duck').onchange = () => {
     localStorage.duck = String($('duck').checked);
@@ -480,7 +481,7 @@ api.onDevices(devices => {
         const found = devices.filter(d => d.kind === kind && d.id);
         select.disabled = !found.length;
         select.add(new Option(found.length ? '选择设备' : '暂无可用设备', ''));
-        found.forEach((d, i) => select.add(new Option(d.label || title + (i + 1), d.id)));
+        found.forEach((d, i) => select.add(new Option(d.label || title + (i + 1), d.id, false, d.selected === true)));
         select.onchange = () => select.value && api.action('device', { kind, id:select.value });
         label.append(select);
         $('devices').append(label);
@@ -585,6 +586,8 @@ function renderTracks(data) {
         }
     }
     const format = (n, unit) => Number.isFinite(n) ? n + unit : '—';
+    $('transport').hidden = !['JVB','P2P'].includes(data.transport);
+    $('transport').textContent = data.transport === 'P2P' ? '点对点 P2P' : '会议桥 JVB';
     $('stats').replaceChildren(...(data.stats || []).map(s => {
         const kind = { desktop:'屏幕', audio:'声音', camera:'摄像头', video:'视频' }[s.type] || '媒体';
         const owner = ownerOf(s.id);
@@ -642,6 +645,7 @@ function guestStatus(data) {
         : !canAdjust ? '共享音轨暂不支持调节。' : !audioSending ? audioText + '。' : '';
     $('shareHint').hidden = $('shareLevel').hidden || !reason;
     $('shareHint').textContent = reason;
+    if (captured && audio && audioText === screenText) return '画面和声音' + audioText;
     if (captured || audio) return [captured && '画面' + screenText, audio && '声音' + audioText].filter(Boolean).join('，');
 }
 
@@ -668,14 +672,15 @@ function controls(data) {
     quality();
     shareForm(Boolean(data.sharing));
     $('stop').hidden = !data.sharing;
+    $('stopPrimary').hidden = !data.primaryScreen;
+    $('stop').lastChild.textContent = data.primaryScreen ? '停止访客共享' : '停止共享';
     const outbound = guestStatus(data);
     $('gain').disabled = !data.mic || data.micGainAvailable === false;
     $('gainHint').hidden = !$('gain').disabled;
     $('gainHint').textContent = data.mic ? '音轨未就绪或当前音效不支持调节。' : '开启麦克风后可调节。';
     $('shortcuts').textContent = data.keys || '';
-    $('connection').textContent = joined
-        ? data.members.filter(m => m.id !== data.self).length + ' 个远端连接'
-        : '未连接到会议，检查网络或重新登录。';
+    $('connection').hidden = joined;
+    $('connection').textContent = wasOnline ? '连接已中断，可尝试重新连接。' : '请先在会议页登录或申请加入。';
     if (!joined) {
         $('devices').replaceChildren();
         $('stats').replaceChildren();
@@ -725,7 +730,8 @@ api.onState((inCall, text) => {
 api.onMedia(data => {
     if (!active) return;
     const sharedBefore = !$('stop').hidden;
-    const changed = joined !== data.joined || sharedBefore !== Boolean(data.sharing);
+    const changed = joined !== data.joined || sharedBefore !== Boolean(data.sharing)
+        || !$('stopPrimary').hidden !== Boolean(data.primaryScreen);
     if (data.joined && !joined) {
         if (data.recent) {
             const others = savedRooms().filter(r => r.href !== data.recent.href);
@@ -746,6 +752,8 @@ api.onMedia(data => {
     if (joined) renderTracks(data);
     let text = data.message || (joined ? '' : wasOnline ? '可在网页重新加入。' : '请在会议页登录或以访客身份加入。');
     if (data.sharing && outbound) text = outbound;
-    if (data.desktop || data.primaryScreen) text = '请在会议页停止主端共享。' + (data.sharing ? text : '');
+    if (panel === 'share' && (data.sharing || text === data.captureError)) text = '';
+    if (data.primaryScreen) text = data.sharing ? text : '主端正在采集' + data.primaryScreen.label;
+    else if (data.desktop) text = '请在会议页停止主端共享。' + (data.sharing ? text : '');
     if (performance.now() >= feedbackUntil) status(text);
 });

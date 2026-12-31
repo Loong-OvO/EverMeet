@@ -11,18 +11,11 @@ function profile(options = {}) {
     return { ...quality, video, systemAudio };
 }
 
-function guestAddress(target, options, adapter) {
+function guestAddress(target, options, adapter = require('../bridge.cjs').guestAddress) {
     const initial = address(target,true);
     const hasAudio = options.systemAudio === true || options.tone === true;
-    const url = new URL(adapter ? adapter(initial,options,hasAudio) : initial);
-    // LJM startSilent disables RTP in both directions. Older bridges do not
-    // supply the navigation helper, so mirror its fragment handling here.
+    const url = new URL(adapter(initial,options,hasAudio));
     const params = new URLSearchParams(url.hash.slice(1));
-    if (!adapter) {
-        if (hasAudio) params.delete('config.startSilent');
-        params.set('config.desktopSharingFrameRate',JSON.stringify({max:options.fps}));
-        url.hash = params.toString().replaceAll('+','%20');
-    }
     const muted = ['disableInitialGUM','startWithAudioMuted','startWithVideoMuted'];
     if (url.href.split('#')[0] !== new URL(initial).href.split('#')[0]
         || muted.some(key => params.getAll('config.' + key).join() !== 'true')
@@ -100,7 +93,6 @@ function systemSession({ wc, win, origin, valid, failed }, electron = require('e
         port.start();
         frame.postMessage('plus-port',{ origin, type:'plus-pcm', id },[channel.port2]);
         release = open({
-            temporary:app.getPath('temp'),
             excluded:() => app.getAppMetrics().map(item => item.pid),
             error:fail,
             send(samples) {

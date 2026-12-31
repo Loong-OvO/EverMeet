@@ -56,7 +56,7 @@ async function test() {
                 '--headless','--ozone-platform=headless','--ozone-override-screen-size=1440,1000','--disable-gpu','--alsa-output-device=null',
                 '--disable-background-networking','--use-fake-device-for-media-stream','--user-data-dir=' + dir,
                 path.resolve(__dirname,'capture-flow.cjs')
-            ],{ stdio:['ignore','inherit','inherit'], timeout:35000 });
+            ],{ stdio:['ignore','inherit','inherit'], timeout:50000 });
             children.push(child);
             const [code] = await once(child,'exit');
             assert.equal(code,0);

@@ -229,3 +229,46 @@ test('unknown effects are left untouched and unavailable as gain controls', asyn
     assert.equal(track._streamEffect,effect);
     assert.equal(effect.node.gain.value,.8);
 });
+
+test('preflight labels apply once per device and cannot redirect explicit or ambiguous choices', async () => {
+    const devices = {
+        enumerateDevices:async () => [
+            {kind:'audioinput', deviceId:'external', label:'USB'},
+            {kind:'audioinput', deviceId:'builtin', label:'Built-in'},
+            {kind:'videoinput', deviceId:'cam1', label:'Camera'},
+            {kind:'videoinput', deviceId:'cam2', label:'Camera'}
+        ]
+    };
+    let stopped = 0;
+    devices.getUserMedia = async constraints => {
+        const kind = constraints.audio ? 'audio' : 'video';
+        const id = constraints[kind]?.deviceId?.exact || 'builtin';
+        return { id, getTracks:() => [{ kind, getSettings:() => ({deviceId:id}), stop:() => stopped++ }] };
+    };
+    const room = {
+        isJoined:()=>true, myUserId:()=> 'self', getLocalTracks:()=>[],
+        getLocalAudioTrack:()=>({getDeviceId:()=> 'builtin'})
+    };
+    const client = { _room:room, onAudioDeviceChanged:id => devices.getUserMedia({audio:{deviceId:{exact:id}}}) };
+    const window = { APP:{conference:client} };
+    vm.runInNewContext('(' + attach + ')({audioinput:"USB",videoinput:"Camera"},' + createMedia + ')',
+        { window, document:{querySelector:()=>null,addEventListener(){},removeEventListener(){}}, navigator:{mediaDevices:devices}, performance, clearTimeout, setTimeout });
+    assert.equal((await devices.getUserMedia({audio:true})).id,'external');
+    assert.equal(stopped,1);
+    assert.equal((await devices.getUserMedia({video:true})).id,'builtin');
+    await window.plusCall('device',{kind:'audioinput',id:'builtin'});
+    assert.equal(stopped,1);
+    assert.equal((await window.plusCall('devices')).find(d=>d.selected).id,'builtin');
+    assert.equal((await devices.getUserMedia({audio:true})).id,'builtin');
+    assert.equal(stopped,1);
+});
+
+test('only a live peer connection with explicit transport information reports P2P or JVB',async () => {
+    const primary = endpoint('p');
+    primary.room.isP2PActive = () => true;
+    assert.equal((await primary.call('state')).transport, undefined);
+    primary.room.getActivePeerConnection = () => ({});
+    assert.equal((await primary.call('state')).transport, 'P2P');
+    primary.room.isP2PActive = () => false;
+    assert.equal((await primary.call('state')).transport, 'JVB');
+});

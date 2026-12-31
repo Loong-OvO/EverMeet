@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { once } = require('node:events');
-const { nativeImage } = require('electron');
+const { nativeImage, dialog, BrowserWindow } = require('electron');
 const fixture = require('./ui-fixture.cjs');
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
 
@@ -135,12 +135,20 @@ module.exports = async (win, source, readGuest) => {
     const remote = source();
     const page = script => remote.executeJavaScript(script,true);
     assert.equal(await page('typeof window.meeting'), 'undefined');
+    await checkPermissions(remote, page);
     await click('help');
     await capture('03-waiting-fixture');
     await click('continue');
     await page('window.enter()');
     await wait("!document.querySelector('#mic').disabled");
     await capture('04-stage-fixture');
+    const primaryCapture = () => page("navigator.mediaDevices.getDisplayMedia({video:true}).then(s=>{window.primaryVideo=s.getVideoTracks()[0]})");
+    await primaryCapture();
+    await wait("!document.getElementById('stopPrimary').hidden");
+    await capture('04-primary-screen');
+    await click('stopPrimary');
+    await wait("document.getElementById('stopPrimary').hidden");
+    assert.equal(await page('primaryVideo.readyState'), 'ended');
     await js('document.activeElement.blur()');
     wc.sendInputEvent({type:'mouseMove', x:20, y:815});
     await wait("document.querySelector('#call').classList.contains('quiet')");
@@ -230,14 +238,14 @@ module.exports = async (win, source, readGuest) => {
     }
     assert.notEqual(guest.session,remote.session);
     for (const content of [remote,guest]) await content.executeJavaScript('window.present=true');
-    await wait("document.querySelector('#status').textContent.includes('正在确认')");
+    await wait("document.querySelector('#guestState').textContent.includes('正在确认')");
     const owner = await page('window.link');
     const link = await guest.executeJavaScript('window.link');
     assert.match(link,/^1:guest:local:/);
     assert.match(owner,/^1:owner:guest:/);
     await page('window.partner='+JSON.stringify(link));
     await guest.executeJavaScript('window.partner='+JSON.stringify(owner));
-    await wait("document.querySelector('#status').textContent.includes('已确认')");
+    await wait("document.querySelector('#guestState').textContent.includes('已确认')");
     await capture('05-binding-fixture');
     await click('reselect');
     await capture('05-reselect');
@@ -248,6 +256,9 @@ module.exports = async (win, source, readGuest) => {
     await wait("!document.getElementById('shareGain').disabled");
     assert.match(await js("document.getElementById('screenState').innerText"), /发送状态未知|仅本机采集/);
     await capture('05-sharing-canvas');
+    await resize(400,490);
+    await capture('05-active-narrow');
+    await resize(1280,800);
     const guestState = await guest.executeJavaScript("window.plusCall('state')");
     {
         assert.equal(guestState.bindingConfirmed, true);
@@ -351,8 +362,11 @@ module.exports = async (win, source, readGuest) => {
         assert.equal(await js("getComputedStyle(document.querySelector('#drawer')).animationName"), 'none');
         await key('Escape');
     } finally { wc.debugger.detach(); }
+    await primaryCapture();
+    await wait("!document.getElementById('stopPrimary').hidden");
     await page("window.ready=false");
     await wait("document.querySelector('#mic').disabled");
+    assert.equal(await page('primaryVideo.readyState'), 'ended');
     await capture('07-disconnected-fixture');
     await click('retry');
     await wait("!document.getElementById('help').hidden");
@@ -371,13 +385,86 @@ module.exports = async (win, source, readGuest) => {
     await capture('08-recent');
     await click('clear');
     assert.equal(await js('localStorage.rooms || ""'),'');
+    // Reload the local control surface with a live primary screen and guest.
+    // Both partitions and the hidden source must be released.
+    await click('joinNow');
+    await wait("document.body.classList.contains('active')");
+    const reopened = source();
+    await reopened.executeJavaScript('window.enter()');
+    await wait("!document.getElementById('share').disabled");
+    await reopened.executeJavaScript("navigator.mediaDevices.getDisplayMedia({video:true}).then(s=>{window.current=s})",true);
+    await wait("!document.getElementById('stopPrimary').hidden");
+    await click('share');
+    await click('launch');
+    await wait("!document.getElementById('stop').hidden");
+    const lastGuest = readGuest();
+    const reload = once(wc,'did-finish-load');
+    wc.reload();
+    await reload;
+    await delay(500);
+    assert.ok(reopened.isDestroyed() && lastGuest.isDestroyed() && win.contentView.children.length === 0);
+    assert.equal(BrowserWindow.getAllWindows().length,1);
+    console.log('CONTROL_RELOAD_RELEASE_OK');
     assert.deepEqual(errors, []);
     console.log('INTERACTION_OK');
 };
 
+// Use fake media and local protocol responses. Exercise the app's native
+// permission handlers, including a separate HTTPS login popup with no devices.
+async function checkPermissions(remote, page) {
+    const original = dialog.showMessageBoxSync;
+    const requests = [];
+    let approve = false, popup;
+    dialog.showMessageBoxSync = (_win, options) => {
+        requests.push(options);
+        return approve ? 1 : 0;
+    };
+    try {
+        const media = `navigator.mediaDevices.getUserMedia({audio:true,video:true}).then(s=>{
+            const kinds = s.getTracks().map(t => t.kind).sort().join(',');
+            s.getTracks().forEach(t => t.stop());
+            return kinds;
+        },()=> 'denied')`;
+        assert.equal(await page(media), 'denied');
+        assert.equal(requests.length,1);
+        assert.equal(requests[0].defaultId,0);
+        assert.ok(requests[0].message.includes('麦克风') && requests[0].message.includes('摄像头'));
+        approve = true;
+        assert.equal(await page(media), 'audio,video');
+        assert.equal(requests.length,2);
+        const login = "Boolean(window.open('https://signin.invalid/start?token=omitted'))";
+        approve = false;
+        assert.equal(await page(login),false);
+        const prompt = requests.at(-1);
+        assert.equal(prompt.defaultId,0);
+        assert.ok(prompt.detail.startsWith('https://signin.invalid\n'));
+        assert.ok(!JSON.stringify(prompt).includes('omitted'));
+        approve = true;
+        const count = requests.length;
+        const created = once(remote,'did-create-window');
+        assert.ok(await page(login));
+        [popup] = await created;
+        assert.ok(popup instanceof BrowserWindow);
+        const wc = popup.webContents;
+        if (wc.isLoading()) await once(wc,'did-finish-load');
+        assert.equal(wc.session,remote.session);
+        assert.equal(await wc.executeJavaScript("typeof window.meeting + '/' + typeof require"), 'undefined/undefined');
+        assert.equal(await wc.executeJavaScript(media,true), 'denied');
+        assert.equal(requests.length,count + 1);
+        console.log('OFFLINE_AUTH_PERMISSIONS_OK');
+    } finally {
+        popup?.destroy();
+        dialog.showMessageBoxSync = original;
+    }
+}
+
+module.exports.captureApp = captureApp;
 module.exports.intercept = (wc, sharing) => {
     wc.session.setDisplayMediaRequestHandler((_request, done) => done({}));
     wc.session.protocol.handle('https', request => {
+        if (!sharing && new URL(request.url).origin === 'https://signin.invalid') {
+            return new Response('<!doctype html><title>Offline authentication</title>', { headers:{ 'Content-Type':'text/html' } });
+        }
         assert.equal(new URL(request.url).origin, 'https://meet.invalid');
         return new Response(fixture(sharing), { headers:{ 'Content-Type':'text/html' } });
     });

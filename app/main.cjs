@@ -18,43 +18,41 @@ function tell(wc, command, value) {
 async function updateGuest(data) {
     const share = guest;
     if (!share || !data.joined) return;
-    const remote = await Promise.race([
-        tell(share,'state',{}).catch(() => null),
-        new Promise(resolve => setTimeout(() => resolve(null),4500))
-    ]);
+    const remote = await tell(share,'state',{}).catch(() => null);
     if (share !== guest) return;
     if (!remote?.joined || !remote.id) {
-        if (guestId || Date.now() - guestTimer > 180000) stopGuest();
-        else notice = '等待共享访客入会';
+        if (guestId) return failGuest('共享访客已离开，请重新加入。');
+        if (Date.now() - guestTimer > 180000) return failGuest('共享访客入会超时，请重试。');
+        notice = '等待共享访客入会';
         return;
     }
     if (!primaryId) primaryId = data.id;
-    if (!paired && Date.now() - guestTimer > 180000) return stopGuest();
+    if (!paired && Date.now() - guestTimer > 180000) return failGuest('共享身份确认超时，请重新加入。');
     if (primaryId !== data.id || (guestId && guestId !== remote.id)) return stopGuest();
     guestId = remote.id;
     ownLink = '1:owner:' + guestId + ':' + token;
     const guestLink = '1:guest:' + data.id + ':' + token;
     const confirmed = data.members.some(p => p.id === guestId && p.link === guestLink)
         && remote.members.some(p => p.id === data.id && p.link === ownLink);
-    if (paired && !confirmed) return stopGuest();
+    if (paired && !confirmed) return failGuest('共享身份已失效，请重新加入。');
     if (!paired && !confirmed) {
         await Promise.all([tell(primary,'bind',ownLink),tell(share,'bind',guestLink)]);
         if (share !== guest) return;
         notice = '双方正在确认共享身份';
         return;
     }
-    if (remote.bindingConfirmed === false || data.bindingConfirmed === false) return stopGuest();
+    if (remote.bindingConfirmed !== true || data.bindingConfirmed !== true) return failGuest('无法确认共享身份，请重新加入。');
     if ((shareProfile.systemAudio || shareProfile.tone) && remote.shareAudioBlocked) {
         Object.assign(data,guestMedia({shareAudioBlocked:true},{},false,false));
         return failGuest('会议禁用了访客音频传输，已停止共享。');
     }
-    paired = true;
     if (!sameOrigin(share.getURL(),meeting.origin)) return stopGuest();
     const live = await Promise.race([
         share.executeJavaScript("window.plusShare('state')"),
         new Promise((_, reject) => setTimeout(reject,3000))
     ]);
     if (share !== guest) return;
+    paired = true;
     verifiedAt = performance.now();
     if (started && !live.capturing) return stopGuest();
     const screen = display?.live;
@@ -75,10 +73,8 @@ async function updateGuest(data) {
         pending:Boolean(audioSession && !systemAudio), screen, tone:shareProfile.tone && data.shareAudio };
     const parts = [];
     if (video) parts.push(screen.label);
-    if (systemAudio && !video) parts.push('正在采集系统声音');
-    else if (audioSession) parts.push('系统声音待确认');
-
-    notice = parts.join('，') || '身份已确认，请在访客窗口点击共享屏幕。';
+    if (audioSession && !systemAudio) parts.push('等待系统声音授权或初始化');
+    notice = parts.join('，') || (systemAudio ? '' : '身份已确认，请在访客窗口点击共享屏幕。');
 }
 const attach = require('./bridge.cjs');
 let keys = '';
@@ -117,7 +113,9 @@ let panel, primary, guest, meeting;
 
 function state(message) {
     if (primary) notice = message;
-    if (panel && !panel.isDestroyed()) panel.webContents.send('state', Boolean(primary), message);
+    if (panel && !panel.isDestroyed() && !panel.webContents.isDestroyed() && !panel.webContents.isCrashed()) {
+        panel.webContents.send('state', Boolean(primary), message);
+    }
 }
 
 function failGuest(reason) {
@@ -131,6 +129,7 @@ function stopGuest() {
     audioSession = undefined;
     verifiedAt = 0;
     if (primary && ownLink) tell(primary,'bind','').catch(() => {});
+    notice = '';
     ownLink = token = guestId = primaryId = undefined;
     started = paired = false;
     const old = guest;
@@ -146,7 +145,7 @@ function leave() {
     primaryDisplay?.stop();
     primaryDisplay = undefined;
     stopGuest();
-    if (view) panel.contentView.removeChildView(view);
+    if (view && !panel.isDestroyed()) panel.contentView.removeChildView(view);
     view = undefined;
     const old = primary;
     primary = undefined;
@@ -227,7 +226,9 @@ function restrict(win, origin, sharing, wc) {
     // stay denied. The trusted broker alone can issue a one-shot screen grant.
     const source = broker({
         wc, win, origin, profile:sharing ? shareProfile : null, report:state,
-        allowed:() => trusted() && (sharing ? wc === guest && paired && shareProfile.video : wc === primary),
+        allowed:() => trusted() && joined && (sharing
+            ? wc === guest && paired && shareProfile.video && performance.now()-verifiedAt < 6000
+            : wc === primary),
         ended:reason => {
             if (sharing && wc === guest) failGuest(reason || '共享已停止。');
             else if (!sharing && wc === primary && reason) state(reason);
@@ -253,6 +254,7 @@ function openGuest(options) {
 }
 
 function guestMenu(win, wc) {
+    const info = capability();
     function restart(video, systemAudio) {
         if (wc !== guest) return;
         openGuest({ ...shareProfile, tone:false, video, systemAudio });
@@ -260,8 +262,8 @@ function guestMenu(win, wc) {
     win.setMenu(Menu.buildFromTemplate([{ label:'共享', submenu:[
         { label:'重新选屏或切换模式将重新加入访客', enabled:false },
         { label:'仅整屏', click:() => restart(true,false) },
-        { label:'仅系统声音', click:() => restart(false,true) },
-        { label:'整屏和系统声音', click:() => restart(true,true) },
+        { label:'仅系统声音', enabled:info.available, click:() => restart(false,true) },
+        { label:'整屏和系统声音', enabled:info.available, click:() => restart(true,true) },
         { type:'separator' },
         { label:'停止共享', click:() => { if (wc === guest) stopGuest(); } }
     ] }]));
@@ -289,6 +291,7 @@ function conference(sharing, setupLocalTest) {
         if (sameOrigin(wc.getURL(), target.origin)) wc.executeJavaScript('(' + installDisplay.toString() + ')();(' + attach.toString() + ')(' + JSON.stringify(sharing ? {} : target.devices || {}) + ',' + createMedia.toString() + ')').catch(() => {});
     });
     if (sharing) {
+        wc.on('will-prevent-unload', event => event.preventDefault());
         wc.setAudioMuted(true);
         guestMenu(win,wc);
         wc.on('did-start-navigation', event => {
@@ -306,7 +309,10 @@ function conference(sharing, setupLocalTest) {
         });
     }
     if (!sharing) wc.on('did-start-navigation', event => {
-        if (wc === primary && event.isMainFrame && !event.isSameDocument) stopGuest();
+        if (wc === primary && event.isMainFrame && !event.isSameDocument) {
+            joined = false;
+            stopGuest();
+        }
     });
     wc.on('destroyed', () => {
         if (wc === primary) leave();
@@ -345,6 +351,15 @@ app.whenReady().then(async () => {
     });
     panel.webContents.on('will-navigate', event => event.preventDefault());
     panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    // A reload or a broken control surface must not orphan remote sessions or a capture.
+    panel.webContents.on('did-start-navigation', event => {
+        if (primary && event.isMainFrame && !event.isSameDocument) leave();
+    });
+    panel.webContents.on('render-process-gone', () => {
+        leave();
+        if (!panel.isDestroyed()) panel.destroy();
+    });
+    panel.on('unresponsive', () => { stopGuest(); primaryDisplay?.stop(); });
     panel.on('close', leave);
 
     panel.on('closed', () => app.quit());
@@ -381,6 +396,7 @@ app.whenReady().then(async () => {
             return state('正在重新连接…');
         }
         try {
+            if (command === 'stopPrimary') return primaryDisplay?.stop();
             if (command === 'reselect') {
                 if (!guest || !joined) return;
                 return openGuest(data === undefined ? shareProfile : profile(data));
@@ -405,13 +421,14 @@ app.whenReady().then(async () => {
         pending = true;
         const wc = primary;
         try {
-            const data = await Promise.race([
-                invoke(wc, meeting.origin,'state',meeting.devices).catch(() => ({joined:false})),
-                new Promise(resolve => setTimeout(() => resolve({joined:false}), 4500))
-            ]);
+            const snapshot = await invoke(wc, meeting.origin,'state',meeting.devices).catch(() => null);
             if (wc !== primary || panel.isDestroyed()) return;
-            if (!data.joined && guest) stopGuest();
-            joined = data.joined;
+            joined = snapshot?.joined === true && typeof snapshot.id === 'string' && Array.isArray(snapshot.members);
+            const data = joined ? snapshot : {joined:false};
+            if (!joined) {
+                if (guest) stopGuest();
+                primaryDisplay?.stop();
+            }
             if (data.joined) {
                 const currentGuest = guest;
                 await updateGuest(data).catch(() => {
@@ -421,7 +438,9 @@ app.whenReady().then(async () => {
                 data.owners = bindings([...data.members, {id:data.id,link:ownLink}]);
                 data.self = paired ? guestId : undefined;
                 const verifiedGuest = guest;
-                await tell(wc,'mix',{owners:data.owners,self:guestId}).catch(() => {});
+                await tell(wc,'mix',{owners:data.owners,self:guestId}).catch(() => {
+                    if (wc === primary && verifiedGuest && verifiedGuest === guest) failGuest('无法确认本机回放隔离，已停止共享。');
+                });
                 if (verifiedGuest !== guest) return;
             }
             if (wc !== primary) return;
@@ -431,7 +450,13 @@ app.whenReady().then(async () => {
                 systemAudioCapability:{ ...capability(), verified:audioSession?.live === true },
                 message: notice || failure });
             notice = '';
-        } catch { if (wc === primary) state('读取会议状态失败，请尝试重新连接。'); } finally { pending = false; }
+        } catch {
+            if (wc === primary) {
+                stopGuest();
+                primaryDisplay?.stop();
+                state('读取会议状态失败，请尝试重新连接。');
+            }
+        } finally { pending = false; }
     }, 900);
     bind('share', options => {
         if (!primary || !joined) return;

@@ -12,10 +12,11 @@ test('only HTTPS room links without secrets or URL overrides', () => {
 });
 
 test('independent guest joins the same room with safe fragment values', () => {
-    const target = room(origin + '/team/room', 'A & B "同学"');
+    const target = room(origin + '/team/room', 'A & B "同学·甲" 1.5');
     const main = new URL(address(target, false));
     const share = new URL(address(target, true));
     assert.equal(main.pathname, share.pathname);
+    assert.equal(JSON.parse(new URLSearchParams(main.hash.slice(1)).get('userInfo.displayName')),target.name);
     const config = new URLSearchParams(share.hash.slice(1));
     assert.equal(JSON.parse(config.get('userInfo.displayName')), target.name + '（共享）');
     assert.equal(config.get('config.startSilent'), 'true');

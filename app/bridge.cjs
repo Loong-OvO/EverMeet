@@ -4,6 +4,7 @@ function attach(preferred, createMedia) {
     const devices = navigator.mediaDevices;
     if (preferred.audioinput || preferred.videoinput) {
         const acquire = devices.getUserMedia.bind(devices);
+        const initial = { ...preferred };
         devices.getUserMedia = async constraints => {
             const first = await acquire(constraints);
             const available = await devices.enumerateDevices().catch(() => []);
@@ -11,8 +12,13 @@ function attach(preferred, createMedia) {
             let change = false;
             for (const track of first.getTracks()) {
                 const kind = track.kind + "input";
-                const match = available.find(d => d.kind === kind && d.label && d.label === preferred[kind]);
-                if (match && match.deviceId !== track.getSettings().deviceId) {
+                // A preflight preference applies once. Never redirect a later in-call switch.
+                const label = initial[kind];
+                delete initial[kind];
+                const matches = available.filter(d => d.kind === kind && d.label && d.label === label);
+                if (matches.length !== 1 || constraints[track.kind]?.deviceId?.exact) continue;
+                const [match] = matches;
+                if (match.deviceId && match.deviceId !== track.getSettings().deviceId) {
                     next[track.kind] = { ...constraints[track.kind], deviceId: { exact:match.deviceId } };
                     change = true;
                 }
@@ -155,6 +161,8 @@ function attach(preferred, createMedia) {
             const local = media.local(room, active.role === 'guest');
             return {
                 ...local, stats, joined:true, id, bindingConfirmed:Boolean(active.confirmed),
+                transport:room.getActivePeerConnection?.() && typeof room.isP2PActive === 'function'
+                    ? room.isP2PActive() ? 'P2P' : 'JVB' : undefined,
                 mic: !client.isLocalAudioMuted(), camera: !client.isLocalVideoMuted(),
                 members: participants.map(p => ({
                     id:p.getId(), name:String(p.getDisplayName() || '未命名').slice(0,96), link:linkOf(p),
@@ -172,7 +180,15 @@ function attach(preferred, createMedia) {
                 ? 'PARTICIPANTS_PANE_CLOSE' : 'PARTICIPANTS_PANE_OPEN' });
         case 'chat': return void store.dispatch({ type: store.getState()['features/chat'].isOpen ? 'CLOSE_CHAT' : 'OPEN_CHAT' });
         case 'hangup': return void client.hangup(false);
-        case 'devices': return list();
+        case 'devices': {
+            const audio = room.getLocalAudioTrack?.();
+            const camera = room.getLocalTracks().find(t => t.getVideoType?.() === 'camera');
+            const selected = {
+                audioinput:audio?.getDeviceId?.(), videoinput:camera?.getDeviceId?.(),
+                audiooutput:sink || document.querySelector('audio')?.sinkId
+            };
+            return (await list()).map(d => ({ ...d, selected:Boolean(d.id && d.id === selected[d.kind]) }));
+        }
         case 'device': {
             const found = (await list()).find(d => d.kind === data.kind && d.id === data.id);
             if (!found) throw Error();

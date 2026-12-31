@@ -38,7 +38,7 @@ dialog.showMessageBox = async (_win,options) => {
     assert.match(options.message,/meet.invalid 请求共享系统声音/);
     assert.equal(options.defaultId,0);
     approvals++;
-    return {response:1};
+    return {response:approvals === 1 ? 1 : 0};
 };
 app.on('web-contents-created',(_,page) => {
     if (!panel) {
@@ -63,15 +63,44 @@ async function test() {
         }
         throw Error('timeout ' + what + ' ' + await js('window.info?.message'));
     }
-    await js(`meeting.onMedia(d=>{window.info=d});meeting.open('https://meet.invalid/Offline','离线测试')`);
+    const win = BrowserWindow.fromWebContents(panel);
+    async function click(id) {
+        panel.focus();
+        const [x,y] = await js(`(() => {
+            const el = document.getElementById('${id}');
+            el.scrollIntoView({block:'nearest'});
+            const rect = el.getBoundingClientRect();
+            const x = Math.floor(rect.x + rect.width/2), y = Math.floor(rect.y + rect.height/2);
+            if (el.disabled || !el.contains(document.elementFromPoint(x,y))) throw Error('inaccessible ${id}');
+            return [x,y];
+        })()`);
+        for (const type of ['mouseMove','mouseDown','mouseUp']) panel.sendInputEvent({type,x,y,button:'left',clickCount:1});
+        await delay(300);
+    }
+    async function selectMode(keyCode) {
+        await js("document.getElementById('source').focus()");
+        for (const type of ['keyDown','keyUp']) panel.sendInputEvent({ type, keyCode });
+        await delay(150);
+    }
+    await js(`meeting.onMedia(d=>{window.info=d});
+        document.getElementById('url').value = 'https://meet.invalid/Offline';
+        document.getElementById('name').value = '离线测试'`);
+    await click('joinNow');
     await wait(()=>main && !main.isLoading() && main.executeJavaScript('typeof enter === "function"'),'main fixture');
     await main.executeJavaScript('window.enter()');
     await wait(()=>js('window.info?.joined'),'main');
-    await js("meeting.share({video:false,systemAudio:true})");
+    win.unmaximize();
+    win.setContentSize(1060,835);
+    await delay(400);
+    await click('share');
+    await selectMode('Down');
+    assert.equal(await js("document.getElementById('source').value"),'audio');
+    await click('launch');
     await wait(()=>guest && !guest.isLoading() && guest.getURL().includes('meet.invalid'),'guest');
     assert.ok(!guest.getURL().includes('startSilent'));
     assert.ok(guest.getURL().includes('disableInitialGUM=true'));
     assert.ok(guest.isAudioMuted());
+    assert.ok(await guest.executeJavaScript("navigator.mediaDevices.getUserMedia({audio:true,video:true}).then(()=>false,()=>true)"));
     assert.notEqual(main.session,guest.session);
     await guest.executeJavaScript(`(() => {
         const original = APP.conference;
@@ -91,12 +120,12 @@ async function test() {
     assert.equal(approvals,1);
     assert.equal(await js('info.capture.video'),false);
     assert.equal(await js('info.shareCapturing'),false);
-    if (require('../app/bridge.cjs').guestAddress) {
-        await wait(()=>js('info.shareAudioSender === true && info.shareGainAvailable === true'),'sender');
-        assert.equal(await js('info.shareAudioBlocked'),false);
-        assert.equal(await js('info.screenSender'),false);
-        console.log('HOST_SENDER_OK');
-    } else assert.equal(await js('info.shareAudioSender'),undefined);
+    await wait(()=>js('info.shareAudioSender === true && info.shareGainAvailable === true'),'sender');
+    assert.equal(await js('info.shareAudioBlocked'),false);
+    assert.equal(await js('info.screenSender'),false);
+    assert.equal(await js("document.getElementById('screenState').innerText"),'未采集');
+    assert.equal(await js("document.getElementById('audioState').innerText"),'已启用发送');
+    console.log('HOST_SENDER_OK');
     await wait(()=>guest.executeJavaScript('energy()'),'WebRTC');
     const nodes = graph();
     assert.equal(nodes.filter(item=>item.info?.props?.['node.name']?.startsWith('plus-')).length,1);
@@ -120,17 +149,18 @@ async function test() {
         return (${inspect.toString()})(...channels,48000);
     })()`);
     assert.equal(result.result,'clear');
-    const win = BrowserWindow.fromWebContents(panel);
-    win.unmaximize();
-    win.setContentSize(1060,835);
-    await delay(500);
-    const shot = await win.capturePage();
+    const shot = await require('./interaction.cjs').captureApp(win,main);
     assert.ok(shot.getSize().width >= 800);
-    fs.writeFileSync(path.join(root,'capture-offline.png'),shot.toPNG());
+    const output = process.env.JITSI_PLUS_UI_SHOTS || root;
+    fs.mkdirSync(output,{recursive:true});
+    fs.writeFileSync(path.join(output,'capture-offline.png'),shot.toPNG());
     await js("meeting.action('shareGain',.4)");
     await wait(()=>js('Math.abs(info.guestGain-.4)<.02'),'gain');
     const first = guest;
-    await js("meeting.action('reselect',{video:true,systemAudio:false})");
+    await click('reselect');
+    await selectMode('Home');
+    assert.equal(await js("document.getElementById('source').value"),'video');
+    await click('launch');
     await wait(()=>first.isDestroyed() && guest !== first && !guest.isLoading(),'reselect');
     assert.ok(guest.getURL().includes('startSilent=true'));
     assert.equal(graph().filter(item=>item.info?.props?.['node.name']?.startsWith('plus-')).length,0);
@@ -138,6 +168,29 @@ async function test() {
     await js('meeting.stop()');
     await wait(()=>guest.isDestroyed(),'stop');
     assert.ok(!main.isDestroyed());
+    // A second authorization cannot reuse the first grant. A blocked sender
+    // must close without requesting a grant or subscribing to any playback.
+    for (const blocked of [false,true]) {
+        await wait(()=>js('!info.sharing'),'unbound');
+        await selectMode('Down');
+        await click('launch');
+        await wait(()=>!guest.isDestroyed() && !guest.isLoading() && guest.executeJavaScript('typeof plusShare === "function"'),'new guest');
+        await guest.executeJavaScript('window.present=true;APP.conference._room.options={config:{startSilent:'+blocked+'}}');
+        await wait(()=>guest.executeJavaScript('!!window.link'),'new binding');
+        const guestProperty = await guest.executeJavaScript('window.link');
+        const ownerProperty = await main.executeJavaScript('window.link');
+        assert.notEqual(guestProperty,b);
+        await main.executeJavaScript('window.partner='+JSON.stringify(guestProperty));
+        await guest.executeJavaScript('window.partner='+JSON.stringify(ownerProperty));
+        await wait(()=>guest.isDestroyed(),'denied guest');
+        await wait(()=>js('!info.sharing && !!info.captureError'),'denied notice');
+        assert.match(await js('info.captureError'),blocked ? /禁用/ : /取消/);
+        assert.equal(approvals,2);
+        assert.equal(graph().filter(item=>item.info?.props?.['node.name']?.startsWith('plus-')).length,0);
+        assert.ok(!main.isDestroyed());
+        await selectMode('Home');
+    }
+    console.log('AUDIO_DENIAL_OK');
     await js('meeting.leave()');
     await wait(()=>main.isDestroyed(),'leave');
     console.log('CAPTURE_FLOW_OK', result);
