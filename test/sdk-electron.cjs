@@ -8,7 +8,7 @@ const scenario = { states:[], wrongDomain:false, attempts:[], joined:0, blocked:
 
 module.exports = async (win,view) => {
     const host = win.webContents;
-    const output = process.env.JITSI_PLUS_UI_SHOTS;
+    const output = process.env.EVERMEET_UI_SHOTS;
     require('electron').app.setPath('downloads',output);
     async function diagnostics(restart) {
         await click('debug');
@@ -17,7 +17,7 @@ module.exports = async (win,view) => {
         await shot(restart ? 'diagnostics-restarted' : 'diagnostics-failure');
         await click('diagExport');
         const name = await js("$('diagStatus').textContent.split(' ').at(-1)");
-        assert.ok(/^Jitsi-Plus-\d+\.json$/.test(name));
+        assert.ok(/^EverMeet-\d+\.json$/.test(name));
         const report = fs.readFileSync(path.join(output,name),'utf8');
         assert.ok(!/UNKNOWN|private-test-marker|小禾|Study|meet[.]invalid|https?:|fixture|jwt|cookie|eyJ/i.test(report));
         const rows = JSON.parse(report);
@@ -71,7 +71,7 @@ module.exports = async (win,view) => {
     const shot = async (name,source)=>{
         await delay(220);
         const image = source ? await source.capturePage() : await captureApp(win);
-        fs.writeFileSync(path.join(process.env.JITSI_PLUS_UI_SHOTS,name+'.png'),image.toPNG());
+        fs.writeFileSync(path.join(process.env.EVERMEET_UI_SHOTS,name+'.png'),image.toPNG());
     };
     await size(1080,760);
     await js("document.querySelector('#status').textContent='离线模拟'");

@@ -57,19 +57,21 @@ jobs:
           chmod +x "$image"
           "$image" --appimage-extract > /dev/null
           cmp linux-unpacked/resources/app.asar squashfs-root/resources/app.asar
-          JITSI_PLUS_EXPECTED_VERSION=$(node -p "require('../package.json').version")
-          export JITSI_PLUS_EXPECTED_VERSION
-          grep -Fx 'Exec=AppRun %U' squashfs-root/jitsi-plus.desktop
-          grep -Fx "X-AppImage-Version=$JITSI_PLUS_EXPECTED_VERSION" squashfs-root/jitsi-plus.desktop
+          diff -qr linux-unpacked/resources/licenses squashfs-root/resources/licenses
+          test ! -e squashfs-root/usr/lib/libindicator.so.7
+          EVERMEET_EXPECTED_VERSION=$(node -p "require('../package.json').version")
+          export EVERMEET_EXPECTED_VERSION
+          grep -Fx 'Exec=AppRun %U' squashfs-root/evermeet.desktop
+          grep -Fx "X-AppImage-Version=$EVERMEET_EXPECTED_VERSION" squashfs-root/evermeet.desktop
           denied=0
           timeout 30s xvfb-run -a ./squashfs-root/AppRun --headless --no-sandbox --disable-gpu > sandbox.log 2>&1 || denied=$?
           echo "Sandbox refusal exit code $denied"
           test "$denied" = 1
-          grep -Fx JITSI_PLUS_SANDBOX_REQUIRED sandbox.log
+          grep -Fx EVERMEET_SANDBOX_REQUIRED sandbox.log
           sha256sum "$(basename "$image")" > SHA256-linux.txt
           sha256sum -c SHA256-linux.txt
           timeout 75s xvfb-run -a ./squashfs-root/AppRun --no-sandbox --disable-gpu --alsa-output-device=null --smoke
-          grep -Fx JITSI_PLUS_SMOKE_OK "$RUNNER_TEMP/jitsi-smoke.txt"
+          grep -Fx EVERMEET_SMOKE_OK "$RUNNER_TEMP/evermeet-smoke.txt"
       - name: Install and launch NSIS
         if: runner.os == 'Windows'
         shell: pwsh
@@ -79,21 +81,27 @@ jobs:
           $exe = Get-Item -LiteralPath $env:PLUS_PACKAGE
           $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($exe.Name)" | Set-Content SHA256-windows.txt -Encoding ascii
-          $folder = Join-Path $env:RUNNER_TEMP 'InstalledPlus'
+          $folder = Join-Path $env:RUNNER_TEMP 'InstalledEverMeet'
           $install = Start-Process $exe.FullName -ArgumentList '/S',"/D=$folder" -PassThru -Wait
           if ($install.ExitCode -ne 0) { throw 'NSIS installation failed' }
           $source = (Get-FileHash 'win-unpacked/resources/app.asar').Hash
           if ($source -ne (Get-FileHash "$folder/resources/app.asar").Hash) { throw 'ASAR mismatch' }
+          Get-ChildItem win-unpacked/resources/licenses -File -Recurse | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath((Resolve-Path win-unpacked).Path, $_.FullName)
+            if ((Get-FileHash $_.FullName).Hash -ne (Get-FileHash (Join-Path $folder $relative)).Hash) {
+              throw 'License mismatch'
+            }
+          }
           $native = "$folder/resources/native/PlusLoopback.exe"
           $expected = (Get-FileHash '../out/native/PlusLoopback.exe').Hash
           if ($expected -ne (Get-FileHash $native).Hash) { throw 'WASAPI helper mismatch' }
           $result = & $native --check
           if ($LASTEXITCODE -ne 0 -or $result -ne 'PLUS_WASAPI_X64_OK') { throw 'WASAPI check failed' }
           Write-Host "Installed WASAPI x64 verified $expected"
-          $env:JITSI_PLUS_EXPECTED_VERSION = (Get-Content ../package.json -Raw | ConvertFrom-Json).version
-          $client = Start-Process "$folder/Jitsi Plus.exe" -ArgumentList '--smoke' -PassThru
+          $env:EVERMEET_EXPECTED_VERSION = (Get-Content ../package.json -Raw | ConvertFrom-Json).version
+          $client = Start-Process "$folder/EverMeet.exe" -ArgumentList '--smoke' -PassThru
           if (!$client.WaitForExit(75000) -or $client.ExitCode -ne 0) { throw 'Startup failed' }
-          if ((Get-Content "$env:RUNNER_TEMP/jitsi-smoke.txt") -ne 'JITSI_PLUS_SMOKE_OK') { throw 'Missing smoke result' }
+          if ((Get-Content "$env:RUNNER_TEMP/evermeet-smoke.txt") -ne 'EVERMEET_SMOKE_OK') { throw 'Missing smoke result' }
           if ($hash -ne (Get-FileHash $exe.FullName).Hash) { throw 'Installer changed' }
       - uses: actions/upload-artifact@v4
         with:

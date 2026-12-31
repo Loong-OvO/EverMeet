@@ -10,7 +10,7 @@ app.commandLine.appendSwitch('ozone-override-screen-size','1440,1000');
 async function run() {
     assert.ok(!app.isPackaged && ['headless','use-fake-device-for-media-stream'].every(k=>app.commandLine.hasSwitch(k)));
     assert.ok(!app.commandLine.hasSwitch('no-sandbox'));
-    const output = process.env.JITSI_PLUS_UI_SHOTS;
+    const output = process.env.EVERMEET_UI_SHOTS;
     assert.ok(path.isAbsolute(output));
     app.setPath('downloads',output);
     session.defaultSession.setPermissionRequestHandler((wc,p,done)=>done(false));
@@ -57,7 +57,7 @@ async function run() {
     await shot('history');
     await click('diagExport');
     const file = await js('diagStatus.textContent.split(" ").at(-1)');
-    assert.match(file,/^Jitsi-Plus-\d+\.json$/);
+    assert.match(file,/^EverMeet-\d+\.json$/);
     const report = fs.readFileSync(path.join(output,file),'utf8');
     assert.doesNotMatch(report,/SYNTHETIC/);
     assert.equal(JSON.parse(report)[1].code,'AUTH');

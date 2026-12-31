@@ -25,7 +25,7 @@ int main(int argc, char** argv) {
     auto iface = registry.interface(Registry::Interface::FakeInput);
     auto input = registry.createFakeInput(iface.name,iface.version);
     if (!input || !input->isValid()) return 3;
-    input->authenticate("Jitsi Plus Offline UI","Private virtual window test");
+    input->authenticate("EverMeet Offline UI","Private virtual window test");
     wl_display_roundtrip(display);
     for (int i = 1; i < argc; i++) {
         QString action(argv[i]);

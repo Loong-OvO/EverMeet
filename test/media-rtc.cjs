@@ -287,7 +287,7 @@ app.whenReady().then(async () => {
     if (!await wc.executeJavaScript('!!document.fullscreenElement')) throw Error('fullscreen failed');
     const screenshot = await win.capturePage();
     if (screenshot.getSize().width < 640) throw Error('capture size');
-    const output = process.env.JITSI_PLUS_UI_SHOTS || directory;
+    const output = process.env.EVERMEET_UI_SHOTS || directory;
     fs.mkdirSync(output,{recursive:true});
     fs.writeFileSync(path.join(output,'media-rtc.png'),screenshot.toPNG());
     await wc.executeJavaScript('window.finish()');

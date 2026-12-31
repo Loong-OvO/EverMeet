@@ -1,0 +1,14 @@
+EverMeet
+Copyright EverMeet contributors
+https://github.com/Loong-OvO/EverMeet
+
+EverMeet is an independent desktop client, formerly called Jitsi Plus.
+It is not affiliated with or endorsed by Jitsi. No trademark rights are granted.
+
+Includes Jitsi Meet artwork and icons, and adapts the welcome screen,
+controls, notifications and styles for a Chinese desktop interface.
+Jitsi Meet, Copyright 2015 Atlassian Pty Ltd and Jitsi Meet contributors.
+See app/assets/jitsi/NOTICE.txt and LICENSE.txt (licenses/jitsi-meet in the app).
+
+The unmodified lib-jitsi-meet browser bundle and third-party components
+retain their respective licenses. See THIRD_PARTY_NOTICES.txt.

@@ -6,7 +6,7 @@ test -x node_modules/electron/dist/electron || { echo 'Install the locked Electr
 mkdir -p out
 profile=$(mktemp -d "$PWD/out/stats-rtc-XXXXXXXX")
 printf 'Profile %s\n' "$profile"
-env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u XDG_RUNTIME_DIR HOME="$profile" JITSI_PLUS_STATS_ISOLATED=1 \
+env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u XDG_RUNTIME_DIR HOME="$profile" EVERMEET_STATS_ISOLATED=1 \
 unshare --user --map-current-user --net --keep-caps sh -ec '
     ip link set lo up
     ip link add stats0 type veth peer name stats1

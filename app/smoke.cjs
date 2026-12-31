@@ -84,7 +84,9 @@ module.exports = async (panel, probe, { conference, setRoom }) => {
         const check = require('node:child_process').execFileSync(helper, ['--check'], { timeout:10000, windowsHide:true });
         assert.equal(check.toString().trim(), 'PLUS_WASAPI_X64_OK');
     }
+    if (require('electron').app.isPackaged) assert.equal(require('electron').app.getName(),'EverMeet');
     const wc = panel.webContents;
+    assert.equal(wc.getTitle(),'EverMeet');
     assert.equal(await wc.executeJavaScript("!!window.meeting && !!document.querySelector('form') && !window.require"), true);
     assert.equal(await wc.executeJavaScript("typeof window.process"), "undefined");
     // Exercise the bundled diagnostics script, preload and main-frame IPC

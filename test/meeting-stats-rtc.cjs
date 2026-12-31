@@ -9,7 +9,7 @@ const totals = require('../app/meeting-totals.cjs')();
 
 if (process.env.DISPLAY || process.env.WAYLAND_DISPLAY || app.commandLine.getSwitchValue('ozone-platform') !== 'headless'
     || !app.commandLine.hasSwitch('use-fake-device-for-media-stream') || !app.commandLine.hasSwitch('user-data-dir')
-    || process.env.JITSI_PLUS_STATS_ISOLATED !== '1') throw Error('isolated headless test required');
+    || process.env.EVERMEET_STATS_ISOLATED !== '1') throw Error('isolated headless test required');
 app.commandLine.appendSwitch('disable-audio-output');
 app.commandLine.appendSwitch('disable-background-networking');
 

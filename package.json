@@ -1,9 +1,12 @@
 {
-  "name": "jitsi-plus",
+  "name": "evermeet",
   "version": "0.1.0-preview.2",
   "private": true,
-  "description": "Independent desktop meeting client for Jitsi Meet",
-  "author": "Jitsi Plus contributors",
+  "productName": "EverMeet",
+  "license": "Apache-2.0",
+  "repository": "github:Loong-OvO/EverMeet",
+  "description": "Unofficial Jitsi Meet client with separate voice and shared audio controls",
+  "author": "EverMeet contributors",
   "main": "app/main.cjs",
   "scripts": {
     "build:wasapi": "node scripts/build-wasapi.cjs",

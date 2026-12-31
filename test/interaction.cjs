@@ -44,7 +44,7 @@ async function buttonTarget(win, id) {
 }
 
 module.exports = async (win, source, readGuest) => {
-    const directory = path.resolve(process.env.JITSI_PLUS_UI_SHOTS || path.join(__dirname,'../out/ui'));
+    const directory = path.resolve(process.env.EVERMEET_UI_SHOTS || path.join(__dirname,'../out/ui'));
     await fs.mkdir(directory,{recursive:true});
     const wc = win.webContents;
     const errors = [];

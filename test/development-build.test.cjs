@@ -12,12 +12,26 @@ const build = {
 test('development artifacts are platform-specific and independent of the release version',()=>{
     for (const [os,name,ext] of [['Linux','linux','AppImage'],['Windows','windows','exe']]) {
         const {artifact,filename,metadata} = developmentBuild({...build,RUNNER_OS:os});
-        assert.equal(artifact,'Jitsi-Plus-DEV-ab12345-'+name+'-x64');
+        assert.equal(artifact,'EverMeet-DEV-ab12345-'+name+'-x64');
         assert.equal(filename,artifact+'.'+ext);
         assert.deepEqual(metadata,{
             plusBuild:'ci',plusCommit:build.GITHUB_SHA,plusBranch:'dev',plusBuildTime:build.PLUS_BUILD_TIME
         });
     }
+});
+
+test('the new product keeps the original Windows install key and ships license notices',()=>{
+    const config = require('js-yaml').load(fs.readFileSync(path.join(__dirname,'../electron-builder.yml'),'utf8'));
+    const pkg = require('../package.json');
+    assert.equal(config.appId,'org.jitsiplus.desktop');
+    assert.equal(config.nsis.perMachine,false);
+    assert.equal(config.productName,'EverMeet');
+    assert.equal(pkg.productName,config.productName);
+    assert.equal(pkg.license,'Apache-2.0');
+    const files = config.extraResources.map(r=>r.to);
+    for (const file of ['LICENSE','NOTICE','THIRD_PARTY_NOTICES.txt','jitsi-meet/LICENSE.txt',
+        'jitsi-meet/NOTICE.txt','lib-jitsi-meet/LICENSE','lib-jitsi-meet/lib-jitsi-meet.min.js.LICENSE.txt',
+        'xmldom/LICENSE']) assert.ok(files.includes('licenses/'+file),file);
 });
 
 test('branch stays opaque and malformed build inputs fail closed',()=>{

@@ -26,7 +26,7 @@ async function verify({win,page,wait,shot,size,scenario}) {
         dispatchSdk('USER_ROLE_CHANGED','a','moderator');
         dispatchSdk('USER_LEFT','b',sampleMember);void 0`);
     await wait(()=>shown.length===1,'private native summary');
-    assert.deepEqual(shown[0].options,{title:'Jitsi Plus',body:'有成员加入会议',silent:true,timeoutType:'default'});
+    assert.deepEqual(shown[0].options,{title:'EverMeet',body:'有成员加入会议',silent:true,timeoutType:'default'});
     shown[0].emit('click');
     assert.ok(shown[0].closed);
     win.show();

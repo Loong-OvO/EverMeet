@@ -188,7 +188,7 @@ async function test() {
     console.log('VIEWER_EXCLUSION_OK',result);
     const shot = await require('./interaction.cjs').captureApp(win,main);
     assert.ok(shot.getSize().width >= 800);
-    const output = process.env.JITSI_PLUS_UI_SHOTS || root;
+    const output = process.env.EVERMEET_UI_SHOTS || root;
     fs.mkdirSync(output,{recursive:true});
     fs.writeFileSync(path.join(output,'capture-offline.png'),shot.toPNG());
     await js("meeting.action('shareGain',.4)");

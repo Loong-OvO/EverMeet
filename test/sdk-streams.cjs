@@ -47,7 +47,7 @@ module.exports = async function streams() {
             addRemote(video);
         };
         // Both local descriptions must opt into Opus stereo. This peer
-        // fixture models a compatible receiver, not an SDP override in Plus.
+        // fixture models a compatible receiver, not an SDP override in EverMeet.
         function stereo(desc) {
             if (room!==aux) return desc;
             const pt = desc.sdp.match(/a=rtpmap:(\d+) opus\//i)[1];

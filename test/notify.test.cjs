@@ -106,7 +106,7 @@ test('foreground, blur, global and per-event throttles, minimize and restore',t=
     send('joined');
     send('left');
     assert.equal(shown.length,1);
-    assert.deepEqual(shown[0].options,{title:'Jitsi Plus',body:'有成员加入会议',silent:true,timeoutType:'default'});
+    assert.deepEqual(shown[0].options,{title:'EverMeet',body:'有成员加入会议',silent:true,timeoutType:'default'});
     win.focus();
     assert.ok(shown[0].closed);
     win.mini = true;

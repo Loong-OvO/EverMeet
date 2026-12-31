@@ -40,7 +40,7 @@ function bindNotifications(win, view, trusted, Native = require('electron').Noti
             if (!Native.isSupported()) return;
             clear();
             const item = new Native({
-                title:'Jitsi Plus', body:summaries.get(kind), silent:true, timeoutType:'default'
+                title:'EverMeet', body:summaries.get(kind), silent:true, timeoutType:'default'
             });
             active = item;
             activeKind = kind;

@@ -25,7 +25,7 @@ module.exports = function install(panel) {
         const state = log.action(command);
         if (state) state.label=log.label;
         if (state?.report) {
-            const name = 'Jitsi-Plus-'+Date.now()+'.json';
+            const name = 'EverMeet-'+Date.now()+'.json';
             try {
                 fs.writeFileSync(path.join(app.getPath('downloads'),name),state.report,{flag:'wx',mode:0o600});
                 state.saved = name;

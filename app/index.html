@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src blob:; form-action 'none'; base-uri 'none'">
-<title>Jitsi Plus</title>
+<title>EverMeet</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="diagnostics/page.css">
 </head>
 <body>
 <div id="captionArea">
 <div id="titlebar">
-    <div class="brand"><span data-icon="video"></span><b>Jitsi Plus</b></div>
+    <div class="brand"><span data-icon="video"></span><b>EverMeet</b></div>
     <div id="summary" hidden>
         <button id="info" data-icon="info-circle" aria-label="会议详情"><span id="roomName" dir="auto"></span></button>
         <span id="phase" class="tag"></span>
@@ -107,7 +107,7 @@
         <h3>设备与登录</h3>
         <p>设备测试只在本机运行。进入会议时会停止测试，新会议只在你主动开启时使用麦摄。旧版网页仍需逐次授权。</p>
         <h3>开源资源</h3>
-        <p>会议核心使用 lib-jitsi-meet，背景和图标来自 Jitsi Meet，均按 Apache 2.0 许可使用。许可和归属声明随客户端提供。Jitsi Plus 是独立客户端。</p>
+        <p>EverMeet 是非官方客户端，采用 Apache 2.0 许可。会议核心使用 lib-jitsi-meet，背景和图标来自 Jitsi Meet。第三方许可与署名见安装目录的 resources/licenses。</p>
     </dialog>
 </section>
 
@@ -127,7 +127,7 @@
         <button id="retry" data-icon="replay" hidden>重新连接</button>
         <button id="stopPrimary" class="danger" data-icon="stop" hidden>停止共享</button>
         <button id="stop" class="danger" aria-keyshortcuts="Control+Shift+X" data-icon="stop" hidden>停止共享</button>
-        <button id="returnPlus" data-icon="sliders">返回 Plus 会控</button>
+        <button id="returnPlus" data-icon="sliders">返回 EverMeet 会控</button>
     </div>
     <aside id="drawer" hidden aria-labelledby="panelTitle">
         <div class="row drawerHeader">
@@ -256,7 +256,7 @@
                             <p id="target">实际画质会随设备和网络调整。</p>
                         </details>
                         <div id="choice">
-                            <label class="check"><input type="checkbox" id="independent" checked aria-describedby="shareIdentity">使用独立共享<span class="tag">Plus</span></label>
+                            <label class="check"><input type="checkbox" id="independent" checked aria-describedby="shareIdentity">使用独立共享</label>
                             <p id="shareIdentity"></p>
                         </div>
                     </div>

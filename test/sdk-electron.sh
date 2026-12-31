@@ -5,9 +5,9 @@ set -eu
 test -x node_modules/electron/dist/electron || { echo 'Install the locked Electron locally first' >&2; exit 1; }
 mkdir -p out
 profile=$(mktemp -d "$PWD/out/sdk-XXXXXXXX")
-output=${JITSI_PLUS_UI_SHOTS:-"$profile"}
+output=${EVERMEET_UI_SHOTS:-"$profile"}
 mkdir -p "$output"
-export JITSI_PLUS_UI_SHOTS="$(realpath "$output")"
+export EVERMEET_UI_SHOTS="$(realpath "$output")"
 env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u XDG_RUNTIME_DIR TMPDIR="$profile" HOME="$profile" PLUS_SDK_TEST=isolated \
 unshare --user --map-current-user --net --keep-caps sh -ec '
     ip link set lo up
@@ -19,7 +19,7 @@ unshare --user --map-current-user --net --keep-caps sh -ec '
     exec "$@"
 ' isolated setpriv --inh-caps=-all --ambient-caps=-all --bounding-set=-all \
     bwrap --unshare-user --ro-bind / / --dev /dev --tmpfs /tmp --tmpfs /run --tmpfs /sys --proc /proc \
-    --bind "$profile" "$profile" --bind "$JITSI_PLUS_UI_SHOTS" "$JITSI_PLUS_UI_SHOTS" -- \
+    --bind "$profile" "$profile" --bind "$EVERMEET_UI_SHOTS" "$EVERMEET_UI_SHOTS" -- \
 sh -ec '
     for step in first restart wait promote cookies cleared media; do
         timeout 160s node_modules/.bin/electron --headless --ozone-platform=headless --disable-gpu --alsa-output-device=null \

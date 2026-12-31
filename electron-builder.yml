@@ -1,12 +1,30 @@
+# Stable Windows installation and uninstall key across the rename.
 appId: org.jitsiplus.desktop
-productName: Jitsi Plus
+productName: EverMeet
 asar: true
 beforePack: ./scripts/build-channel.cjs
 files:
   - app/**/*
   - "!app/capture/windows.cs"
   - package.json
-artifactName: Jitsi-Plus-${version}-${arch}.${ext}
+extraResources:
+  - from: LICENSE
+    to: licenses/LICENSE
+  - from: NOTICE
+    to: licenses/NOTICE
+  - from: THIRD_PARTY_NOTICES.txt
+    to: licenses/THIRD_PARTY_NOTICES.txt
+  - from: app/assets/jitsi/LICENSE.txt
+    to: licenses/jitsi-meet/LICENSE.txt
+  - from: app/assets/jitsi/NOTICE.txt
+    to: licenses/jitsi-meet/NOTICE.txt
+  - from: app/sdk/vendor/LICENSE
+    to: licenses/lib-jitsi-meet/LICENSE
+  - from: app/sdk/vendor/dist/umd/lib-jitsi-meet.min.js.LICENSE.txt
+    to: licenses/lib-jitsi-meet/lib-jitsi-meet.min.js.LICENSE.txt
+  - from: node_modules/@xmldom/xmldom/LICENSE
+    to: licenses/xmldom/LICENSE
+artifactName: EverMeet-${version}-${arch}.${ext}
 win:
   target: nsis
   extraResources:
@@ -19,6 +37,6 @@ nsis:
 linux:
   target: AppImage
   category: Network
-  executableName: jitsi-plus
+  executableName: evermeet
   # Override the builder's default --no-sandbox in the desktop entry.
   executableArgs: []

@@ -12,11 +12,11 @@ case "${1:-}" in
     *) exit 2 ;;
 esac
 mkdir -p out
-root=${JITSI_PLUS_UI_SHOTS:-"$PWD/out"}
+root=${EVERMEET_UI_SHOTS:-"$PWD/out"}
 mkdir -p "$root"
-JITSI_PLUS_UI_SHOTS=$(mktemp -d "$root/run-XXXXXX")
-export JITSI_PLUS_UI_SHOTS
-echo "$JITSI_PLUS_UI_SHOTS"
+EVERMEET_UI_SHOTS=$(mktemp -d "$root/run-XXXXXX")
+export EVERMEET_UI_SHOTS
+echo "$EVERMEET_UI_SHOTS"
 unset DISPLAY WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS SESSION_MANAGER DBUS_STARTER_ADDRESS
 unset KDE_FULL_SESSION XDG_CURRENT_DESKTOP KDE_SESSION_VERSION DESKTOP_SESSION
 HOME=$(mktemp -d "$PWD/out/desktop-XXXXXX")
@@ -33,7 +33,7 @@ test "$DISPLAY" = :173
 test "$WAYLAND_DISPLAY" = wayland-0
 export PLUS_VIRTUAL_X11=yes
 if test "$PLUS_NOTICE_TEST" = 1; then
-    export NOTICE_SHOTS="$JITSI_PLUS_UI_SHOTS"
+    export NOTICE_SHOTS="$EVERMEET_UI_SHOTS"
     set -- test/notify/window.cjs ${PLUS_MOTION:-}
 else
     set -- . --offline-ui --bars $PLUS_BARS_RTC

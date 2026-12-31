@@ -2,6 +2,14 @@ const { app, BrowserWindow, WebContentsView, globalShortcut, clipboard, Menu, di
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+// Keep the original profile in place. Chromium partitions and localStorage
+// must use the same directory as site trust and audio preferences.
+if (!app.commandLine.hasSwitch('user-data-dir')) {
+    const profile = path.join(app.getPath('appData'),'jitsi-plus');
+    require('node:fs').mkdirSync(profile,{recursive:true,mode:0o700});
+    app.setPath('userData',profile);
+    app.setPath('sessionData',profile);
+}
 const { room, address, sameOrigin, canCapture } = require('./policy.cjs');
 const installProbe = require('./probe.cjs');
 const shareAudio = require('./share-audio.js');
@@ -112,6 +120,7 @@ if (interaction) {
     app.commandLine.appendSwitch('use-fake-device-for-media-stream');
     app.commandLine.appendSwitch('ozone-override-screen-size','1440,1000');
     app.setPath('userData',require('node:fs').mkdtempSync(path.resolve(__dirname,'../node_modules/.ui-offline-')));
+    app.setPath('sessionData',app.getPath('userData'));
 }
 if (process.platform === 'linux' && !app.commandLine.hasSwitch('enable-features')) {
     app.commandLine.appendSwitch('enable-features','WebRTCPipeWireCapturer');
@@ -424,7 +433,7 @@ app.whenReady().then(async () => {
     // when the desktop entry is clean. Never load a meeting in that mode.
     if (process.platform === 'linux' && app.commandLine.hasSwitch('no-sandbox')
         && !(smoke && process.env.GITHUB_ACTIONS === 'true')) {
-        console.error('JITSI_PLUS_SANDBOX_REQUIRED');
+        console.error('EVERMEET_SANDBOX_REQUIRED');
         if (!app.commandLine.hasSwitch('headless')) dialog.showErrorBox('无法安全启动',
             '请在支持 Chromium 沙箱的环境中运行，不要禁用沙箱。');
         return app.exit(1);
@@ -432,7 +441,7 @@ app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
     panel = new BrowserWindow({
-        title:'Jitsi Plus', backgroundColor:'#141414',
+        title:'EverMeet', backgroundColor:'#141414',
         // Ozone headless has no platform caption host for window controls.
         titleBarStyle:'hidden',
         titleBarOverlay:app.commandLine.hasSwitch('headless') ? false : { color:'#141414',symbolColor:'#ffffff',height:40 },
@@ -687,15 +696,15 @@ app.whenReady().then(async () => {
         return;
     }
     if (smoke) {
-        if (process.env.JITSI_PLUS_EXPECTED_VERSION && app.getVersion() !== process.env.JITSI_PLUS_EXPECTED_VERSION) {
+        if (process.env.EVERMEET_EXPECTED_VERSION && app.getVersion() !== process.env.EVERMEET_EXPECTED_VERSION) {
             throw Error('Unexpected packaged application version');
         }
         const passed = await require('./smoke.cjs')(panel, installProbe, { conference, setRoom: value => { meeting = value; } });
         if (passed) {
-            const marker = 'JITSI_PLUS_SMOKE_OK';
+            const marker = 'EVERMEET_SMOKE_OK';
             console.log(marker);
             if (process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_TEMP) {
-                require('node:fs').writeFileSync(path.join(process.env.RUNNER_TEMP, 'jitsi-smoke.txt'), marker + '\n', { flag: 'wx' });
+                require('node:fs').writeFileSync(path.join(process.env.RUNNER_TEMP, 'evermeet-smoke.txt'), marker + '\n', { flag: 'wx' });
             }
         }
         app.exit(passed ? 0 : 1);

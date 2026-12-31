@@ -11,7 +11,7 @@ function developmentBuild(env) {
     }
     const platform = { Linux:'linux', Windows:'windows' }[env.RUNNER_OS];
     if (!['linux','windows'].includes(platform)) throw Error('Unsupported build platform');
-    const artifact = 'Jitsi-Plus-DEV-' + plusCommit.slice(0,7) + '-' + platform + '-x64';
+    const artifact = 'EverMeet-DEV-' + plusCommit.slice(0,7) + '-' + platform + '-x64';
     return {
         artifact,
         filename:artifact + (platform === 'linux' ? '.AppImage' : '.exe'),
@@ -30,7 +30,22 @@ function verify(env) {
     const original = require('../package.json');
     for (const [key,value] of Object.entries(metadata)) assert.ok(pkg[key] === value,'Mismatch: '+key);
     assert.equal(pkg.version,original.version);
-    assert.equal(pkg.name,original.name);
+    assert.equal(pkg.name,'evermeet');
+    assert.equal(pkg.productName,'EverMeet');
+    assert.equal(pkg.license,'Apache-2.0');
+    const root = path.join('dist',dir);
+    const binary = env.RUNNER_OS === 'Linux' ? 'evermeet' : 'EverMeet.exe';
+    for (const name of [binary,'LICENSE.electron.txt','LICENSES.chromium.html']) {
+        assert.ok(fs.statSync(path.join(root,name)).size > 0);
+    }
+    const { extraResources } = require('js-yaml').load(fs.readFileSync('electron-builder.yml','utf8'));
+    for (const {from,to} of extraResources) {
+        const source = fs.readFileSync(from);
+        assert.ok(source.length && source.equals(fs.readFileSync(path.join(root,'resources',to))),to);
+    }
+    for (const file of ['app/sdk/vendor/dist/umd/lib-jitsi-meet.min.js','app/assets/jitsi/welcome-background.png']) {
+        assert.ok(fs.readFileSync(file).equals(extractFile(archive,file)),file);
+    }
 }
 
 if (require.main === module) {

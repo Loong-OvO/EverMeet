@@ -22,7 +22,7 @@ module.exports = async ({win,source,readGuest,js,wait,key,resize,capture,directo
         assert.equal(process.env.WAYLAND_DISPLAY,'wayland-0');
         assert.ok(process.env.HOME.startsWith(path.resolve(__dirname,'../out/desktop-')));
         assert.equal(process.env.XDG_RUNTIME_DIR,path.join(process.env.HOME,'run'));
-        assert.equal(execFileSync('xdotool',['getwindowname',xid]).toString().trim(),'Jitsi Plus');
+        assert.equal(execFileSync('xdotool',['getwindowname',xid]).toString().trim(),'EverMeet');
     }
     async function shot(name) {
         if (!native) return capture(name);
