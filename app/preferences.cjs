@@ -11,7 +11,23 @@ function clean(input) {
     return Object.fromEntries(Object.entries(schema).map(([key,values])=>
         [key,values.includes(input?.[key]) ? input[key] : values[0]]));
 }
-function install(wc,trusted) {
+function soundPreference(next) {
+    const file=path.join(require('electron').app.getPath('userData'),'sdk-sound.json');
+    const {preferences}=require('./share-audio.js');
+    if (next===undefined) {
+        try { return preferences(JSON.parse(fs.readFileSync(file,'utf8'))); }
+        catch { return preferences(); }
+    }
+    const value=preferences(next);
+    try {
+        const tmp=file+'.'+randomUUID();
+        fs.writeFileSync(tmp,JSON.stringify(value),{flag:'wx',mode:0o600});
+        fs.renameSync(tmp,file);
+        return value;
+    } catch { return null; }
+}
+function install(wc,trusted,{home=false}={}) {
+    if (home) wc.ipc.handle('ui-sound',(event,next)=>trusted(event.senderFrame)?soundPreference(next):null);
     const file = path.join(require('electron').app.getPath('userData'),'appearance.json');
     wc.ipc.handle('ui-preference',(event,key,value)=>{
         if (!trusted(event.senderFrame)) return null;
@@ -29,4 +45,4 @@ function install(wc,trusted) {
         } catch {return null;}
     });
 }
-module.exports={clean,install};
+module.exports={clean,install,soundPreference};

@@ -1,4 +1,5 @@
 import {create} from 'zustand';
+import {Network,TrackStats,useMeasure} from './metrics';
 import {createPortal} from 'react-dom';
 import {useLayoutEffect,useRef,useState} from 'react';
 import {dialog,el,type Prefs,useText,useUI} from './state';
@@ -94,6 +95,7 @@ function open(box:HTMLElement){
     requestAnimationFrame(()=>el('member-'+key(box))?.focus());
 }
 export function Members(){
+    useMeasure();
     const {list,focus}=useRoom();
     const layout=useLayout();
     const t=useText();
@@ -114,6 +116,7 @@ export function Members(){
                 {list.filter(m=>m.name===p.name).length>1&&<span>#{key(p.box)}</span>}
             </div>
             <Status person={p}/>
+            {!p.self&&<TrackStats box={p.box}/>}
             {p.channels.map(channel=><Volume key={channel.shared?'shared':'voice'} channel={channel}/>)}
         </div>),el('mixRows'))}
     </>;
@@ -125,7 +128,7 @@ export function Overview(){
         <h2>{t('会议概览','Meeting details')}</h2>
         <p dir="auto" id="overviewName"/>
         <p>{t('成员','Members')} {list.length}</p>
-        <p id="networkStats"/>
+        <Network/>
         <p>{t('上栏显示本机本次入会时长。','The timer shows your current session.')}</p>
         <button onClick={()=>dialog('overviewPanel').close()}>{t('完成','Done')}</button>
     </dialog>;

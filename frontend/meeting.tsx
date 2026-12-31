@@ -1,6 +1,7 @@
 import {flushSync} from 'react-dom';
 import {createRoot} from 'react-dom/client';
 import {useState,useEffect} from 'react';
+import {useSound,type Sound} from './sound';
 import {Settings} from './settings';
 import {Share} from './sharing';
 import {Members,people,changeLayout,focusPerson,layoutName,Overview} from './people';
@@ -9,10 +10,12 @@ import {dialog,el,init,type Preference,useText,useUI} from './state';
 type Action='audio'|'video'|'settings'|'exit'|'shareButton'|'mixButton'|'fullscreen';
 declare global {
     interface Window {
-        client:{preference:Preference};
-        controls:Record<Action|'stop'|'begin',()=>void> & {rename(value:string):void};
+        client:{preference:Preference;share(action:'quality',value:Sound):Promise<boolean>};
+        controls:Record<Action|'stop'|'begin',()=>void> & {rename(value:string):void;
+            connection():RTCPeerConnection|undefined;
+            source(id:string):{box:HTMLElement;desktop:boolean}|undefined};
         meetingUI:{
-            ready():void; prefs:typeof useUI.getState;
+            ready():void; loadSound(value:Sound):void; sound():Sound; prefs:typeof useUI.getState;
             people:typeof people; focus:typeof focusPerson;
         };
     }
@@ -90,6 +93,9 @@ function Conference(){
         <Overview/>
     </>;
 }
-window.meetingUI={ready:()=>{void init(window.client.preference);},prefs:useUI.getState,people,focus:focusPerson};
+window.meetingUI={
+    loadSound:value=>useSound.setState({value,ready:true}),
+    sound:()=>useSound.getState().value,
+    ready:()=>{void init(window.client.preference);},prefs:useUI.getState,people,focus:focusPerson};
 flushSync(()=>createRoot(el('conferenceRoot')).render(<Conference/>));
 flushSync(()=>createRoot(el("membersRoot")).render(<Members/>));

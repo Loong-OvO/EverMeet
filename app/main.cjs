@@ -450,7 +450,7 @@ app.whenReady().then(async () => {
     });
     const record = require('./diagnostics/main.cjs')(panel);
     require('./preferences.cjs').install(panel.webContents,frame=>frame && frame===panel.webContents.mainFrame
-        && frame.url===pathToFileURL(home).href);
+        && frame.url===pathToFileURL(home).href,{home:true});
     panel.removeMenu();
     hotkeys.listen(panel.webContents);
     function fullscreen(enabled) {

@@ -1,7 +1,4 @@
-const {app} = require('electron');
-const path = require('node:path');
-const fs = require('node:fs');
-const {preferences} = require('../share-audio.js');
+const {soundPreference} = require('../preferences.cjs');
 const {randomUUID} = require('node:crypto');
 const {broker,installDisplay,systemPicker} = require('../capture/display.cjs');
 const {profile,systemSession} = require('../capture/session.cjs');
@@ -63,24 +60,15 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
     },{once:true});
     wc.ipc.handle('sdk-share',(event,command,data)=>{
         if (!trusted(event.senderFrame) || !enabled() || !devices) return false;
-        const file = path.join(app.getPath('userData'),'sdk-sound.json');
         if (command === 'watch') {
             if (!/^[a-f0-9-]{36}$/.test(data?.id) || typeof data.floating!=='boolean') return false;
             return viewer.open(wc,local,{id:data.id,name:'共享画面',floating:data.floating}).then(()=>true,()=>false);
         }
         if (command === 'info') {
-            let sound;
-            try { sound = preferences(JSON.parse(fs.readFileSync(file,'utf8'))); } catch {}
+            const sound = soundPreference();
             return {...(fixture ? fixture.info() : capability()),sound,portal:systemPicker()};
         }
-        if (command === 'quality') {
-            try {
-                const tmp = file+'.'+randomUUID();
-                fs.writeFileSync(tmp,JSON.stringify(preferences(data)),{flag:'wx',mode:0o600});
-                fs.renameSync(tmp,file);
-                return true;
-            } catch { return false; }
-        }
+        if (command === 'quality') return !!data && !!soundPreference(data);
         if (command === 'start') {
             if (current || !data || data.tone || typeof data.independent !== 'boolean') return false;
             let options;

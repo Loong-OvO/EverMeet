@@ -56,7 +56,11 @@ module.exports = async function loopback() {
         addRemote(track);
         tile('remote',source === 'desktop' ? '共享画面' : '远端摄像头');
     };
+    // Only the measurement adapter uses the isolated receiver, not the room transport.
+    const originalConnection=window.controls.connection;
+    window.controls.connection=()=>rx;
     window.endLoop = ()=>{
+        window.controls.connection=originalConnection;
         clearInterval(timer);
         marker?.stop();
         for (const track of tracks) removeRemote(track);

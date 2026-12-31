@@ -1,3 +1,4 @@
+import {SoundPage,useSound} from './sound';
 import {useState,useRef} from 'react';
 import useAutocomplete from '@mui/material/useAutocomplete';
 import useMediaQuery from '@mui/material/useMediaQuery';
@@ -47,7 +48,8 @@ export function Settings({meeting=false,onName,version}:{meeting?:boolean;onName
     const key=tab[0];
     const close=()=>dialog('devices').close();
     const name=useRef<HTMLInputElement>(null);
-    return <dialog id="devices" aria-labelledby="devicesTitle" onClose={()=>{setChanged(false);setQuery('');setList(false);}}>
+    const soundReady=useSound(s=>s.ready);
+    return <><dialog id="devices" aria-labelledby="devicesTitle" onClose={()=>{setChanged(false);setQuery('');setList(false);}}>
         <div className="row"><h2 id="devicesTitle">{t('设置','Settings')}</h2>
             <button className="plain" id={meeting?"dismiss":"settingsDone"} onClick={close}>{t('完成','Done')}</button></div>
         <div className="settingsBody">
@@ -89,7 +91,7 @@ export function Settings({meeting=false,onName,version}:{meeting?:boolean;onName
                     <option value="document">{t('文档','Document')}</option><option value="balanced">{t('均衡','Balanced')}</option>
                     <option value="cinema">{t('影院','Cinema')}</option><option value="game">{t('游戏','Game')}</option>
                 </select></label>}
-                {meeting&&<button hidden={key!=='devices'&&key!=='share'} id="qualityPage">{t('共享音频','Shared audio')} ›</button>}
+                {<button disabled={!soundReady} onClick={()=>dialog('soundPage').showModal()} hidden={key!=='devices'&&key!=='share'} id="qualityPage">{t('共享音频','Shared audio')} ›</button>}
                 {key==='layout'&&<label>{t('默认布局','Default layout')}<select value={prefs.layout} onChange={e=>update('layout',e.target.value as typeof prefs.layout)}>
                     <option value="grid">{t('网格','Grid')}</option><option value="speaker">{t('演讲者','Speaker')}</option><option value="single">{t('单人','Single')}</option></select></label>}
                 {key==='notifications'&&<label className="check"><input type="checkbox" checked={prefs.notify} onChange={e=>update('notify',e.target.checked)}/>{t('失焦时发送匿名系统提醒','Send anonymous notifications when unfocused')}</label>}
@@ -104,5 +106,5 @@ export function Settings({meeting=false,onName,version}:{meeting?:boolean;onName
                 {prefs.fault&&<p role="alert">{t('未能保存本机偏好','Unable to save preferences')}</p>}
             </div>
         </div>
-    </dialog>;
+    </dialog><SoundPage meeting={meeting}/></>;
 }

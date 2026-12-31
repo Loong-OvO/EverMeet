@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {flushSync} from 'react-dom';
 import {createRoot} from 'react-dom/client';
+import {useSound,type Sound} from './sound';
 import {Settings} from './settings';
 import {Diagnostics,type DiagnosticAPI} from './diagnostics';
 import {dialog,el,init,type Preference,useText} from './state';
@@ -8,7 +9,7 @@ import {dialog,el,init,type Preference,useText} from './state';
 type Mode='guest'|'host'|'classic';
 declare global {
     interface Window {
-        meeting:DiagnosticAPI & {preference:Preference};
+        meeting:DiagnosticAPI & {preference:Preference;soundPreference(next?:Sound):Promise<Sound|null>};
         submitRoom(mode:Mode):void;
         resetJoinError():void;
     }
@@ -110,3 +111,6 @@ function Home(){
 flushSync(()=>createRoot(el('lobby')).render(<Home/>));
 flushSync(()=>createRoot(el('diagnosticsRoot')).render(<Diagnostics/>));
 void init(window.meeting.preference);
+window.meeting.soundPreference().then(value=>{
+    if(value)useSound.setState({value,ready:true});
+}).catch(()=>{});

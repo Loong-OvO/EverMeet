@@ -5,7 +5,7 @@ function mediaControls(config) {
     const ev = sdk.events.conference;
     const inputs = ['width','height','fps','hint'];
     const levels = new Map();
-    let current, support, from, audio, voice = 1, sound = 1;
+    let current, support, voice = 1, sound = 1;
     let minimized = false, disposed = false;
     const selfShares = new Set();
     const videoViews = new Map();
@@ -176,41 +176,6 @@ function mediaControls(config) {
         window.meetingUI.people(list);
     }
     function mixOpen(){ mix(); $('mixer').showModal(); }
-    function describeAudio() {
-        const goal = shareAudio.target(audio);
-        $('audioPreset').value = goal.preset;
-        $('soundLabel').textContent = $('audioPreset').selectedOptions[0].text+'  ›';
-        $('customAudio').hidden = goal.preset !== 'custom';
-        $('channels').value = audio.custom.stereo ? '2' : '1';
-        $('audioRate').value = audio.custom.kbps;
-        $('soundDescription').textContent = goal.preset==='custom' ? '' :
-            (goal.stereo?'立体声':'单声道')+'  '+(goal.kbps ? goal.kbps+' kbps 上限' : '自适应');
-    }
-    function save() {
-        describeAudio();
-        client.share('quality',audio).then(saved=>{
-            if (!saved) $('soundDescription').textContent='无法保存音质设置，请检查本机存储空间。';
-        });
-    }
-    $('audioPreset').onchange = ()=>{ audio.preset = $('audioPreset').value; save(); };
-    $('channels').onchange = ()=>{ audio.custom.stereo = $('channels').value==='2'; save(); };
-    $('audioRate').onchange = ()=>{
-        if (!$('audioRate').reportValidity()) return;
-        audio.custom.kbps = Number($('audioRate').value);
-        save();
-    };
-    $('resetSound').onclick = ()=>{ audio = shareAudio.preferences(); save(); };
-    $('qualityPage').onclick = $('soundLink').onclick = event=>{
-        from = event.currentTarget.closest('dialog');
-        from.close();
-        describeAudio();
-        $('soundPage').showModal();
-    };
-    $('soundBack').onclick = ()=>{
-        if (audio.preset==='custom' && !$('audioRate').reportValidity()) return;
-        $('soundPage').close();
-    };
-    $('soundPage').onclose = ()=>{ if (!closed) from.showModal(); };
     function preset() {
         const mode = $('preset').value;
         if (mode==='custom') { $('advanced').open = true; return; }
@@ -298,8 +263,7 @@ function mediaControls(config) {
         if (!info || disposed) return;
         support = info;
         if (info.portal) $('picture').options[0].textContent = '由系统选择';
-        audio = shareAudio.preferences(info.sound);
-        describeAudio();
+        window.meetingUI.loadSound(info.sound);
         $('shareButton').disabled = false;
         $('mixButton').disabled = false;
     });
@@ -571,7 +535,7 @@ function mediaControls(config) {
         }
         const s = current = {guest:$('independent').checked,tracks:[]};
         const options = {mode:$('preset').value,independent:s.guest,video:!!$('picture').value,
-            systemAudio:!!$('sound').value,sound:audio};
+            systemAudio:!!$('sound').value,sound:window.meetingUI.sound()};
         for (const id of inputs) options[id] = $(id).value;
         $('shareError').textContent = $('screenStats').textContent = $('soundStats').textContent = '';
         $('progress').textContent = '等待授权';

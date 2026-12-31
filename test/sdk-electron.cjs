@@ -99,6 +99,9 @@ module.exports = async (win,view) => {
     await shot('01-home');
     await click('homeSettings');
     await shot('settings-wide');
+    await click('qualityPage');
+    await shot('sound-home');
+    await click('soundBack');
     await click('category');
     await host.insertText('lnguage');
     await shot('settings-search');
@@ -186,10 +189,18 @@ module.exports = async (win,view) => {
     }
     await key(view(),'P');
     assert.ok(await page("$('mixer').open"));
+    await wait(()=>page("!!document.querySelector('.trackDetails')"),'mapped incoming samples');
+    await page("document.querySelector('.trackDetails').id='incoming'");
+    await click('incoming',view());
+    await wait(()=>page("document.querySelectorAll('.trackRow').length===2 && /[1-9]\\d* kbps/.test($('mixRows').textContent)"),'measured inbound');
     await shot('people');
     await key(view(),'Escape');
     assert.ok(await page("!$('mixer').open && originalRoom===conference && originalTiles.length===2 && originalTiles.every(t=>t.isConnected&&t.srcObject.active)"));
     console.log('LAYOUT_STABLE_OK');
+    await click('overview',view());
+    await wait(()=>page("/[1-9]\\d* kbps/.test($('networkStats').textContent)"),'measured network');
+    await shot('network');
+    await key(view(),'Escape');
     await size(400,490);
     await shot('07-received-narrow');
     await click('pin',view());

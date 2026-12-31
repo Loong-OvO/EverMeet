@@ -528,6 +528,14 @@ function reveal() {
 }
 for (const id of ['settings','mixButton','shareButton']) $(id).disabled=true;
 window.controls = {
+    connection:()=>joined&&!interrupted&&!closed&&!staged?conference.getActivePeerConnection()?.peerconnection:undefined,
+    source:identifier=>{
+        for (const [track,element] of remote) {
+            if (element.srcObject?.getTracks().some(t=>t.id===identifier)) {
+                return {box:element.closest('section'),desktop:track.getVideoType?.()==='desktop'};
+            }
+        }
+    },
     audio:()=>toggle('audio'),video:()=>toggle('video'),
     settings:()=>{ devices(); $('devices').showModal(); },
     fullscreen:()=>client.state('fullscreen'),

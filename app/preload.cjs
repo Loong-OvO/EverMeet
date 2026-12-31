@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('meeting', {
+    soundPreference:data=>ipcRenderer.invoke('ui-sound',data),
     preference:(key,value)=>ipcRenderer.invoke('ui-preference',key,value),
     onBuild:fn=>ipcRenderer.on('build-label',(_,label)=>fn(label)),
     onDiagnostics: fn => ipcRenderer.on('show-diagnostics',()=>fn()),
