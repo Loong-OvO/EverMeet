@@ -1,4 +1,4 @@
-name: Desktop preview
+name: Development Build
 on:
   push:
     branches: [main]
@@ -36,19 +36,24 @@ jobs:
         if: runner.os == 'Windows'
         run: npm run build:wasapi
       - run: npm test
+      - name: Prepare development build
+        id: development
+        run: node scripts/development-build.cjs prepare
       - name: Build Linux x64
         if: runner.os == 'Linux'
-        run: npx --no-install electron-builder --linux AppImage --x64 --publish never
+        run: npx --no-install electron-builder --linux AppImage --x64 --publish never --config.artifactName="$PLUS_PACKAGE"
       - name: Build Windows x64
         if: runner.os == 'Windows'
-        run: npx --no-install electron-builder --win nsis --x64 --publish never
+        run: npx --no-install electron-builder --win nsis --x64 --publish never --config.artifactName="$env:PLUS_PACKAGE"
+      - name: Verify packaged metadata and filename
+        run: node scripts/development-build.cjs verify
       - name: Extract and launch AppImage
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
           cd dist
-          image=$(realpath Jitsi-Plus-*-x86_64.AppImage)
+          image=$(realpath "$PLUS_PACKAGE")
           chmod +x "$image"
           "$image" --appimage-extract > /dev/null
           cmp linux-unpacked/resources/app.asar squashfs-root/resources/app.asar
@@ -71,7 +76,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Set-Location dist
-          $exe = Get-Item Jitsi-Plus-*-x64.exe
+          $exe = Get-Item -LiteralPath $env:PLUS_PACKAGE
           $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($exe.Name)" | Set-Content SHA256-windows.txt -Encoding ascii
           $folder = Join-Path $env:RUNNER_TEMP 'InstalledPlus'
@@ -92,10 +97,9 @@ jobs:
           if ($hash -ne (Get-FileHash $exe.FullName).Hash) { throw 'Installer changed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: desktop-${{ runner.os }}-x64
+          name: ${{ steps.development.outputs.artifact }}
           if-no-files-found: error
           retention-days: 7
           path: |
-            dist/Jitsi-Plus-*-x64.exe
-            dist/Jitsi-Plus-*-x86_64.AppImage
+            dist/${{ env.PLUS_PACKAGE }}
             dist/SHA256-*.txt
