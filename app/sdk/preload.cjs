@@ -3,7 +3,7 @@ contextBridge.exposeInMainWorld('client',{
     share:(command,data)=>['start','watch'].includes(command) && !navigator.userActivation.isActive
         ? Promise.resolve(false) : ipcRenderer.invoke('sdk-share',command,data),
     view:fn=>ipcRenderer.on('sdk-view',(_,action,data)=>fn(action,data)),
-    shareEnded:fn=>ipcRenderer.on('sdk-share-ended',(_,id,message)=>fn(id,message)),
+    shareEnded:fn=>ipcRenderer.on('sdk-share-ended',(_,id,message,kind)=>fn(id,message,kind)),
     hidden:fn=>ipcRenderer.on('sdk-hidden',(_,value)=>fn(value)),
     notice: kind=>{
         if (['joined','left','host','offline','online','device','permission','error'].includes(kind)) {

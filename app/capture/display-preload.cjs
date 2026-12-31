@@ -16,19 +16,25 @@ function stop() {
 }
 
 contextBridge.exposeInMainWorld('start', async profile => {
-    const stream = await navigator.mediaDevices.getDisplayMedia({
+    let stream;
+    try { stream = await navigator.mediaDevices.getDisplayMedia({
         video:{ displaySurface:'monitor' }, audio:false, systemAudio:'exclude', surfaceSwitching:'exclude'
-    });
+    }); } catch (err) {
+        return {failure:['NotReadableError','NotAllowedError'].includes(err?.name)?err.name:'request'};
+    }
     [track] = stream.getVideoTracks();
+    if (!track || track.readyState!=='live') return {failure:'ended'};
     track.onended = stop;
-    if (stream.getTracks().length !== 1 || track.getSettings().displaySurface !== 'monitor') throw Error();
+    if (stream.getTracks().length !== 1 || track.getSettings().displaySurface !== 'monitor') return {failure:'surface'};
     if (profile) {
         const { width, height, fps } = profile;
         limits = {
             width:{ ideal:width, max:width }, height:{ ideal:height, max:height }, frameRate:{ ideal:fps, max:fps }
         };
-        await track.applyConstraints(limits);
+        try { await track.applyConstraints(limits); }
+        catch { return {failure:'constraints'}; }
     }
+    if (track.readyState!=='live') return {failure:'ended'};
     reader = new MediaStreamTrackProcessor({ track, maxBufferSize:1 }).readable.getReader();
     timer = setTimeout(stop, 5000);
     return { settings:track.getSettings(), constraints:track.getConstraints() };

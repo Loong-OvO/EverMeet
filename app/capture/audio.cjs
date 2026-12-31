@@ -19,6 +19,12 @@ function capability(platform = process.platform, release = os.release(), exists 
         }
         return { available:true, scope:windowsScope };
     }
+    if (platform === 'linux' && !exists('/usr/bin/pw-cat')) {
+        return {available:false,reason:'未找到 pw-cat，无法验证系统声音。'};
+    }
+    if (platform === 'linux' && !exists('/usr/bin/pw-dump')) {
+        return {available:false,reason:'未找到 pw-dump，无法验证系统声音。'};
+    }
     if (platform === 'linux' && ['/usr/bin/pw-dump','/usr/bin/pw-cat','/proc/self/stat'].every(p => exists(p))) {
         return { available:true, scope:linuxScope };
     }

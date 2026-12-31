@@ -143,11 +143,13 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     assert.ok(rows.live.system[2]>0 && rows.hidden.system[2]>0 && rows.restored.system[2]<rows.live.system[2]/10);
     assert.ok(await page('media.active && !aux.isP2PEnabled()'));
     scenario.lose('隔离失效');
-    await wait(()=>page("!media.active && local.has('audio') && !aux.getLocalTracks().length"),'isolation');
+    await wait(()=>page("media.active && local.has('audio') && aux.getLocalTracks().length===1 && aux.getLocalTracks()[0].getType()==='video'"),'audio-only revocation');
     await shot('lost');
-    assert.equal(await page("$('shareError').textContent"),'隔离失效');
+    assert.ok(await page("$('shareError').textContent.includes('隔离失效') && $('sendSound').hidden"));
+    assert.ok(!scenario.capturing);
+    await tap('stopShare');
+    await wait(()=>page("!media.active && !aux.getLocalTracks().length"),'combined release');
     console.log('REVOKED_OK');
-    await tap('shareClose');
     await size(1024,720);
     await tap('settings');
     await tap('qualityPage');

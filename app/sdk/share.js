@@ -256,7 +256,32 @@ function mediaControls(config) {
     $('shareClose').onclick = ()=>$('sharing').close();
     $('liveStop').onclick = $('stopShare').onclick = ()=>stop();
     $('shareForm').onsubmit = event=>{ event.preventDefault(); begin(); };
-    client.shareEnded((id,message)=>{ if (current?.id===id) stop(message); });
+    // The display grant belongs to this attempt. An audio-only failure
+    // releases the PCM producer, graph and sender without re-prompting.
+    function dropSound(s,message) {
+        if (current!==s || s.silent) return;
+        if (!s.options.video || s.video?.readyState!=='live') return stop(message);
+        s.silent = true;
+        s.cancelAudio?.(Error());
+        s.receive = undefined;
+        s.port?.close();
+        s.graph?.close();
+        s.graph = s.audio = s.sample = undefined;
+        for (const track of s.tracks.filter(t=>t.getType()==='audio')) {
+            s.tracks.splice(s.tracks.indexOf(track),1);
+            discard(track);
+        }
+        client.share('mute',s.id).catch(()=>{});
+        $('soundStats').replaceChildren();
+        $('shareError').textContent = message+' 画面继续共享。';
+        if (!$('sharing').open) notices.emit('device',$('shareError').textContent);
+        state();
+    }
+    client.shareEnded((id,message,kind)=>{
+        if (current?.id!==id) return;
+        if (kind==='audio') dropSound(current,message);
+        else stop(message);
+    });
     client.share('info').then(info=>{
         if (!info || disposed) return;
         support = info;
@@ -309,7 +334,7 @@ function mediaControls(config) {
     function guest(s) {
         return new Promise((resolve,reject)=>{
             s.reject = reject;
-            const fail = ()=>{ if (s===current) stop('共享连接中断，请重新开启。'); };
+            const fail = ()=>{ if (s===current) stop('共享成员连接中断，请重新开启。'); };
             const link = s.connection = new sdk.JitsiConnection(null,null,{
                 hosts:{...config.hosts},serviceUrl:location.origin+'/share-bind/'+s.id,enableWebsocketResume:false
             });
@@ -324,7 +349,9 @@ function mediaControls(config) {
                         p2p:{enabled:false},startLastN:0,channelLastN:0,openBridgeChannel:true,
                         audioQuality:{stereo:!!target?.stereo,enableOpusDtx:false}
                     });
-                    for (const key of [ev.CONFERENCE_FAILED,ev.KICKED,ev.CONFERENCE_LEFT,ev.CONNECTION_INTERRUPTED]) room.on(key,fail);
+                    room.on(ev.CONFERENCE_FAILED,()=>{ if (current===s) stop('共享成员入会失败，请检查访客入会限制。'); });
+                    room.on(ev.KICKED,()=>{ if (current===s) stop('共享成员已被移出会议。'); });
+                    for (const key of [ev.CONFERENCE_LEFT,ev.CONNECTION_INTERRUPTED]) room.on(key,fail);
                     const suppress = ()=>{
                         if (s!==current) return;
                         try { noReceive(room); } catch { fail(); }
@@ -369,15 +396,16 @@ function mediaControls(config) {
     function system(s) {
         return new Promise((resolve,reject)=>{
             s.reject = reject;
+            s.cancelAudio = reject;
             const graph = s.graph = bus(s.options.audio.stereo,sound);
             graph.stream.getAudioTracks()[0].contentHint = 'music';
             let next = 0;
             s.receive = port=>{
                 s.port = port;
-                const failed = ()=>{ if (current===s) stop('系统声音已停止，请检查音频设备。'); };
+                const failed = ()=>{ if (current===s) dropSound(s,'系统声音已停止，请检查音频设备。'); };
                 port.onmessageerror = failed;
                 port.onmessage = ({data})=>{
-                    if (current!==s) return;
+                    if (current!==s || s.silent) return;
                     const {context,gain} = graph;
                     if (!(data instanceof Int16Array) || data.length!==1920 || context.state!=='running') return failed();
                     try {
@@ -413,7 +441,7 @@ function mediaControls(config) {
             ...(mediaType==='video'?{videoType:'desktop'}:{})}]);
         s.tracks.push(track);
         await s.room.addTrack(track);
-        if (s!==current) { await discard(track); return; }
+        if (s!==current || (mediaType==='audio' && s.silent)) { await discard(track); return; }
         if (mediaType==='audio') s.sample = shareSender(()=>s.room,track.getTrack(),s.options.audio);
     }
     function describeStream(id,title,values) {
@@ -441,7 +469,10 @@ function mediaControls(config) {
             }
             for (const track of s.tracks) {
                 const raw = track.getTrack();
-                if (!raw || raw.readyState!=='live' || track.isMuted()) return stop('共享轨已关闭。');
+                if (!raw || raw.readyState!=='live' || track.isMuted()) {
+                    if (track.getType()==='audio') return dropSound(s,'声音轨已关闭。');
+                    return stop('画面轨已关闭。');
+                }
                 const sender = pc?.getTransceivers().find(t=>t.sender.track===raw
                     && ['sendrecv','sendonly'].includes(t.currentDirection));
                 const active = sender && raw.enabled && sender.sender.getParameters().encodings?.some(e=>e.active!==false);
@@ -489,21 +520,43 @@ function mediaControls(config) {
                 if (s!==current) return s.video.stop();
                 s.video.onended = ()=>{ if (current===s) stop('整屏采集已停止。'); };
             }
-            if (options.systemAudio) s.audio = await system(s);
+            if (options.systemAudio) {
+                $('progress').textContent='正在验证系统声音';
+                try {
+                    const stream = await system(s);
+                    if (!s.silent) s.audio = stream;
+                } catch {
+                    guard(s);
+                    if (!s.silent) dropSound(s,'系统声音通道初始化失败。');
+                    guard(s);
+                }
+            }
             guard(s);
             $('progress').textContent = s.guest?'正在确认共享身份':'正在开启共享';
-            s.timeout = setTimeout(()=>{ if (s===current) stop('共享连接超时，请重试。'); },30000);
-            if (s.guest) { await guest(s); guard(s); await bind(s); }
+            s.timeout = setTimeout(()=>{ if (s===current) stop($('progress').textContent+'超时，请重试。'); },30000);
+            if (s.guest) {
+                $('progress').textContent='正在连接共享成员';
+                await guest(s);
+                guard(s);
+                $('progress').textContent='正在确认共享身份';
+                await bind(s);
+            }
             else s.room = conference;
+            $('progress').textContent='正在添加发送轨';
             if (s.stream) await publish(s,s.stream,'video');
-            if (s.audio) await publish(s,s.audio,'audio');
+            if (s.audio) {
+                try { await publish(s,s.audio,'audio'); }
+                catch { guard(s); dropSound(s,'系统声音发送失败。'); guard(s); }
+            }
             guard(s);
             clearTimeout(s.timeout);
             state();
             $('progress').textContent = '正在采集，以下为本机发送状态';
             stats(s);
             s.timer = setInterval(()=>stats(s),1000);
-        } catch { if (s===current) stop('未能开启共享，请检查授权和会议连接。'); }
+        } catch { if (s===current) stop($('progress').textContent==='正在添加发送轨'
+                ? '无法添加共享轨，请检查当前摄像头及会议发送限制。'
+                : '未能开启共享，请检查当前选项后重试。'); }
     }
     function ready() { subscriptions(); }
     function dispose() { disposed=true; observer.disconnect(); viewer.close(); stop(); }

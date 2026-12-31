@@ -230,3 +230,12 @@ test('regular sharing refuses every audio path and checks custom target ranges',
         assert.throws(()=>profile({...ordinary,...invalid}));
     }
 });
+
+test('a single portal selection keeps the original monitor even without a display mapping',()=>{
+    const source={id:'screen:-1:0',display_id:''}, monitors=[{id:1},{id:2}];
+    assert.equal(screens([source],monitors,true)[0].source,source);
+    assert.deepEqual(screens([source],monitors,false),[]);
+    for (const id of ['window:-1:0','screen:invalid','tab:1:0']) {
+        assert.deepEqual(screens([{id}],monitors,true),[]);
+    }
+});

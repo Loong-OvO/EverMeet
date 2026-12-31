@@ -6,7 +6,12 @@ const { sameOrigin } = require('../policy.cjs');
 const file = path.join(__dirname, 'display.html');
 const local = pathToFileURL(file).href;
 
-function screens(sources, displays) {
+// The PipeWire picker can return a single synthetic monitor independent
+// of Electron's local display list. Keep the exact one-use source object.
+function screens(sources, displays, portal=false) {
+    if (portal && sources.length===1 && /^screen:-?\d+:\d+$/.test(sources[0].id)) {
+        return [{source:sources[0],label:'系统选择的整屏'}];
+    }
     return sources.filter(s => /^screen:-?\d+:\d+$/.test(s.id)
         && !(displays.length > 1 && s.id.startsWith('screen:-1:'))).map((source, i) => {
         const display = displays.find(d => String(d.id) === source.display_id);
@@ -28,7 +33,8 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
             return access === 'granted' || (initial && access === 'not-determined');
         } catch { return false; }
     }
-    let pending, active, armed;
+    const portal = platform==='linux' && (process.env.XDG_SESSION_TYPE==='wayland' || !!process.env.WAYLAND_DISPLAY);
+    let pending, active, armed, selecting;
     function arm(target) {
         if (pending || active || armed || profile) throw Error('display in use');
         armed = { target, timer:setTimeout(() => {
@@ -78,12 +84,18 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
         disarm();
         const request = pending = { id, abort:new AbortController() };
         const current = () => pending === request && valid();
+        let issue = '无法打开选屏服务，请检查桌面门户后重试。';
         try {
             if (!permitted(true)) {
                 report(permissionError);
                 return false;
             }
-            const sources = await desktopCapturer.getSources({ types:['screen'], thumbnailSize:{width:0,height:0} });
+            if (selecting) {
+                report('上次选屏仍在进行，请先关闭系统选屏窗口。');
+                return false;
+            }
+            selecting = desktopCapturer.getSources({ types:['screen'], thumbnailSize:{width:0,height:0} });
+            const sources = await selecting.finally(()=>{ selecting = undefined; });
             if (!current()) return false;
             if (!permitted()) {
                 report(permissionError);
@@ -97,11 +109,12 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
                     }
                 },500);
             }
-            const list = screens(sources, screen.getAllDisplays());
+            const list = screens(sources, screen.getAllDisplays(),portal);
             if (!list.length) {
-                report('没有可用的整屏，请检查桌面权限或选屏门户。');
+                report(sources.length ? '系统返回的来源无法确认为整屏，请重新选择显示器。' : '系统未返回画面，请重新选择整屏。');
                 return false;
             }
+            issue = '无法确认所选屏幕，请重试。';
             const { response } = await dialog.showMessageBox(win, {
                 message: site + ' 将看到所选整屏，包括通知和其他窗口',
                 detail: target?.systemAudio ? '系统声音需要另外确认。'
@@ -118,6 +131,7 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
                 return false;
             }
             const { source, label } = list[response-1];
+            issue = '无法启动本机采集组件，请重新开启共享。';
             const hidden = request.window = new BrowserWindow({
                 show:false, webPreferences:{ sandbox:true, contextIsolation:true, nodeIntegration:false,
                     preload:path.join(__dirname, 'display-preload.cjs'), backgroundThrottling:false,
@@ -142,10 +156,12 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
                     return;
                 }
                 used = true;
-                done({ video:source });
+                try { done({ video:source }); }
+                catch { lost(); }
             });
             function lost() {
-                if (pending === request || active === request) stop('整屏采集已停止。');
+                if (pending===request) report('已选屏，但系统未建立画面通道，请重新选择。');
+                if (pending===request || active===request) stop('整屏采集已停止。');
             }
             page.ipc.once('plus-ended', lost);
             page.once('destroyed', lost);
@@ -153,8 +169,21 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
             page.once('unresponsive', lost);
             await hidden.loadFile(file);
             if (!isLocal()) return false;
-            const { settings, constraints } = await page.executeJavaScript('window.start(' + JSON.stringify(target || null) + ')', true);
-            if (!isLocal() || !used) return false;
+            issue = '已选屏，但系统未返回可用画面，请重新选择。';
+            const { settings, constraints, failure } = await page.executeJavaScript('window.start(' + JSON.stringify(target || null) + ')', true);
+            if (!current()) return false;
+            if (!isLocal() || !used || failure) {
+                const reasons = new Map([
+                    ['surface','无法确认整屏范围，请选择显示器。'],
+                    ['constraints','画质目标不受支持，请降低分辨率或帧率。'],
+                    ['ended','所选屏幕已停止输出，请重新选择。'],
+                    ['NotReadableError','已选屏，但无法读取画面，请检查共享服务。'],
+                    ['NotAllowedError','系统未放行录屏，请检查授权和门户状态。']
+                ]);
+                report(reasons.get(failure) || issue);
+                return false;
+            }
+            issue = '画面通道初始化失败，请重试。';
             const { port1, port2 } = new MessageChannelMain();
             page.postMessage('plus-source', null, [port1]);
             frame.postMessage('plus-port', { origin, type:'plus-display', id, constraints, target }, [port2]);
@@ -163,7 +192,7 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
             pending = undefined;
             return true;
         } catch {
-            if (current()) report('无法采集整屏，请检查权限和共享服务后重试。');
+            if (current()) report(issue);
             return false;
         } finally {
             if (pending === request) stop();

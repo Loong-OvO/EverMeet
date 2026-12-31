@@ -84,7 +84,7 @@ function systemSession({ wc, win, origin, site=origin, channelId, valid, failed 
         if (!info.available) return fail(info.reason);
         const { response } = await dialog.showMessageBox(win, {
             message:site + ' 请求共享系统声音',
-            detail:info.scope + '\n麦克风和摄像头不受影响。取消后，共享成员将退出会议。',
+            detail:info.scope + '\n麦克风和摄像头不受影响。取消后仅保留已选画面，纯声音共享将取消。',
             buttons:['取消','允许本次共享'],defaultId:0,cancelId:0,signal
         });
         if (response !== 1 || !current()) return fail('已取消系统声音共享。');

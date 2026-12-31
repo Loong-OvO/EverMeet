@@ -118,7 +118,13 @@ function pipewire({ launch, input, ready, fail, excluded, signal }) {
         const blocked = new Set([process.pid,...excluded()]);
         const eligible = sources(graph,pid => external(pid,blocked));
         if (!taps.length) {
-            if (!eligible.length) return fail('没有可验证的原生 PipeWire 立体声播放流。请先播放声音，代理或混音输出不支持。');
+            if (!eligible.length) {
+                const proxy = Array.from(graph.values()).some(o=>props(o)['client.api']==='pipewire-pulse'
+                    && Array.from(graph.values()).some(n=>props(n)['client.id']===o.id && n.info?.state==='running'
+                        && props(n)['media.class']==='Stream/Output/Audio'));
+                return fail(proxy ? '检测到代理播放，无法安全排除会议回放，请使用原生 PipeWire 立体声。'
+                    : '没有可验证的原生 PipeWire 立体声播放流。请先播放声音，代理或混音输出不支持。');
+            }
             if (eligible.length > 12) return fail('播放流过多，请减少后重新授权。');
             for (const source of eligible) {
                 const name = 'plus-' + randomUUID();

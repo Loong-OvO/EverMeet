@@ -30,6 +30,13 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
         share.abort.abort();
     }
     const valid = () => current && !signal.aborted && !wc.isDestroyed() && enabled() && trusted(wc.mainFrame);
+    function loseSound(share,message) {
+        if (share!==current || share.muted) return;
+        if (!share.options.video || !picker.live) return stop(message);
+        share.muted = true;
+        share.audio?.stop();
+        if (!wc.isDestroyed()) wc.send('sdk-share-ended',share.id,message,'audio');
+    }
     function stop(message) {
         const old = current;
         if (!old) return;
@@ -87,13 +94,18 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
             return {id,options};
         }
         if (!valid() || current.id !== data) return false;
+        if (command === 'mute') {
+            current.muted = true;
+            current.audio?.stop();
+            return true;
+        }
         if (command === 'stop') { stop(); return true; }
-        if (command !== 'sound' || !current.options.systemAudio || current.audio
+        if (command !== 'sound' || !current.options.systemAudio || current.audio || current.muted
             || (current.options.video && !picker.live)) return false;
         const share = current;
         share.audio = systemSession({wc,win:panel,origin:local,site:target.origin,
             valid:()=>valid() && current === share, channelId:share.id,
-            failed:message=>{if (current === share) stop(message);}},devices,fixture?.pcm);
+            failed:message=>loseSound(share,message)},devices,fixture?.pcm);
         return true;
     });
     async function post(req) {
@@ -105,7 +117,7 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
                 const body = Buffer.from(await req.arrayBuffer());
                 return await share.pipe.post(body,'',share !== current);
             }
-            catch { if (current === share) stop('共享连接失败，请重新开启。'); }
+            catch { if (current === share && !share.abort.signal.aborted) stop('共享信令不可用，请重试。'); }
         }
         return new Response(null,{status:403});
     }
