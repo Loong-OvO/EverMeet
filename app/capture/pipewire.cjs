@@ -100,7 +100,7 @@ function monitor(stream, update, fail) {
     });
 }
 
-function pipewire({ launch, input, ready, fail, excluded, signal }) {
+function pipewire({ launch, input, ready, fail, excluded, signal, trace=()=>{} }) {
     const graph = new Map();
     const taps = [];
     let live = false, sink;
@@ -122,6 +122,7 @@ function pipewire({ launch, input, ready, fail, excluded, signal }) {
                 const proxy = Array.from(graph.values()).some(o=>props(o)['client.api']==='pipewire-pulse'
                     && Array.from(graph.values()).some(n=>props(n)['client.id']===o.id && n.info?.state==='running'
                         && props(n)['media.class']==='Stream/Output/Audio'));
+                trace(proxy?'PROXY':'NO_SOURCE');
                 return fail(proxy ? '检测到代理播放，无法安全排除会议回放，请使用原生 PipeWire 立体声。'
                     : '没有可验证的原生 PipeWire 立体声播放流。请先播放声音，代理或混音输出不支持。');
             }
@@ -141,7 +142,7 @@ function pipewire({ launch, input, ready, fail, excluded, signal }) {
             return fail('播放流或输出设备已改变，请重新授权系统声音。');
         }
         if (taps.every(t => verified(graph,t))) {
-            if (!live) { live = true; ready(); }
+            if (!live) { live = true; trace('ISOLATED'); ready(); }
         } else if (live) fail('PipeWire 隔离连接已断开，已停止共享。');
     }, fail);
 }

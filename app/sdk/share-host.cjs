@@ -12,7 +12,7 @@ const {bindings} = require('../control.cjs');
 
 // Only bundled, origin-independent helpers are served to the SDK main frame.
 const library = [installDisplay,sender,bindings].map(fn=>fn.toString()).join('\n');
-function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,signal}) {
+function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,signal,log=()=>{}}) {
     const electron = require('electron');
     const devices = fixture ? fixture.capture : electron;
     let current;
@@ -33,6 +33,7 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
     function loseSound(share,message) {
         if (share!==current || share.muted) return;
         if (!share.options.video || !picker.live) return stop(message);
+        log('sound','ISOLATION');
         share.muted = true;
         share.audio?.stop();
         if (!wc.isDestroyed()) wc.send('sdk-share-ended',share.id,message,'audio');
@@ -40,6 +41,7 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
     function stop(message) {
         const old = current;
         if (!old) return;
+        log('share',message?'HALTED':'SHARE_OFF');
         current = undefined;
         if (old.pipe && !signal.aborted && enabled()) {
             retiring.set(old.id,old);
@@ -52,6 +54,7 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
     }
     const picker = devices && broker({wc,win:panel,origin:local,site:target.origin,
         allowed:()=>Boolean(valid() && current.options.video),
+        trace:code=>log('portal',code),
         report:message=>stop(message),ended:message=>stop(message || '整屏采集已停止。')},devices);
     signal.addEventListener('abort',()=>{
         stop();
@@ -90,6 +93,7 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
                 current.pipe = transport(target,name,abort.signal,fixture?.guestPost);
                 current.pipe.restrictGuest(domains);
             }
+            log('share',options.video ? options.systemAudio?'COMBINED':'SCREEN_ONLY':'AUDIO_ONLY');
             if (options.video) picker.arm(options);
             return {id,options};
         }
@@ -105,6 +109,7 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
         const share = current;
         share.audio = systemSession({wc,win:panel,origin:local,site:target.origin,
             valid:()=>valid() && current === share, channelId:share.id,
+            trace:code=>log('sound',code),
             failed:message=>loseSound(share,message)},devices,fixture?.pcm);
         return true;
     });

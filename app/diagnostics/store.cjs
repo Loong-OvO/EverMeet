@@ -8,9 +8,37 @@ const stages = {
     config:'会议配置', wait:'等待主持人', joined:'已入会', closed:'会话',
     start:'启动', login:'登录窗口', callback:'认证回调', sdk:'会议组件', connect:'连接',
     xmpp:'XMPP 认证', room:'创建会议', lobby:'等候室', join:'入会', media:'媒体',
-    exception:'异常', release:'释放资源'
+    exception:'异常', release:'释放资源',
+    portal:'整屏选择', sound:'系统声音', guest:'共享连接', binding:'身份绑定', share:'共享',
+    bridge:'桥订阅', publish:'发送轨', rtc:'WebRTC', ice:'ICE', bosh:'BOSH', recovery:'重连',
+    conference:'会议事件', renderer:'渲染进程', console:'本地控制台', engine:'会议 SDK',
+    ending:'结束原因', main:'主进程', helper:'辅助程序'
 };
 const codes = {
+    PICKER:['请求选屏'], PICKER_WAYLAND:['请求系统选屏'], SELECTED:['已获得来源'],
+    UNMAPPED:['无法映射整屏'], EMPTY:['未返回来源'], PICKER_FAILED:['无法取得来源','检查桌面门户及屏幕共享服务'],
+    CONSENT:['已确认本次共享'], SUPPLIED:['已提交所选屏幕'], TRACK_LIVE:['视频轨已打开'],
+    NO_TRACK:['无法建立视频轨'], SURFACE:['整屏校验失败'], CONSTRAINT:['画质约束失败'],
+    NOT_ALLOWED:['系统未放行'], NOT_READABLE:['无法读取所选画面'],
+    ISOLATION:['无法继续验证声音隔离'], NO_SOURCE:['未发现可信播放来源'],
+    PROXY:['代理来源不受支持'], ISOLATED:['已验证排除'], PCM_LIVE:['音频通道已响应'],
+    COMBINED:['画面和声音'], SCREEN_ONLY:['仅画面'], AUDIO_ONLY:['仅声音'], AUDIO_LOST:['系统声已停止'],
+    HALTED:['采集已中止'], SHARE_ON:['共享已启动'], SHARE_OFF:['共享已停止'],
+    REQUESTED:['请求停止接收'], APPLIED:['已发出停收约束'], RECEIVING:['仍有入站媒体'],
+    ADD_VIDEO:['添加画面'], ADD_AUDIO:['添加声音'], VIDEO_READY:['画面已添加'], AUDIO_READY:['声音已添加'],
+    INTERRUPTED:['暂时中断'], TERMINAL:['连接已断开'], RETIRED:['已释放旧传输'], AUTO:['自动重试'], MANUAL:['手动重试'],
+    DISCONNECTED:['已断开'], TRANSIENT:['请求失败，交由组件重试'], LEFT:['会议连接已离开'],
+    USER_EXIT:['主动退出'], SWITCHED:['身份切换'], CANCELLED:['已取消'], REVOKED:['信任已撤销'],
+    WINDOW:['窗口关闭'], HUNG:['窗口繁忙'], CRASH:['进程意外结束'],
+    PAGE_ERROR:['本地页面错误'], PAGE_WARN:['本地页面警告'], JS_ERROR:['脚本异常'],
+    UNHANDLED:['未处理的异步异常'], SDK_ERROR:['组件报告错误'], ICE_FAIL:['媒体通道失败'],
+    PORT_ERROR:['消息通道断开'], TIMEOUT:['操作超时'], DISPOSED:['资源已释放'],
+    HELPER_STARTED:['辅助程序已启动'], HELPER_FAILED:['辅助程序已退出'],
+    REQUEST_FAILED:['信令请求失败'], MUTED:['轨道静音'], TRACK_LOST:['轨道已关闭'],
+    FAILED_STATS:['发送状态不可读'], SENDING:['RTP 发送字节增加'], NO_SENDER:['等待发送通道'],
+    ISOLATION_LOST:['隔离失效'], REJECTED:['会议拒绝共享成员'], STARTED:['会话已建立'],
+    ACTIVE:['已连接'], WINDOW_GONE:['渲染进程已退出'], NO_PROGRESS:['发送字节未增长'],
+
     WIN:['Windows'], LINUX:['Linux'], OTHER:['其他平台'],
     BEGIN:['开始'], END:['结束'], OK:['成功'], CANCEL:['已取消'], WAIT:['等待中'],
     MIC_ON:['麦克风已开启'], MIC_OFF:['麦克风已关闭'],
@@ -35,14 +63,37 @@ for (const [code,description] of Object.entries(errors)) {
     codes[code] = [label,rest.join('，') || '检查设置后重试'];
 }
 const versionPattern = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:preview|dev|alpha|beta|rc)\.\d{1,6})?$/;
+const kinds = ['main','renderer','sdk','guest','host','visitor','helper','capture','console','panel'];
+const shortHash = /^[0-9a-f]{40}$/;
+const sanitizedMeta = (meta={})=>{
+    const ci = meta.plusBuild==='ci';
+    const sha = ci && typeof meta.plusCommit==='string' && shortHash.test(meta.plusCommit) ? meta.plusCommit : '';
+    const time = ci && typeof meta.plusBuildTime==='string' && /^20\d{2}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(meta.plusBuildTime)
+        && Number.isFinite(Date.parse(meta.plusBuildTime)) ? meta.plusBuildTime : '';
+    const channel = ci && ['dev','main','release'].includes(meta.plusBranch) ? meta.plusBranch : '';
+    return {build:ci?'ci':'local',sha,channel,time};
+};
 const validVersion = value => typeof value === 'string' && versionPattern.test(value);
-function describe([time,stage,code,version]) {
+function describe([time,stage,code,version,component,session,role,end,location]) {
     const [status,tip] = codes[code];
-    return { time, stage:stages[stage], code, status, tip, version };
+    const level = ['UNKNOWN','FAILED','CRASH','JS_ERROR','UNHANDLED','PAGE_ERROR','SDK_ERROR','DENIED','AUTH','EXPIRED','PICKER_FAILED','BOSH_DENIED','NO_TRACK','KICKED'].includes(code)
+        ? 'error' : ['NETWORK','TRANSIENT','HALTED','INTERRUPTED','PAGE_WARN','HUNG','ISOLATION','NO_SOURCE','PROXY','NO_PROGRESS','AUDIO_LOST'].includes(code)
+            ? 'warn' : ['console','portal','bridge','rtc'].includes(stage)?'debug':'info';
+    return { time, stage:stages[stage], code, status, tip, version, component, session, role,
+        level, endReason:end || undefined, stack:location || undefined };
 }
 
 // Decode a previous installation's file through the same allowlist. Never
 // forward stored labels, advice, extra fields or exception text.
+function fields(component,session,role,end,location) {
+    return [
+        kinds.includes(component)?component:'main',
+        Number.isSafeInteger(session) && session>0 && session<=999999?session:0,
+        ['guest','host','visitor','app','pending','share'].includes(role)?role:'app',
+        typeof end==='string' && Object.hasOwn(codes,end)?end:null,
+        typeof location==='string' && /^(?:renderer|share|call|host|rtc|capture|main|sdk|pipewire|preload|vendor):[1-9]\d{0,5}$/.test(location)?location:null
+    ];
+}
 function restore(file) {
     const stat = fs.lstatSync(file,{throwIfNoEntry:false});
     if (!stat) return { preference:'auto', events:[] };
@@ -56,15 +107,19 @@ function restore(file) {
         if (!Number.isSafeInteger(time) || time < 0 || time > 4102444800000
             || typeof stage !== 'string' || !Object.hasOwn(stages,stage)
             || typeof code !== 'string' || !Object.hasOwn(codes,code)) continue;
-        safe.push([time,stage,code,stage === 'start' && validVersion(version) ? version : null]);
+        safe.push([time,stage,code,stage === 'start' && validVersion(version) ? version : null,...fields(...entry.slice(4,9))]);
     }
     return { preference, events:safe };
 }
 
-function create(directory,version,platform,build) {
+function create(directory,version,platform,build,meta={},write=null) {
+    const info = sanitizedMeta(meta);
+    const label = info.sha ? 'DEV-'+info.sha.slice(0,7) : validVersion(version)?version:'';
+    const bucket = new Map();
+    let writing = false;
     const file = path.join(directory,'diagnostics.json');
     // Use package metadata only, never the runtime environment.
-    const preview = validVersion(version) && (version.includes('-') || build === 'ci');
+    const preview = validVersion(version) && (version.includes('-') || build === 'ci' || info.build==='ci');
     const channel = preview ? 'preview' : 'stable';
     let data, fault = false;
     try { data = restore(file); }
@@ -85,12 +140,26 @@ function create(directory,version,platform,build) {
             return false;
         }
     }
-    function record(stage,code) {
-        if (!enabled) return;
+    function record(stage,code,component,session,role,end,location) {
+        if (!enabled || writing) return;
         if (typeof stage !== 'string' || !Object.hasOwn(stages,stage)) stage = 'exception';
         if (typeof code !== 'string' || !Object.hasOwn(codes,code) || stage === 'exception') code = 'UNKNOWN';
-        const entry = [Date.now(),stage,code,stage === 'start' && validVersion(version) ? version : null];
-        save({preference:data.preference,events:[...data.events,entry].slice(-limit)});
+        const now = Date.now();
+        const key = stage+' '+code;
+        if (['console','renderer','exception','engine','rtc','bridge'].includes(stage)) {
+            const window = bucket.get(key);
+            if (window && now-window.time<5000) {
+                if (++window.count>20) return;
+            } else bucket.set(key,{time:now,count:1});
+        }
+        const entry = [now,stage,code,stage === 'start' && validVersion(version) ? version : null,
+            ...fields(component,session,role,end,location)];
+        writing = true;
+        try {
+            save({preference:data.preference,events:[...data.events,entry].slice(-limit)});
+            if (write) write({...describe(entry),build:label});
+        } catch { /* terminal diagnostics are optional */ }
+        finally { writing=false; }
     }
     function startup() {
         record('start',platform === 'win32' ? 'WIN' : platform === 'linux' ? 'LINUX' : 'OTHER');
@@ -105,14 +174,15 @@ function create(directory,version,platform,build) {
             enabled = save({...data,preference:channel});
             if (enabled) startup();
         } else if (command === 'clear') {
+            bucket.clear();
             save({preference:enabled ? data.preference : 'off',events:[]});
         } else if (command !== 'view' && command !== 'export') return null;
         const rows = enabled ? data.events.map(describe).reverse() : [];
         const result = {enabled,fault,rows};
-        if (rows.length && command === 'export') result.report = JSON.stringify(rows,null,2);
+        if (rows.length && command === 'export') result.report = JSON.stringify(rows.map(row=>({...row,build:info})),null,2);
         return result;
     }
-    return {record, action};
+    return {record, action,label};
 }
 
 function trusted(panel,event,home) {

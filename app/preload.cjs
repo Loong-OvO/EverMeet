@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('meeting', {
+    onBuild:fn=>ipcRenderer.on('build-label',(_,label)=>fn(label)),
     onDiagnostics: fn => ipcRenderer.on('show-diagnostics',()=>fn()),
     diagnosticsClosed: () => ipcRenderer.send('diagnostics-closed'),
     diagnostics: command => ipcRenderer.invoke('local-diagnostics',command),

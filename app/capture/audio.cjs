@@ -20,10 +20,10 @@ function capability(platform = process.platform, release = os.release(), exists 
         return { available:true, scope:windowsScope };
     }
     if (platform === 'linux' && !exists('/usr/bin/pw-cat')) {
-        return {available:false,reason:'未找到 pw-cat，无法验证系统声音。'};
+        return {available:false,reason:'未找到 PipeWire 的 pw-cat，无法验证系统声音。'};
     }
     if (platform === 'linux' && !exists('/usr/bin/pw-dump')) {
-        return {available:false,reason:'未找到 pw-dump，无法验证系统声音。'};
+        return {available:false,reason:'未找到 PipeWire 的 pw-dump，无法验证系统声音。'};
     }
     if (platform === 'linux' && ['/usr/bin/pw-dump','/usr/bin/pw-cat','/proc/self/stat'].every(p => exists(p))) {
         return { available:true, scope:linuxScope };
@@ -49,7 +49,7 @@ function windows({ launch, input, ready, fail }) {
 
 // All backends deliver 48 kHz interleaved S16LE. Hold a short bounded queue
 // per input so graph changes can revoke a tap before buffered samples leave.
-function capture({ send, error, excluded, backend = process.platform === 'win32' ? windows : pipewire }) {
+function capture({ send, error, excluded, trace=()=>{}, backend = process.platform === 'win32' ? windows : pipewire }) {
     const abort = new AbortController();
     const { signal } = abort;
     const children = [], queues = [];
@@ -76,7 +76,8 @@ function capture({ send, error, excluded, backend = process.platform === 'win32'
         const lost = () => fail(process.platform === 'win32'
             ? 'Windows 进程排除不可用或服务已中断，系统声音已停发。'
             : 'PipeWire 连接已中断，系统声音已停发。');
-        child.once('error',lost);
+        child.once('spawn',()=>trace('HELPER_STARTED'));
+        child.once('error',()=>{ trace('HELPER_FAILED'); lost(); });
         child.once('exit',lost);
         child.stdout.once('error',lost);
         child.stdout.once('end',lost);
@@ -108,7 +109,7 @@ function capture({ send, error, excluded, backend = process.platform === 'win32'
         try { send(frame); } catch { fail('共享音轨已断开。'); }
     }
     try {
-        backend({ launch, input, ready:() => { verified = true; }, fail, excluded, signal });
+        backend({ launch, input, trace, ready:() => { verified = true; }, fail, excluded, signal });
     } catch { fail('无法启动隔离采集，请检查本机音频服务。'); }
     return stop;
 }

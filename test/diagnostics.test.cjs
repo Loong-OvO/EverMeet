@@ -140,3 +140,33 @@ test('only an Actions build marks the packaged configuration as CI',t=>{
     hook({packager:{config}});
     assert.deepEqual(config.extraMetadata,{existing:true,plusBuild:'ci'});
 });
+
+test('only canonical build metadata, component ids, session numbers and safe frames reach each sink',t=>{
+    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'plus-privacy-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const lines = [];
+    const meta={plusBuild:'ci',plusBranch:'dev',plusCommit:'a'.repeat(40),plusBuildTime:'2026-08-01T00:00:00Z'};
+    const log=create(dir,'1.2.0','linux','ci',meta,row=>lines.push(row));
+    assert.equal(log.label,'DEV-aaaaaaa');
+    const bad = 'SYNTHETIC_PRIVATE';
+    log.record('closed','END','sdk',12,'host','EXPIRED','call:256');
+    log.record('renderer','JS_ERROR',bad,bad,bad,bad,bad);
+    for (let i=0;i<200;i++) log.record('console','PAGE_WARN','console',12,'visitor');
+    const result=log.action('export');
+    assert.ok(result.rows.length<30);
+    const end = result.rows.find(row=>row.code==='END');
+    assert.equal(end.endReason,'EXPIRED');
+    assert.equal(end.stack,'call:256');
+    assert.equal(end.session,12);
+    assert.equal(JSON.parse(result.report)[0].build.sha,meta.plusCommit);
+    assert.ok(!JSON.stringify(lines).includes(bad) && !result.report.includes(bad));
+    const count=lines.length;
+    log.action('disable');
+    log.record('console','PAGE_ERROR');
+    assert.equal(lines.length,count);
+    assert.ok(!log.action('export').report);
+    log.action('clear');
+    assert.equal(log.action('enable').rows.length,1);
+    const corrupt=create(dir,'1.2.0','linux','ci',{plusBuild:'ci',plusBranch:bad,plusCommit:bad,plusBuildTime:bad});
+    assert.ok(!corrupt.action('export').report.includes(bad));
+});

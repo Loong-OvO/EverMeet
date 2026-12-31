@@ -1,5 +1,13 @@
 (() => {
     const get = id => document.getElementById(id);
+    function showBuild(label) {
+        if (!label) return;
+        for (const id of ['diagBuild','aboutBuild','buildLabel']) {
+            if (get(id)) get(id).textContent=label;
+        }
+        get('buildLabel').hidden = !label.startsWith('DEV-');
+    }
+    window.meeting.onBuild(showBuild);
     const panel = get('diagnostics');
     const toggle = get('diagToggle');
     const rows = get('diagRows');
@@ -18,14 +26,15 @@
         time.dateTime = new Date(row.time).toISOString();
         const phase = document.createElement('span');
         phase.textContent = row.stage;
+        phase.title = row.component+' '+row.level;
         const result = document.createElement('div');
-        result.textContent = [row.status,row.version].filter(Boolean).join(' ');
+        result.textContent = [row.status,row.version,row.session?'会话 '+row.session:'',row.endReason].filter(Boolean).join(' ');
         entry.append(time,phase,result);
-        if (row.tip) {
+        if (row.tip || row.session || row.stack) {
             const code = document.createElement('code');
-            code.textContent = row.code;
+            code.textContent = [row.code,row.level,row.component,row.role,row.stack].filter(Boolean).join('  ');
             const hint = document.createElement('small');
-            hint.textContent = row.tip;
+            hint.textContent = row.tip || '';
             result.append(code,hint);
         }
         return entry;
@@ -45,6 +54,7 @@
             status.textContent = '无法打开诊断';
             return;
         }
+        showBuild(state.label);
         toggle.checked = state.enabled;
         toggle.disabled = clear.disabled = false;
         refresh.disabled = !state.enabled;

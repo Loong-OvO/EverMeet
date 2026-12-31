@@ -261,6 +261,7 @@ function mediaControls(config) {
     function dropSound(s,message) {
         if (current!==s || s.silent) return;
         if (!s.options.video || s.video?.readyState!=='live') return stop(message);
+        client.trace('sound','AUDIO_LOST');
         s.silent = true;
         s.cancelAudio?.(Error());
         s.receive = undefined;
@@ -319,6 +320,7 @@ function mediaControls(config) {
         refreshLogin();
     }
     function noReceive(room) {
+        client.trace('bridge','REQUESTED');
         const video = {lastN:0,defaultConstraints:{maxHeight:0},constraints:{}};
         const audio = {all:false,include:[],exclude:[]};
         room.setLastN(0);
@@ -329,12 +331,17 @@ function mediaControls(config) {
         if (channel?.isOpen()) {
             channel.sendReceiverVideoConstraintsMessage(video);
             channel.sendReceiverAudioSubscriptionMessage(audio);
+            client.trace('bridge','APPLIED');
         }
     }
     function guest(s) {
         return new Promise((resolve,reject)=>{
             s.reject = reject;
-            const fail = ()=>{ if (s===current) stop('共享成员连接中断，请重新开启。'); };
+            const fail = ()=>{
+                if (s!==current) return;
+                client.trace('guest','DISCONNECTED');
+                stop('共享成员连接中断，请重新开启。');
+            };
             const link = s.connection = new sdk.JitsiConnection(null,null,{
                 hosts:{...config.hosts},serviceUrl:location.origin+'/share-bind/'+s.id,enableWebsocketResume:false
             });
@@ -360,6 +367,7 @@ function mediaControls(config) {
                     room.on(ev.CONFERENCE_JOINED,()=>{
                         if (s!==current) return;
                         suppress();
+                        client.trace('guest','OK');
                         resolve(room);
                     });
                     room.setDisplayName(config.nickname+'（共享）');
@@ -367,6 +375,7 @@ function mediaControls(config) {
                     room.join();
                 } catch { fail(); }
             });
+            client.trace('guest','BEGIN');
             link.connect();
         });
     }
@@ -385,11 +394,13 @@ function mediaControls(config) {
         for (let i=0;i<100;i++) {
             guard(s);
             if (s.bound()) {
+                client.trace('binding','OK');
                 regroup();
                 return;
             }
             await new Promise(resolve=>setTimeout(resolve,100));
         }
+        client.trace('binding','TIMEOUT');
         stop('未能确认共享身份，请重新开启。');
         throw Error();
     }
@@ -440,7 +451,9 @@ function mediaControls(config) {
         const [track] = sdk.createLocalTracksFromMediaStreams([{stream,mediaType,
             ...(mediaType==='video'?{videoType:'desktop'}:{})}]);
         s.tracks.push(track);
+        client.trace('publish',mediaType==='audio'?'ADD_AUDIO':'ADD_VIDEO');
         await s.room.addTrack(track);
+        client.trace('publish',mediaType==='audio'?'AUDIO_READY':'VIDEO_READY');
         if (s!==current || (mediaType==='audio' && s.silent)) { await discard(track); return; }
         if (mediaType==='audio') s.sample = shareSender(()=>s.room,track.getTrack(),s.options.audio);
     }
@@ -465,6 +478,7 @@ function mediaControls(config) {
             const rows = [...(report?.values() || [])];
             if (s.guest && pc && !report) throw Error();
             if (s.guest && rows.some(r=>r.type==='inbound-rtp' && r.bytesReceived>0)) {
+                client.trace('bridge','RECEIVING');
                 return stop('会议服务未停止向共享连接转发媒体，已停止共享。');
             }
             for (const track of s.tracks) {
@@ -476,6 +490,19 @@ function mediaControls(config) {
                 const sender = pc?.getTransceivers().find(t=>t.sender.track===raw
                     && ['sendrecv','sendonly'].includes(t.currentDirection));
                 const active = sender && raw.enabled && sender.sender.getParameters().encodings?.some(e=>e.active!==false);
+                const sent = rows.filter(r=>r.type==='outbound-rtp' && sender && r.mid===sender.mid && r.kind===raw.kind)
+                    .reduce((sum,r)=>sum+(r.bytesSent || 0),0);
+                if (active && Number.isSafeInteger(sent)) {
+                    const before = s[raw.kind+'Bytes'];
+                    if (typeof before==='number') {
+                        const live = sent>before;
+                        if (s[raw.kind+'Live']!==live) {
+                            client.trace('rtc',live?'SENDING':'NO_PROGRESS');
+                            s[raw.kind+'Live']=live;
+                        }
+                    }
+                    s[raw.kind+'Bytes']=sent;
+                }
                 const info = [active?'发送通道已启用':'等待发送通道'];
                 if (raw.kind==='audio') {
                     if (output?.cap) info.push('上限 '+Math.round(output.cap/1000)+' kbps');
@@ -551,10 +578,14 @@ function mediaControls(config) {
             guard(s);
             clearTimeout(s.timeout);
             state();
+            client.trace('share','SHARE_ON');
             $('progress').textContent = '正在采集，以下为本机发送状态';
             stats(s);
             s.timer = setInterval(()=>stats(s),1000);
-        } catch { if (s===current) stop($('progress').textContent==='正在添加发送轨'
+        } catch {
+            if (s!==current) return;
+            client.trace('publish','FAILED');
+            stop($('progress').textContent==='正在添加发送轨'
                 ? '无法添加共享轨，请检查当前摄像头及会议发送限制。'
                 : '未能开启共享，请检查当前选项后重试。'); }
     }

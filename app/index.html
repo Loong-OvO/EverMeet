@@ -78,7 +78,7 @@
         </div>
         <div id="recent"></div>
     </section>
-    <footer id="about"><button class="plain" id="privacy" aria-haspopup="dialog">隐私与许可</button>
+    <footer id="about"><span id="buildLabel" hidden></span><button class="plain" id="privacy" aria-haspopup="dialog">隐私与许可</button>
         <button class="plain" id="debug" aria-haspopup="dialog">本地诊断</button>
     </footer>
     <dialog id="trust" aria-labelledby="trustTitle">
@@ -95,7 +95,7 @@
     </dialog>
     <dialog id="privacyInfo" aria-labelledby="privacyTitle">
         <div class="row">
-            <h2 id="privacyTitle">隐私与许可</h2>
+            <h2 id="privacyTitle">隐私与许可 <small id="aboutBuild"></small></h2>
             <button class="icon plain" id="dismiss" data-icon="close-large" aria-label="关闭" autofocus></button>
         </div>
         <h3>已信任的站点</h3>
@@ -326,6 +326,7 @@
             <button class="primary" id="diagExport">导出</button>
             <button id="diagClear" class="plain">清空</button>
         </div>
+        <p id="diagBuild"></p>
         <p id="diagStatus" role="status"></p>
         <ol id="diagRows" tabindex="0" aria-label="最近记录"></ol>
     </dialog>

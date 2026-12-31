@@ -23,7 +23,7 @@ function screens(sources, displays, portal=false) {
 
 // Electron 45 groups getDisplayMedia and legacy chromeMediaSource requests
 // under the same permission. Never grant that permission in a remote session.
-function broker({ wc, win, origin, site=origin, profile, allowed, report, ended, platform = process.platform }, electron = require('electron')) {
+function broker({ wc, win, origin, site=origin, profile, allowed, report, ended, trace=()=>{}, platform = process.platform }, electron = require('electron')) {
     const { BrowserWindow, desktopCapturer, dialog, MessageChannelMain, screen } = electron;
     const permissionError = '屏幕录制权限不可用，请检查 macOS 隐私与安全性设置。';
     function permitted(initial = false) {
@@ -94,6 +94,7 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
                 report('上次选屏仍在进行，请先关闭系统选屏窗口。');
                 return false;
             }
+            trace(portal?'PICKER_WAYLAND':'PICKER');
             selecting = desktopCapturer.getSources({ types:['screen'], thumbnailSize:{width:0,height:0} });
             const sources = await selecting.finally(()=>{ selecting = undefined; });
             if (!current()) return false;
@@ -110,6 +111,7 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
                 },500);
             }
             const list = screens(sources, screen.getAllDisplays(),portal);
+            trace(list.length?'SELECTED':sources.length?'UNMAPPED':'EMPTY');
             if (!list.length) {
                 report(sources.length ? '系统返回的来源无法确认为整屏，请重新选择显示器。' : '系统未返回画面，请重新选择整屏。');
                 return false;
@@ -130,6 +132,7 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
                 report('已取消选屏，可重新选择。');
                 return false;
             }
+            trace('CONSENT');
             const { source, label } = list[response-1];
             issue = '无法启动本机采集组件，请重新开启共享。';
             const hidden = request.window = new BrowserWindow({
@@ -155,6 +158,7 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
                     lost();
                     return;
                 }
+                trace('SUPPLIED');
                 used = true;
                 try { done({ video:source }); }
                 catch { lost(); }
@@ -180,6 +184,8 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
                     ['NotReadableError','已选屏，但无法读取画面，请检查共享服务。'],
                     ['NotAllowedError','系统未放行录屏，请检查授权和门户状态。']
                 ]);
+                trace(['surface','constraints','ended','NotAllowedError','NotReadableError'].includes(failure)
+                    ? ({surface:'SURFACE',constraints:'CONSTRAINT',ended:'ENDED',NotAllowedError:'NOT_ALLOWED',NotReadableError:'NOT_READABLE'})[failure]:'NO_TRACK');
                 report(reasons.get(failure) || issue);
                 return false;
             }
@@ -188,11 +194,15 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
             page.postMessage('plus-source', null, [port1]);
             frame.postMessage('plus-port', { origin, type:'plus-display', id, constraints, target }, [port2]);
             request.live = { label, target, width:settings.width, height:settings.height, fps:settings.frameRate };
+            trace('TRACK_LIVE');
             active = request;
             pending = undefined;
             return true;
         } catch {
-            if (current()) report(issue);
+            if (current()) {
+                trace(request.window?'NO_TRACK':'PICKER_FAILED');
+                report(issue);
+            }
             return false;
         } finally {
             if (pending === request) stop();

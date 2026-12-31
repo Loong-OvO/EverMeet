@@ -6,11 +6,24 @@ const { create, trusted } = require('./store.cjs');
 
 module.exports = function install(panel) {
     const home = pathToFileURL(path.join(__dirname,'../index.html')).href;
-    const {version,plusBuild} = require('../../package.json');
-    const log = create(app.getPath('userData'),version,process.platform,plusBuild);
+    const meta = require('../../package.json');
+    const {version,plusBuild} = meta;
+    const log = create(app.getPath('userData'),version,process.platform,plusBuild,meta,event=>{
+        const stream = ['error','warn'].includes(event.level)?process.stderr:process.stdout;
+        if (stream?.writable && !stream.writableNeedDrain) stream.write(JSON.stringify(event)+'\n');
+    });
+    const wc = panel.webContents;
+    wc.on('console-message',event=>{
+        event.preventDefault();
+        if (['warning','error'].includes(event.level)) {
+            log.record('console',event.level==='error'?'PAGE_ERROR':'PAGE_WARN','panel');
+        }
+    });
+    wc.on('did-finish-load',()=>{ if (wc.getURL()===home) wc.send('build-label',log.label); });
     ipcMain.handle('local-diagnostics',(event,command)=>{
         if (!trusted(panel,event,home)) return null;
         const state = log.action(command);
+        if (state) state.label=log.label;
         if (state?.report) {
             const name = 'Jitsi-Plus-'+Date.now()+'.json';
             try {

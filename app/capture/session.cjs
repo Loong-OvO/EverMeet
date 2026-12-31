@@ -59,7 +59,7 @@ function guestMedia(remote, live, video, audio) {
     return result;
 }
 
-function systemSession({ wc, win, origin, site=origin, channelId, valid, failed }, electron = require('electron'), open = capture) {
+function systemSession({ wc, win, origin, site=origin, channelId, valid, failed, trace=()=>{} }, electron = require('electron'), open = capture) {
     const { app, dialog, MessageChannelMain } = electron;
     const frame = wc.mainFrame;
     const abort = new AbortController();
@@ -87,7 +87,11 @@ function systemSession({ wc, win, origin, site=origin, channelId, valid, failed 
             detail:info.scope + '\n麦克风和摄像头不受影响。取消后仅保留已选画面，纯声音共享将取消。',
             buttons:['取消','允许本次共享'],defaultId:0,cancelId:0,signal
         });
-        if (response !== 1 || !current()) return fail('已取消系统声音共享。');
+        if (response !== 1 || !current()) {
+            trace('CANCEL');
+            return fail('已取消系统声音共享。');
+        }
+        trace('CONSENT');
         deadline = setTimeout(() => fail('系统声音初始化超时，已停止共享。'),15000);
         const id = channelId || randomUUID();
         if (!channelId && !await frame.executeJavaScript("window.plusShare('system'," + JSON.stringify(id) + ")",true)
@@ -98,6 +102,7 @@ function systemSession({ wc, win, origin, site=origin, channelId, valid, failed 
         port.on('message', ({data}) => {
             if (data !== 'ok' || awaiting < 1) return fail('共享音轨已停止或设备已更改。');
             awaiting--;
+            if (!live) trace('PCM_LIVE');
             live = true;
             clearTimeout(deadline);
         });
@@ -105,7 +110,7 @@ function systemSession({ wc, win, origin, site=origin, channelId, valid, failed 
         frame.postMessage('plus-port',{ origin, type:'plus-pcm', id },[channel.port2]);
         release = open({
             excluded:() => app.getAppMetrics().map(item => item.pid),
-            error:fail,
+            trace,error:fail,
             send(samples) {
                 if (!current() || awaiting >= 20) return fail('共享身份失效或声音无响应，已停止共享。');
                 awaiting++;
