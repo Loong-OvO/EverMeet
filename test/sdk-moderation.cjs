@@ -45,7 +45,11 @@ module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
     await check("!$('hostPanel')",'ordinary user');
     queue+=presence('','moderator');
     await until("!!$('hostPanel')",'promotion');
-    await check("document.querySelectorAll('[data-action=remove]').length===2 && !$('hostLobby')",'aux excluded');
+    await check("document.querySelectorAll('[data-action=remove]').length===3 && !$('hostLobby')",'unverified claim cannot evade moderation');
+    const nonce='00000000-0000-4000-8000-000000000001';
+    queue+=presence('bob','participant','<jitsi_participant_plusShare>1:owner:aux:'+nonce+'</jitsi_participant_plusShare>')+
+        presence('aux','participant','<jitsi_participant_plusShare>1:guest:bob:'+nonce+'</jitsi_participant_plusShare>');
+    await until("document.querySelectorAll('[data-action=remove]').length===2",'verified share excluded');
     await choose('remove',1);
     await check("$('hostConfirm').innerText.includes('#') && document.activeElement.id==='hostCancel'",'safe default');
     await shot('host-confirm',wc);
@@ -59,6 +63,9 @@ module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
     queue+=presence('bob','none')+presence('bob');
     await until("!$('hostConfirm') && conference.getParticipantById('bob')!==undefined",'stale occupant');
     assert.equal(kicks,0);
+    await until("document.querySelectorAll('[data-action=remove]').length===3",'stale binding invalidated');
+    queue+=presence('aux','none');
+    await until("document.querySelectorAll('[data-action=remove]').length===2",'share left');
     // The synthetic participant has no real microphone. Simulate only the live mute state.
     await page(`window.alice=conference.getParticipantById('alice');
         alice.isAudioMuted=()=>false;

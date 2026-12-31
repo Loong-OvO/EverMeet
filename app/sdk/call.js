@@ -472,7 +472,7 @@ function prepareInteraction(room,ev){
     room.on(ev.PERMISSIONS_RECEIVED,value=>{ permissions=value || {}; access(); });
     room.on(ev.METADATA_UPDATED,value=>{ if(value?.permissions){ rules=value.permissions; access(); } });
     access();
-    return {room,events:ev,active,chatError:sdk.errors.conference.CHAT_ERROR,box:id=>tiles.get(id),auxiliary:id=>!!media?.own(id)};
+    return {room,events:ev,active,chatError:sdk.errors.conference.CHAT_ERROR,box:id=>tiles.get(id),auxiliary:id=>!!media?.auxiliary(id)};
 }
 function enter(room) {
     if (closed) return;

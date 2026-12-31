@@ -140,6 +140,21 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     const members=require('./member-float.cjs');
     const api={tap,click,wait,shot,key,page,win};
     const strip=await members.scene(api);
+    await tap('chatButton');
+    await tap('chatEdit');
+    await wc.insertText('先看右侧画面，再一起讨论。');
+    await shot('meeting-chat',wc);
+    await tap('mixButton');
+    assert.ok(await page("!!$('chatPanel') && $('mixer').open && $('mixRows').querySelectorAll('input').length===2"));
+    assert.ok(await strip.ready());
+    for(const target of [strip.wc,floating.webContents]){
+        assert.ok(target.isAudioMuted());
+        assert.ok(await target.executeJavaScript("!document.querySelector('audio,video')&&!document.body.textContent.includes('先看右侧画面')"));
+    }
+    await shot('meeting-mix',wc);
+    await tap('mixClose');
+    await tap('chatClose');
+    console.log('MEMBER_CHAT_MIX_OK');
     await page('window.viewerReady=true');
     await wait(()=>page('!!window.viewerOnly'),'viewer remains subscribed');
     await click('close',floating.webContents);
@@ -161,6 +176,8 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     await wait(()=>page('!!window.noneVisible'),'no views');
     await strip.touch('close');
     await wait(()=>strip.win.isDestroyed(),'strip close');
+    await require('node:timers/promises').setTimeout(350);
+    members.sample('closed');
     console.log('MEMBER_VISIBILITY_OK');
     await key(wc,'W');
     await key(wc,'W');

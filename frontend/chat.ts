@@ -26,7 +26,7 @@ const update=useChat.setState;
 const drafts=new Map<string|null,string>();
 export const draft=(peer:string|null)=>drafts.get(peer)??'';
 export function saveDraft(peer:string|null,text:string){
-    if(!state().timeline||state().peer!==peer)return;
+    if(!state().timeline||state().peer!==peer||text.length>8192)return;
     if(text)drafts.set(peer,text);else drafts.delete(peer);
 }
 let current:Meeting|undefined;
@@ -76,6 +76,7 @@ export function connectChat(meeting:Meeting){
     update({timeline:openTimeline(self),enabled:meeting.active()});
     let serial=0;
     const active=new Map<string,Contact>();
+    const announced=new WeakSet<Participant>();
     const timers=new Map<string,ReturnType<typeof setTimeout>>();
     const live=()=>current===meeting;
     function accept(event:ChatAction){
@@ -102,9 +103,12 @@ export function connectChat(meeting:Meeting){
         for(const [id,c] of peers)active.set(id,c);
         publish();
     }
-    function membership(id:string,joining:boolean){
+    function membership(id:string,joining:boolean,participant?:Participant){
         if(!live())return;
         const old=active.get(id);
+        // Late leave events must not detach a new occupant using the same id.
+        if(!joining && participant && old?.participant!==participant)return;
+        if(joining && timers.has(id) && old && old.participant===room.getParticipantById(id))return;
         const pending=timers.has(id);
         clearTimeout(timers.get(id));
         timers.delete(id);
@@ -115,15 +119,17 @@ export function connectChat(meeting:Meeting){
         if(!person||!session||meeting.auxiliary(id))return;
         const at=Date.now();
         if(!joining){
-            if(pending||String(person.participant.getProperty('plusShare')??'').startsWith('1:guest:'))return;
+            if(pending)return;
             accept({session,type:'leave',sender:id,name:person.name,at});
             return;
         }
         // A share endpoint advertises its binding shortly after joining.
         timers.set(id,setTimeout(()=>{
             timers.delete(id);
-            if(live() && member(meeting,id)===person.participant)
+            if(live() && !announced.has(person.participant) && member(meeting,id)===person.participant){
+                announced.add(person.participant);
                 accept({session,type:'join',sender:id,name:person.name,at});
+            }
         },1200));
     }
     function receive(privateChat:boolean,sender:string,text:string,time:unknown,id:string,name:string,visitor:boolean){
@@ -141,7 +147,7 @@ export function connectChat(meeting:Meeting){
     }
     sync();
     const unbind=listen(meeting,{
-        USER_JOINED:id=>membership(id,true),USER_LEFT:id=>membership(id,false),
+        USER_JOINED:id=>membership(id,true),USER_LEFT:(id,p)=>membership(id,false,p),
         DISPLAY_NAME_CHANGED:sync,USER_ROLE_CHANGED:sync,PARTICIPANT_PROPERTY_CHANGED:sync,
         MESSAGE_RECEIVED:(sender,text,time,name,visitor,id)=>receive(false,sender,text,time,id,name,visitor),
         PRIVATE_MESSAGE_RECEIVED:(sender,text,time,id,name,visitor)=>receive(true,sender,text,time,id,name,visitor),

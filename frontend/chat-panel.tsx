@@ -131,7 +131,7 @@ export function ChatPanel(){
                 const box=e.currentTarget;
                 follow.current=box.scrollHeight-box.scrollTop-box.clientHeight<12;
                 setBottom(follow.current);
-                if(follow.current&&!document.hidden)readChat(peer);
+                if(follow.current&&!document.hidden&&!document.querySelector('dialog[open]'))readChat(peer);
             }}>
             {!rows.length&&<p className="chatEvent">{t('暂无消息','No messages yet')}</p>}
             {rows.map(item=><Entry key={item.key} item={item} mine={item.sender===timeline.self}/>)}

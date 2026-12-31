@@ -42,7 +42,7 @@ export interface Meeting {
 export function member(meeting:Meeting,id:string){
     if(typeof id!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(id)||meeting.auxiliary(id))return;
     const p=meeting.room.getParticipantById(id);
-    if(!p||p.getId()!==id||p.isHidden()||String(p.getProperty('plusShare')??'').startsWith('1:guest:'))return;
+    if(!p||p.getId()!==id||p.isHidden())return;
     return p;
 }
 export function listen({room,events}:Meeting,handlers:Record<string,Listener>){

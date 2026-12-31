@@ -63,11 +63,21 @@ async function basic(api){
     assert.ok(await page('!local.size && joined'));
     console.log('MEMBER_CONTROLS_OK');
 }
-module.exports={basic,open};
+module.exports={basic,open,sample};
 
 function sample(stage){
     const metrics=require('electron').app.getAppMetrics();
-    console.log('MEMBER_RESOURCE',stage,JSON.stringify({
+    // Per-process RSS includes shared pages. Only report private pages if all
+    // of our processes exposed smaps, never substitute the working set.
+    let privateMiB;
+    if(process.platform==='linux')try{
+        const sizes=metrics.map(p=>{
+            const text=require('node:fs').readFileSync('/proc/'+p.pid+'/smaps_rollup','utf8');
+            return ['Dirty','Clean'].reduce((sum,k)=>sum+Number(text.match(new RegExp('Private_'+k+': +([0-9]+)'))[1]),0);
+        });
+        privateMiB=Math.round(sizes.reduce((a,b)=>a+b,0)/1024);
+    }catch{}
+    console.log('MEMBER_RESOURCE',stage,JSON.stringify({privateMiB,
         renderers:metrics.filter(p=>p.type==='Tab').length,
         workingMiB:Math.round(metrics.reduce((sum,p)=>sum+p.memory.workingSetSize,0)/1024)
     }));

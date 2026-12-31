@@ -24,7 +24,7 @@ sh -ec '
     # The member lifecycle test terminates its own isolated renderer.
     ulimit -c 0
     export XDG_SESSION_TYPE=x11
-    for step in first restart wait promote cookies cleared media portal; do
+    for step in first restart wait promote cookies cleared chat moderation media portal; do
         if [ "$step" = portal ]; then
             export XDG_SESSION_TYPE=wayland EVERMEET_UI_SHOTS="$EVERMEET_UI_SHOTS/portal"
             mkdir -p "$EVERMEET_UI_SHOTS"

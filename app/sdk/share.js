@@ -578,6 +578,6 @@ function mediaControls(config) {
     }
     function ready() { subscriptions(); roster(); }
     function dispose() { disposed=true; members.dispose(); observer.disconnect(); viewer.close(); stop(); }
-    return {gain,openShare,begin,mixOpen,roster,ready,regroup,watch,unwatch,own,microphone,stop,dispose,
+    return {gain,openShare,begin,mixOpen,roster,ready,regroup,watch,unwatch,own,auxiliary:id=>own(id)||Object.hasOwn(owners(),id),microphone,stop,dispose,
         get active(){return !!current;},get regular(){return current && !current.guest;}};
 }

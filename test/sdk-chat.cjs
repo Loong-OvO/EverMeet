@@ -52,7 +52,7 @@ module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
     await check("document.querySelectorAll('article').length===1 && !!document.querySelector('.chatText strong')",'echo dedup');
     const inbound=(type,id,body)=>'<message xmlns="jabber:client" from="'+address+'/alice" type="'+type+'" id="'+id+'"><body>'+body+'</body></message>';
     pending+=inbound('groupchat','m1','&lt;img src=x&gt; **议程**')+inbound('groupchat','m2','&lt;img src=x&gt; **议程**')+
-        inbound('chat','p1','仅私聊');
+        inbound('chat','p1','仅私聊').repeat(2);
     await delay(950);
     await shot("chat-inbound",wc);
     await until("document.querySelectorAll('article').length===3 && $('chatButton').textContent==='1'",'inbound and unread');
@@ -126,6 +126,13 @@ module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
     await tap('chatClose');
     await tap('exit');
     await wait(()=>!view(),'exit');
+    await click('debug');
+    await wait(()=>js("!$('diagExport').disabled"),'export');
+    await click('diagExport');
+    const name=await js("$('diagStatus').textContent.split(' ').at(-1)");
+    assert.ok(/^EverMeet-\d+\.jsonl$/.test(name));
+    const report=require('node:fs').readFileSync(require('node:path').join(process.env.EVERMEET_UI_SHOTS,name),'utf8');
+    assert.ok(report.includes('Meeting controls mounted') && !/小林|小禾|仅私聊|群聊草稿|议程|alice|Study|[.]invalid|https?:|fixture|jwt|cookie|eyJ|<message/i.test(report));
     assert.equal(publicCount,1);
     console.log('CHAT_SDK_OK');
 };
