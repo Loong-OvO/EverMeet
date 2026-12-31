@@ -224,15 +224,19 @@ $('trustNow').onclick = ()=>$('trust').close('trust');
 $('trustClose').onclick = $('deny').onclick = ()=>$('trust').close('deny');
 $('trust').oncancel = ()=>{ $('trust').returnValue = 'deny'; };
 $('connecting').oncancel = $('cancelConnect').onclick = ()=>api.cancel();
-api.onSdk(({origin,login,notice})=>{
-    if (origin) {
+api.onSdk(({origin,login,notice,code,waiting})=>{
+    if (waiting) {
+        $('connecting').close();
+        $('lobby').hidden = $('prepare').hidden = true;
+    } else if (origin) {
         $('connectSite').textContent = origin;
         $('connectTitle').textContent = login ? '正在等待主持人登录' : '正在连接会议';
         $('connecting').showModal();
     } else {
         $('connecting').close();
         $('lobby').hidden = $('prepare').hidden = false;
-        message(notice,notice === '你已离开会议' || notice === '已取消登录');
+        message(notice,notice === '你已离开会议' || notice?.startsWith('已取消'));
+        if (code) $('problem').append(' ',element('span',code,'tag'));
         $('joinNow').focus();
     }
 });

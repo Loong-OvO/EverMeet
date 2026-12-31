@@ -488,9 +488,9 @@ app.whenReady().then(async () => {
             return state('请在会议页登录或以访客身份加入。');
         }
         sendSdk({origin:target.origin,login:target.mode === 'host'});
-        sdk = sdkHost.open(panel,target,sites,notice=>{
+        sdk = sdkHost.open(panel,target,sites,(notice,code)=>{
             sdk = undefined;
-            sendSdk({notice});
+            sendSdk({notice,code});
         },fixture);
     }
     bind('sites',origin=>{

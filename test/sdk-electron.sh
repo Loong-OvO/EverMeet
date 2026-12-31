@@ -8,7 +8,7 @@ profile=$(mktemp -d "$PWD/out/sdk-XXXXXXXX")
 output=${JITSI_PLUS_UI_SHOTS:-"$profile"}
 mkdir -p "$output"
 export JITSI_PLUS_UI_SHOTS="$(realpath "$output")"
-env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u XDG_RUNTIME_DIR HOME="$profile" PLUS_SDK_TEST=isolated \
+env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u XDG_RUNTIME_DIR TMPDIR="$profile" HOME="$profile" PLUS_SDK_TEST=isolated \
 unshare --user --map-current-user --net --keep-caps sh -ec '
     ip link set lo up
     ip link add stats0 type veth peer name stats1
@@ -21,8 +21,8 @@ unshare --user --map-current-user --net --keep-caps sh -ec '
     bwrap --unshare-user --ro-bind / / --dev /dev --tmpfs /tmp --tmpfs /run --tmpfs /sys --proc /proc \
     --bind "$profile" "$profile" --bind "$JITSI_PLUS_UI_SHOTS" "$JITSI_PLUS_UI_SHOTS" -- \
 sh -ec '
-    for step in first restart; do
-        timeout 75s node_modules/.bin/electron --headless --ozone-platform=headless --disable-gpu --alsa-output-device=null \
+    for step in first restart wait; do
+        timeout 115s node_modules/.bin/electron --headless --ozone-platform=headless --disable-gpu --alsa-output-device=null \
     --use-fake-device-for-media-stream --user-data-dir="$HOME" . --offline-sdk "--step=$step"
     done
 '

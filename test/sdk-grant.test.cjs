@@ -1,0 +1,71 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { transport } = require('../app/sdk/transport.cjs');
+
+function context() {
+    const controller = new AbortController();
+    const state = { posts:0 };
+    const grant = 'synthetic.fixture.value';
+    const pipe = transport({origin:'https://meet.invalid'},'Study',controller.signal,async (endpoint,signal,body)=>{
+        state.posts++;
+        state.endpoint = endpoint;
+        state.match = endpoint.searchParams.get('token') === grant && body.toString().includes(grant);
+        return '<body>'+grant+'</body>';
+    });
+    const ref = pipe.authorize(grant,{domain:'meet.invalid',muc:'conference.meet.invalid'});
+    const xml = '<body xmlns="http://jabber.org/protocol/httpbind"><iq xmlns="jabber:client" type="set" to="focus.meet.invalid"><conference xmlns="http://jitsi.org/protocol/focus" room="study@conference.meet.invalid" token="'+ref+'"/></iq></body>';
+    const post = text=>pipe.post(Buffer.from(text),'?token='+ref);
+    return {controller,state,pipe,ref,xml,post,grant};
+}
+test('only the expected room and focus can use a live connection grant',async()=>{
+    const {controller,state,pipe,ref,xml,post,grant} = context();
+    assert.ok(ref && ref !== grant);
+    await assert.rejects(pipe.post(Buffer.from(xml),''));
+    for (const bad of [xml.replace('study','else'),xml.replace('focus.meet','other.meet'),
+        xml.replace(ref,'other'),xml.replace('protocol/focus','protocol/other'),
+        xml.replace('type="set"','type="result"'),xml.replace('conference ','message '),
+        xml.replace('token=','other='),xml.replace('token="'+ref+'"','')]) {
+        await assert.rejects(post(bad));
+    }
+    assert.equal(state.posts,0);
+    const result = await post(xml);
+    assert.ok(state.match);
+    assert.ok(!(await result.text()).includes(grant));
+    controller.abort();
+    assert.ok(!state.endpoint.searchParams.has('token'));
+    await assert.rejects(post(xml));
+    assert.equal(state.posts,1);
+});
+
+const {lifecycle} = require('../app/sdk/status.cjs');
+test('status contains only fixed identifiers and owner wait has a separate bounded deadline',()=>{
+    const queue = new Map(), events = [];
+    const status = lifecycle(event=>events.push(event),(handler,ms)=>{ queue.set(handler,ms);return handler; },
+        handler=>queue.delete(handler));
+    const fail = code=>status.end(code);
+    for (const stage of ['config','login','callback','sdk','connect','join']) status.step(stage,fail);
+    assert.deepEqual([...queue.values()],[45000]);
+    status.step('wait',fail);
+    const [limit] = queue.keys();
+    status.step('wait',fail);
+    status.step('private-test-marker',fail);
+    assert.deepEqual([...queue.values()],[1800000]);
+    assert.ok(queue.has(limit));
+    limit();
+    status.step('joined',fail);
+    assert.deepEqual(events.slice(-2),[{stage:'wait',code:'WAIT_TIMEOUT'},{stage:'closed',code:'OK'}]);
+    assert.equal(events.length,9);
+    assert.equal(queue.size,0);
+});
+
+test('joining cancels wait expiration and ignores an unrecognized error',()=>{
+    const queue = new Set(), events = [];
+    const status = lifecycle(event=>events.push(event),handler=>{queue.add(handler);return handler;},
+        handler=>queue.delete(handler));
+    status.step('wait',()=>{});
+    assert.equal(queue.size,1);
+    status.step('joined',()=>{});
+    assert.equal(queue.size,0);
+    status.end('private-test-marker');
+    assert.deepEqual(events.map(e=>e.code),['OK','OK','OK']);
+});

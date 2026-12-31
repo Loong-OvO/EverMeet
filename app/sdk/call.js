@@ -4,6 +4,7 @@ const $ = id => document.getElementById(id);
 const local = new Map(), remote = new Map(), tiles = new Map();
 const busy = new Set();
 let connection, conference, joined = false, closed = false, clock;
+let waiting = false, retry, watchdog, hostMode = false;
 const preferences = {};
 const sdk = window.JitsiMeetJS;
 
@@ -31,6 +32,7 @@ function tile(id,name) {
 }
 function mount(track,container) {
     const el = document.createElement(track.getType());
+    if (track.isLocal() && track.getType() === 'video' && track.getVideoType() === 'camera') el.className = 'selfCamera';
     el.autoplay = true;
     el.playsInline = true;
     el.muted = track.getType() === 'video';
@@ -158,19 +160,76 @@ function finish(state) {
     closed = true;
     joined = false;
     clearInterval(clock);
+    clearTimeout(retry);
+    clearTimeout(watchdog);
     for (const kind of local.keys()) stop(kind);
     for (const track of remote.keys()) removeRemote(track);
-    const notify = () => client.state(state);
+    let sent = false;
+    const notify = () => {
+        if (sent) return;
+        sent = true;
+        client.state(state);
+    };
     setTimeout(notify,700);
     Promise.resolve().then(()=>conference?.leave()).catch(()=>{}).then(()=>connection?.disconnect())
         .catch(()=>{}).finally(notify);
 }
-const failed = () => finish('failed');
+// One retry only after an explicit negative response. The SDK join promise
+// remains pending on AUTHENTICATION_REQUIRED, so never poll an in-flight join.
+function waitForHost() {
+    if (closed || joined || retry) return;
+    clearTimeout(watchdog);
+    if (!waiting) {
+        waiting = true;
+        client.state('wait');
+        document.body.classList.add('waiting');
+        $('phase').textContent = '等待中';
+        $('pending').hidden = false;
+        $('cancelWait').focus();
+    }
+    retry = setTimeout(()=>{
+        retry = undefined;
+        if (closed || joined || !waiting) return;
+        watchdog = setTimeout(()=>finish('JOIN_TIMEOUT'),45000);
+        try { conference.join(); } catch { finish('JOIN'); }
+    },5000);
+}
+function conferenceError(reason) {
+    if (closed) return;
+    if (typeof reason !== 'string') return finish(joined ? 'LOST' : 'JOIN');
+    const errors = sdk.errors.conference;
+    switch (reason) {
+    case errors.AUTHENTICATION_REQUIRED:
+        if (!hostMode && !joined) return waitForHost();
+        return finish(joined ? 'DENIED' : 'FOCUS_AUTH');
+    case errors.MEMBERS_ONLY_ERROR: return finish('LOBBY');
+    case errors.PASSWORD_REQUIRED: return finish('PASSWORD');
+    case errors.CONFERENCE_ACCESS_DENIED:
+    case errors.NOT_ALLOWED_ERROR: return finish('DENIED');
+    case errors.CONFERENCE_MAX_USERS: return finish('FULL');
+    case errors.CONFERENCE_TIME_LIMIT:
+    case errors.CONFERENCE_DESTROYED: return finish('ENDED');
+    case errors.FOCUS_DISCONNECTED:
+    case errors.FOCUS_LEFT: return finish('FOCUS');
+    case errors.VIDEOBRIDGE_NOT_AVAILABLE:
+    case errors.ICE_FAILED:
+    case errors.OFFER_ANSWER_FAILED: return finish('MEDIA');
+    default: return finish(joined ? 'LOST' : 'JOIN');
+    }
+}
+function connectionError(reason) {
+    if (reason === sdk.errors.connection.PASSWORD_REQUIRED) return finish('AUTH');
+    if (reason === sdk.errors.connection.CONFERENCE_REQUEST_FAILED) return finish('FOCUS');
+    finish(joined ? 'LOST' : 'CONNECT');
+}
 function enter(room) {
     if (closed) return;
     conference = room;
     const ev = sdk.events.conference;
-    for (const key of ['CONFERENCE_FAILED','KICKED','CONNECTION_INTERRUPTED','CONFERENCE_LEFT']) room.on(ev[key],failed);
+    room.on(ev.CONFERENCE_FAILED,conferenceError);
+    room.on(ev.KICKED,()=>finish('DENIED'));
+    room.on(ev.CONNECTION_INTERRUPTED,()=>finish('LOST'));
+    room.on(ev.CONFERENCE_LEFT,()=>finish('ENDED'));
     room.on(ev.TRACK_ADDED,addRemote);
     room.on(ev.TRACK_REMOVED,removeRemote);
     room.on(ev.USER_JOINED,(id,p)=>tile(id,p.getDisplayName()));
@@ -184,6 +243,12 @@ function enter(room) {
     room.on(ev.USER_ROLE_CHANGED,role);
     room.on(ev.CONFERENCE_JOINED,()=>{
         if (closed || joined) return;
+        const wasWaiting = waiting;
+        waiting = false;
+        clearTimeout(retry);
+        clearTimeout(watchdog);
+        document.body.classList.remove('waiting');
+        $('pending').hidden = true;
         joined = true;
         document.body.classList.add('joined');
         reveal();
@@ -191,6 +256,7 @@ function enter(room) {
         role();
         for (const kind of ['audio','video']) render(kind);
         $('settings').disabled = false;
+        if (wasWaiting) $('audio').focus();
         devices();
         const start = performance.now();
         clock = setInterval(()=>{
@@ -233,12 +299,14 @@ $('pin').onclick = ()=>{
 for (const button of bar.querySelectorAll('button[aria-label]')) button.title = button.ariaLabel;
 document.addEventListener('pointermove',reveal);
 bar.addEventListener('focusin',reveal);
-$('exit').onclick = ()=>finish('left');
+$('exit').onclick = ()=>finish(joined ? 'left' : 'cancel');
+$('cancelWait').onclick = ()=>finish('cancel');
 window.onkeydown = event=>{
     reveal();
+    if (event.key === 'Escape' && !joined) finish('cancel');
     if (event.key === 'F6' && !$('devices').open) {
         event.preventDefault();
-        (joined ? $('audio') : $('exit')).focus();
+        (joined ? $('audio') : waiting ? $('cancelWait') : $('exit')).focus();
     }
     if (event.key === 'F11') { event.preventDefault(); client.state('fullscreen'); }
 };
@@ -248,25 +316,32 @@ async function start() {
     $('room').textContent = config.name;
     $('room').title = config.origin;
     tile(null,config.nickname+'（我）');
-    sdk.setLogLevel(sdk.logLevels.SILENT ?? sdk.logLevels.ERROR);
+    // This SDK release has no SILENT level. Remove its console transport so
+    // protocol errors cannot leak raw stanzas or connection metadata.
+    sdk.removeGlobalLogTransport(console);
+    sdk.setLogLevel(sdk.logLevels.ERROR);
     await sdk.init({disableAudioLevels:false,enableAnalyticsLogging:false});
-    if (!sdk.isWebRtcSupported()) return failed();
+    if (!sdk.isWebRtcSupported()) return finish('SDK');
     const name = encodeURIComponent(config.name.toLowerCase()).toLowerCase();
-    connection = new sdk.JitsiConnection(null,null,{ hosts:config.hosts,
+    hostMode = Boolean(config.reference);
+    client.state('connect');
+    connection = new sdk.JitsiConnection(null,config.reference,{ hosts:config.hosts,
         serviceUrl:location.origin+'/http-bind', enableWebsocketResume:false });
     const ev = sdk.events.connection;
     $('example').hidden = !config.simulation;
     connection.addEventListener(ev.CONNECTION_ESTABLISHED,()=>{
         try {
-            if (closed) return;
+            if (closed || conference) return;
+            client.state('join');
             const room = connection.initJitsiConference(name,{p2p:{enabled:true,stunServers:[]},openBridgeChannel:true});
             enter(room);
             room.setDisplayName(config.nickname);
             room.join();
-        } catch { failed(); }
+        } catch { finish('JOIN'); }
     });
-    connection.addEventListener(ev.CONNECTION_FAILED,failed);
-    connection.addEventListener(ev.CONNECTION_DISCONNECTED,failed);
-    connection.connect();
+    connection.addEventListener(ev.CONNECTION_FAILED,connectionError);
+    connection.addEventListener(ev.CONNECTION_DISCONNECTED,()=>finish(joined ? 'LOST' : 'CONNECT'));
+    connection.addEventListener(ev.CONNECTION_TOKEN_EXPIRED,()=>finish('EXPIRED'));
+    try { connection.connect(); } catch { finish('CONNECT'); }
 }
-start().catch(failed);
+start().catch(()=>finish('SDK'));

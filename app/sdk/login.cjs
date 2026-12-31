@@ -2,7 +2,7 @@ const { BrowserWindow, dialog } = require('electron');
 const { randomUUID } = require('node:crypto');
 const { authorization } = require('./policy.cjs');
 
-module.exports = function login(parent,target,signal,fixture) {
+module.exports = function login(parent,target,signal,fixture,onCallback) {
     const gate = authorization(target);
     const win = new BrowserWindow({
         parent, modal:true, show:false, width:520, height:680, title:'主持人登录',
@@ -19,9 +19,10 @@ module.exports = function login(parent,target,signal,fixture) {
     wc.on('will-frame-navigate',event=>{
         if (!event.isMainFrame || !event.url.startsWith('https://')) event.preventDefault();
     });
+    wc.on('console-message',event=>event.preventDefault());
     wc.on('page-title-updated',e => e.preventDefault());
     return new Promise((resolve,reject) => {
-        let settled = false;
+        let settled = false, failure = 'LOGIN';
         const timer = setTimeout(fail,180000);
         function finish(token,cancelled) {
             if (settled) return;
@@ -34,7 +35,7 @@ module.exports = function login(parent,target,signal,fixture) {
             session.closeAllConnections().catch(()=>{});
             session.clearStorageData().catch(()=>{});
             if (token) resolve(token);
-            else reject(Error(cancelled ? '已取消登录' : '登录未完成，请检查认证服务是否支持独立登录窗口。'));
+            else reject(Error(cancelled ? 'CANCEL' : failure));
         }
         function cancel() { finish(null,true); }
         function fail() { finish(); }
@@ -52,12 +53,17 @@ module.exports = function login(parent,target,signal,fixture) {
             let allow = false;
             try {
                 const url = new URL(details.url);
+                if (main && gate.phase === 'login' && url.origin === target.origin && url.pathname === '/jitsi-openid/callback') {
+                    failure = 'CALLBACK';
+                    onCallback();
+                }
                 allow = !settled && details.webContentsId === wc.id
                     && (main ? gate.allow(details.url) : gate.phase === 'login'
                         && ['https:','data:','blob:'].includes(url.protocol)
                         && !url.searchParams.has('jwt') && !url.username && !url.password
                         && details.resourceType !== 'subFrame'
                         && !(url.origin === target.origin && url.pathname.startsWith('/jitsi-openid/')));
+                if (main && gate.phase === 'denied') failure = 'LOGIN_DENIED';
             } catch { /* deny */ }
             done({cancel:!allow});
             if (main && !allow) fail();
@@ -88,7 +94,11 @@ module.exports = function login(parent,target,signal,fixture) {
                     }
                 } else if (details.statusCode >= 400) throw Error();
                 done({});
-            } catch { done({cancel:true}); fail(); }
+            } catch (err) {
+                if (err.message === 'EXPIRED') failure = 'EXPIRED';
+                done({cancel:true});
+                fail();
+            }
         }
         session.webRequest.onBeforeRequest(before);
         session.webRequest.onHeadersReceived(headers);

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {captureApp} = require('./interaction.cjs');
 let posts = 0, authorized = false;
+const scenario = { states:[], wrongDomain:false, attempts:[], joined:0, blocked:false };
 
 module.exports = async (win,view) => {
     const host = win.webContents;
@@ -48,6 +49,9 @@ module.exports = async (win,view) => {
     await host.insertText('https://meet.invalid:443/Study');
     await click('name');
     await host.insertText('小禾');
+    if (process.argv.includes('--step=wait')) {
+        return require('./sdk-wait.cjs')({win,view,js,page,click,key,wait,shot,size,scenario});
+    }
     if (process.argv.includes('--step=restart')) {
         await click('joinNow');
         await wait(async()=>view() && !view().isLoading() && await page("typeof joined !== 'undefined' && joined"),'trust after restart');
@@ -120,6 +124,7 @@ module.exports = async (win,view) => {
     assert.ok(await page("$('tiles').getBoundingClientRect().bottom <= bar.getBoundingClientRect().top"));
     await shot('07-pinned');
     await click('pin',view());
+    await require('./sdk-orientation.cjs')({page,view,size,wait,shot});
     await page('endLoop()');
     assert.equal(await page('remote.size'),0);
     await click('settings',view());
@@ -155,8 +160,14 @@ module.exports = async (win,view) => {
     await click('exit',view());
     await wait(()=>!view() && first.isDestroyed(),'guest release');
     await shot('08-left');
-    await require('./sdk-login.cjs').verify({click,wait,key,shot,host,view,js,connected});
-    assert.ok(authorized);
+    await require('./sdk-login.cjs').verify({click,wait,key,shot,host,view,js,connected,scenario});
+    assert.ok(authorized && !scenario.wrongDomain);
+    assert.ok(await page("connection.token && connection.token === connection.xmpp.token && !connection.token.includes('.')"));
+    for (const code of ['CALLBACK','LOGIN_DENIED','EXPIRED','FOCUS_AUTH','AUTH']) {
+        assert.ok(scenario.states.some(e=>e.code===code));
+    }
+    assert.deepEqual(scenario.states.slice(-7).map(e=>e.stage),['config','login','callback','sdk','connect','join','joined']);
+    console.log('HOST_DOMAIN_BOSH_FOCUS_OK');
     assert.equal(await page("location.search || localStorage.getItem('jwt')"),null);
     console.log('SDK_LOGIN_OK');
     await click('audio',view());
@@ -198,12 +209,28 @@ module.exports = async (win,view) => {
     console.log('WINDOW_RELEASE_OK');
 };
 module.exports.fixture = {
+    observe:event=>scenario.states.push(event),
     login:require('./sdk-login.cjs').fixture,
-    config:"domain: 'meet.invalid',\nmuc: 'conference.meet.invalid',",
+    config:"anonymousdomain: 'guest.meet.invalid',\ndomain: 'meet.invalid',\nmuc: 'conference.meet.invalid',",
     post:async (url,signal,body)=>{
         posts++;
-        if (url.searchParams.has('token')) authorized = true;
-
-        return require('./sdk-bosh.cjs')(body,signal);
+        if (scenario.networkError) throw Error('private-test-marker');
+        const token = url.searchParams.get('token');
+        const expected = token ? 'meet.invalid' : 'guest.meet.invalid';
+        const xml = body.toString();
+        if (!xml.includes(' sid=') && !xml.includes('to="'+expected+'"')) scenario.wrongDomain = true;
+        return require('./sdk-bosh.cjs')(body,signal,{
+            authRejected:scenario.authRejected,
+            block(iq) {
+                scenario.attempts.push(Date.now());
+                const attr = iq.match(/ token="([^"]+)"/)?.[1];
+                if (token) {
+                    authorized = require('./sdk-login.cjs').matches(token) && attr === token;
+                    return !authorized || scenario.blocked;
+                }
+                return !!attr || scenario.blocked;
+            },
+            presence() { scenario.joined++; }
+        });
     }
 };

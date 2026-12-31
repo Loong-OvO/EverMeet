@@ -1,0 +1,87 @@
+const https = require('node:https');
+const { randomUUID } = require('node:crypto');
+const { DOMParser, XMLSerializer } = require('@xmldom/xmldom');
+
+function request(url,signal,body) {
+    return new Promise((resolve,reject) => {
+        const fail = () => reject(Error('Meeting transport unavailable'));
+        const req = https.request(url,{
+            signal,method:body ? 'POST' : 'GET',
+            headers:body ? {'Content-Type':'text/xml; charset=utf-8','Content-Length':body.length} : {}
+        },response => {
+            if (response.statusCode !== 200) {
+                response.destroy();
+                return reject(Error([401,403].includes(response.statusCode) ? 'BOSH_DENIED' : 'BOSH_HTTP'));
+            }
+            const chunks = [];
+            let length = 0;
+            response.on('data',chunk => {
+                length += chunk.length;
+                if (length > 2*1024*1024) response.destroy();
+                else chunks.push(chunk);
+            });
+            response.once('error',fail);
+            response.once('close',() => { if (!response.complete) fail(); });
+            response.once('end',() => resolve(Buffer.concat(chunks).toString()));
+        });
+        req.once('error',fail);
+        req.setTimeout(body ? 90000 : 12000,()=>req.destroy());
+        req.end(body);
+    });
+}
+
+// The pinned SDK puts its token argument both in the BOSH URL and in the
+// allocation IQ. Give it a session-local reference. Only resolve that reference
+// on this side of the private protocol, immediately before the HTTPS POST.
+function bindFocus(body,grant) {
+    const invalid = () => { throw Error('FOCUS_SCOPE'); };
+    const xml = body.toString();
+    if (!xml.includes(grant.ref) && !/<conference[\s>]/.test(xml)) return body;
+    if (xml.includes('<!')) invalid();
+    const doc = new DOMParser({errorHandler:invalid}).parseFromString(xml,'application/xml');
+    const root = doc.documentElement;
+    if (root.nodeName !== 'body' || root.namespaceURI !== 'http://jabber.org/protocol/httpbind') invalid();
+    let bound = false;
+    for (const element of Array.from(root.getElementsByTagName('conference'))) {
+        const iq = element.parentNode;
+        if (element.namespaceURI !== 'http://jitsi.org/protocol/focus'
+            || iq.parentNode !== root || iq.nodeName !== 'iq' || iq.namespaceURI !== 'jabber:client'
+            || iq.getAttribute('type') !== 'set' || iq.getAttribute('to') !== grant.focus
+            || element.getAttribute('room') !== grant.room || element.getAttribute('token') !== grant.ref) invalid();
+        element.setAttribute('token',grant.token);
+        bound = true;
+    }
+    if (!bound) invalid();
+    const result = new XMLSerializer().serializeToString(doc);
+    if (result.includes(grant.ref)) invalid();
+    return Buffer.from(result);
+}
+
+function transport(target,name,signal,send=request) {
+    const endpoint = new URL('/http-bind',target.origin);
+    endpoint.searchParams.set('room',name.toLowerCase());
+    let grant;
+    signal.addEventListener('abort',()=>{
+        endpoint.searchParams.delete('token');
+        grant = undefined;
+    },{once:true});
+    return {
+        authorize(token,domains) {
+            if (signal.aborted || grant) throw Error('AUTH');
+            grant = {token,ref:randomUUID(),focus:domains.focus || 'focus.'+domains.domain,
+                room:encodeURIComponent(name.toLowerCase()).toLowerCase()+'@'+domains.muc.toLowerCase()};
+            endpoint.searchParams.set('token',token);
+            return grant.ref;
+        },
+        async post(body,query='') {
+            if (signal.aborted || !body.length || body.length > 2*1024*1024
+                || query !== (grant ? '?token='+grant.ref : '')) throw Error('BOSH_REQUEST');
+            const xml = await send(endpoint,signal,grant ? bindFocus(body,grant) : body);
+            if (signal.aborted || !/^\s*(?:<\?xml[^>]*>\s*)?<body[\s>]/i.test(xml)) throw Error('BOSH_RESPONSE');
+            // XMPP errors can echo the rejected IQ, including the token attribute.
+            return new Response(grant ? xml.replaceAll(grant.token,grant.ref) : xml,
+                {headers:{'Content-Type':'text/xml','Cache-Control':'no-store'}});
+        }
+    };
+}
+module.exports = {request,transport};

@@ -82,7 +82,9 @@ function authorization(target) {
             if (phase === 'start') return url.href === start.href;
             if (phase !== 'login') return false;
             if (url.origin + url.pathname === callback) {
-                if (one(url,'state') !== state || !one(url,'code') || url.searchParams.has('error')) return false;
+                if (one(url,'state') !== state) return false;
+                if (one(url,'error') === 'access_denied' && !url.searchParams.has('code')) phase = 'denied';
+                if (!one(url,'code') || url.searchParams.has('error')) return false;
                 returnUrl = url.href;
                 phase = 'callback';
                 return true;
@@ -103,7 +105,8 @@ function authorization(target) {
             const [header,claims] = token.split('.').slice(0,2).map(parse);
             if (header.alg !== 'HS256' || claims.iss !== 'jitsi' || claims.aud !== 'jitsi'
                 || typeof claims.room !== 'string' || decodeURIComponent(claims.room) !== name
-                || !Number.isSafeInteger(claims.exp) || claims.exp <= Date.now()/1000) throw Error('Invalid scope');
+                || !Number.isSafeInteger(claims.exp)) throw Error('Invalid scope');
+            if (claims.exp <= Date.now()/1000) throw Error('EXPIRED');
             return token;
         },
         get phase() { return phase; }

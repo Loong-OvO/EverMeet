@@ -9,6 +9,12 @@
 </head>
 <body>
 <header><strong id="room"></strong><span id="phase" class="tag">连接中</span><span id="example" class="tag" hidden>离线模拟</span><time id="clock"></time></header>
+<div id="pending" hidden>
+    <div class="avatar" aria-hidden="true"><img src="/assets/jitsi/video.svg" alt=""></div>
+    <h2 role="status">等待主持人入会</h2>
+    <p>会议开始后将自动加入</p>
+    <button id="cancelWait">取消等待</button>
+</div>
 <main id="tiles"></main>
 <div id="notice" role="alert" hidden></div>
 <nav aria-label="会议控制">

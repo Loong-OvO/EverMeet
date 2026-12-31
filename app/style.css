@@ -107,6 +107,7 @@ details p, details label { margin-top: 8px }
 #joinNow:active { background-color: #0056e0 }
 #origin, #problem, #join .check { margin: 14px auto 0; width: fit-content; color: white; text-shadow: 0 1px 4px #040404 }
 #origin, #problem { max-width: 100%; overflow-wrap: anywhere }
+#problem .tag { color:#f4f4f4; background:#333a46; white-space:nowrap; text-shadow:none }
 #origin.invalid, #problem:not(.notice), #check.invalid { color: #ffb6be }
 #join .check { font-size: 13px }
 #lobby:not(.preparing) { background: white }
@@ -175,7 +176,8 @@ dialog h3 { margin: 16px 0 8px }
     border-radius: 8px;
     height: clamp(240px, calc(100vh - 400px), 68vh);
 }
-video { width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); position: absolute }
+video { width: 100%; height: 100%; object-fit: contain; position: absolute }
+#preview { transform: scaleX(-1) }
 .avatar { background: #6a50d3; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; color: white }
 #initial { width: 104px; height: 104px; font-size: 40px; margin-bottom: 64px }
 #initial .glyph { width: 52px; height: 52px }

@@ -5,8 +5,9 @@ const service = 'https://meet.invalid';
 const callback = service + '/jitsi-openid/callback';
 const challenge = 'https://login.invalid/start?response_type=code&client_id=demo&state=sample&redirect_uri='+encodeURIComponent(callback);
 const encode = obj=>Buffer.from(JSON.stringify(obj)).toString('base64url');
-let active, visits = 0;
+let active, issued, visits = 0;
 function fixture({win,headers}) {
+    issued = undefined;
     active = win;
     const session = win.webContents.session;
     session.protocol.handle('https',async request=>{
@@ -26,10 +27,13 @@ function fixture({win,headers}) {
         a{display:block;padding:12px;margin:18px 0;background:#246fe5;color:white;text-decoration:none;border-radius:6px;text-align:center}</style>
         <main><small>离线模拟</small><h2>登录服务</h2><p>此窗口没有麦克风、摄像头或屏幕权限。</p>
         <a id="ok" href="${callback}?state=sample&code=demo">确认登录</a>
+        <a id="expired" href="${callback}?state=sample&code=expired">模拟过期</a>
+        <a id="denied" href="${callback}?state=sample&error=access_denied">模拟拒绝</a>
         <a id="invalid" href="${callback}?state=different&code=demo">模拟无效回调</a></main></html>`,
         {headers:{'Content-Type':'text/html; charset=utf-8'}});
         if (url.origin+url.pathname === callback) {
-            const token = encode({alg:'HS256'})+'.'+encode({iss:'jitsi',aud:'jitsi',room:'Study',exp:Math.ceil(Date.now()/1000)+100})+'.fixture';
+            const token = encode({alg:'HS256'})+'.'+encode({iss:'jitsi',aud:'jitsi',room:'Study',exp:url.searchParams.get("code")==="expired" ? 1 : Math.ceil(Date.now()/1000)+100})+'.fixture';
+            issued = token;
             return redirect(service+'/Study?jwt='+token+'#config.prejoinConfig.enabled=false');
         }
         if (url.pathname === '/Study') visits++;
@@ -37,9 +41,11 @@ function fixture({win,headers}) {
     });
     win.once('closed',()=>{session.protocol.unhandle('https');active=null;});
 }
-async function verify({click,wait,key,shot,host,view,js,connected}) {
+async function verify({click,wait,key,shot,host,view,js,connected,scenario}) {
     await click('host');
-    for (const action of ['cancel','invalid','ok']) {
+    for (const action of ['cancel','invalid','denied','expired','auth','focus','ok']) {
+        scenario.blocked = action === 'focus';
+        scenario.authRejected = action === 'auth';
         await click('joinNow');
         await wait(()=>active && active.isVisible() && !active.webContents.isLoading() && active.webContents.getURL()?.startsWith('https://login.invalid/'),'isolated IdP');
         const wc = active.webContents;
@@ -53,14 +59,16 @@ async function verify({click,wait,key,shot,host,view,js,connected}) {
         if (action === 'cancel') {
             await shot('09-login',wc);
             await key(wc,'Escape');
-        } else await click(action,wc);
+        } else await click(['focus','auth'].includes(action) ? 'ok' : action,wc);
         await wait(()=>wc.isDestroyed(),'login window disposed');
         if (action !== 'ok') {
-            assert.ok(!view());
             await wait(()=>js("!$('connecting').open"),'can retry');
-            assert.ok(await js("$('problem').textContent.includes('"+(action==='cancel'?'取消':'失败')+"')"));
+            assert.ok(!view());
+            const message = await js(action === 'cancel' ? "$('problem').textContent" : "$('problem').querySelector('.tag')?.textContent");
+            assert.ok(message.includes({cancel:'取消',invalid:'CALLBACK',denied:'LOGIN_DENIED',expired:'EXPIRED',focus:'FOCUS_AUTH',auth:'AUTH'}[action]));
+            if (action === 'focus') await shot('focus-rejected');
         } else await connected();
         assert.equal(visits,0);
     }
 }
-module.exports = {fixture,verify};
+module.exports = {fixture,verify,matches:value=>!!issued && value === issued};
