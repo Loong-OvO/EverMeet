@@ -1,9 +1,37 @@
 'use strict';
+
 const $ = id => document.getElementById(id);
 const api = window.meeting;
-const form = document.querySelector('form');
-let active = false, audio, camera, context, animation, joined = false;
 const labels = { audioinput: '麦克风', videoinput: '摄像头', audiooutput: '扬声器' };
+let active = false, joined = false, wasOnline = false;
+
+function element(tag, text, className) {
+    const el = document.createElement(tag);
+    if (text) el.textContent = text;
+    if (className) el.className = className;
+    return el;
+}
+
+function icon(el, name, label) {
+    let img = el.querySelector('.glyph');
+    if (!img) {
+        img = element('img', '', 'glyph');
+        img.alt = '';
+        el.prepend(img);
+    }
+    const source = 'assets/jitsi/' + name + '.svg';
+    if (img.getAttribute('src') !== source) img.src = source;
+    if (label) {
+        el.setAttribute('aria-label', label);
+        el.title = label;
+    }
+}
+for (const el of document.querySelectorAll('[data-icon]')) icon(el, el.dataset.icon, el.getAttribute('aria-label'));
+
+// Local preview never shares a stream with the meeting. A late permission
+// response must not restart capture after leaving the device screen.
+const streams = {}, generation = { audio: 0, video: 0 };
+let context, animation, speaker, enumeration = 0;
 const errorText = err => ({
     NotAllowedError: '权限已拒绝，请检查系统授权后重试。',
     NotReadableError: '设备忙，请关闭占用设备的应用再试。',
@@ -11,299 +39,713 @@ const errorText = err => ({
     OverconstrainedError: '设备已更换，请重新选择。'
 }[err.name] || '设备不可用，请刷新设备或检查驱动。');
 
+function deviceNotice(text, error = false) {
+    $('check').classList.toggle('invalid', error);
+    $('check').textContent = text || (streams.audio || streams.video
+        ? '仅在本机预览，加入会议时停止测试。'
+        : '入会时停止预览，默认关闭麦克风和摄像头。');
+}
+
 async function enumerate() {
+    const request = ++enumeration;
     const devices = await navigator.mediaDevices.enumerateDevices();
+    if (request !== enumeration) return;
     for (const [kind, label] of Object.entries(labels)) {
         const select = $(kind);
         const previous = select.value;
         const found = devices.filter(d => d.kind === kind && d.deviceId && d.deviceId !== 'default');
-        select.replaceChildren(new Option('系统默认', ''), ...found.map((d,i) => new Option(d.label || label + (i+1), d.deviceId)));
+        select.replaceChildren(new Option('系统默认', ''),
+            ...found.map((d,i) => new Option(d.label || label + (i + 1), d.deviceId)));
         if (found.some(d => d.deviceId === previous)) select.value = previous;
     }
 }
+function refreshLocal() {
+    enumerate().catch(() => deviceNotice('设备列表暂不可用。', true));
+}
+function previewState(kind, enabled) {
+    const mic = kind === 'audio';
+    const button = $(mic ? 'micTest' : 'camTest');
+    button.setAttribute('aria-pressed', String(enabled));
+    if (mic) icon(button, enabled ? 'mic' : 'mic-slash', enabled ? '停止测试麦克风' : '测试麦克风');
+    else {
+        icon(button, enabled ? 'video' : 'video-off', enabled ? '关闭预览' : '预览摄像头');
+        $('initial').hidden = enabled;
+        $('preview').hidden = !enabled;
+    }
+}
 function release(kind) {
+    ++generation[kind];
+    streams[kind]?.getTracks().forEach(t => t.stop());
+    delete streams[kind];
     if (kind === 'audio') {
         cancelAnimationFrame(animation);
-        audio?.getTracks().forEach(t => t.stop());
-        audio = undefined;
         context?.close();
         context = undefined;
         $('level').value = 0;
-        $('micTest').textContent = '测试麦克风';
-    } else {
-        camera?.getTracks().forEach(t => t.stop());
-        camera = $('preview').srcObject = null;
-        $('camTest').textContent = '预览摄像头';
+    } else $('preview').srcObject = null;
+    previewState(kind, false);
+    $(kind === 'audio' ? 'micTest' : 'camTest').disabled = false;
+    deviceNotice();
+}
+function meter(stream) {
+    context = new AudioContext();
+    const analyser = context.createAnalyser();
+    context.createMediaStreamSource(stream).connect(analyser);
+    const values = new Float32Array(512);
+    function update() {
+        analyser.getFloatTimeDomainData(values);
+        $('level').value = Math.min(1, Math.max(...values.map(Math.abs)) * 3);
+        animation = requestAnimationFrame(update);
     }
+    update();
 }
 async function testDevice(kind) {
+    const request = ++generation[kind];
     const button = $(kind === 'audio' ? 'micTest' : 'camTest');
     const id = $(kind + 'input').value;
     button.disabled = true;
     try {
         const stream = await navigator.mediaDevices.getUserMedia({
-            [kind]: { ...(id && {deviceId:{exact:id}}), ...(kind === 'audio' && {echoCancellation:true,noiseSuppression:true}) }
+            [kind]: { ...(id && { deviceId: { exact:id } }), ...(kind === 'audio' && { echoCancellation:true, noiseSuppression:true }) }
         });
-        if (active) return stream.getTracks().forEach(t => t.stop());
-        stream.getTracks()[0].onended = () => { release(kind); $('check').textContent = '设备已断开，请重新选择。'; };
-        if (kind === 'audio') {
-            audio = stream;
-            context = new AudioContext();
-            const analyser = context.createAnalyser();
-            context.createMediaStreamSource(audio).connect(analyser);
-            const values = new Float32Array(512);
-            function meter() {
-                analyser.getFloatTimeDomainData(values);
-                $('level').value = Math.min(1, Math.max(...values.map(Math.abs)) * 3);
-                animation = requestAnimationFrame(meter);
-            }
-            meter();
-            button.textContent = '停止测试';
-        } else {
-            camera = $('preview').srcObject = stream;
-            button.textContent = '关闭预览';
+        if (request !== generation[kind]) return stream.getTracks().forEach(t => t.stop());
+        streams[kind] = stream;
+        stream.getTracks()[0].onended = () => {
+            if (request !== generation[kind]) return;
+            release(kind);
+            deviceNotice('设备已断开，请重新选择。', true);
+        };
+        if (kind === 'audio') meter(stream);
+        else $('preview').srcObject = stream;
+        previewState(kind, true);
+        deviceNotice();
+        refreshLocal();
+    } catch (err) {
+        if (request === generation[kind]) {
+            release(kind);
+            deviceNotice(errorText(err), true);
         }
-        $('check').textContent = '检查中 · 仅在本机预览';
-        await enumerate();
-    } catch (err) { release(kind); $('check').textContent = errorText(err); }
-    finally { button.disabled = false; }
+    } finally {
+        if (request === generation[kind]) button.disabled = false;
+    }
 }
-$('micTest').onclick = () => audio ? release('audio') : testDevice('audio');
-$('camTest').onclick = () => camera ? release('video') : testDevice('video');
-for (const kind of ['audio','video']) $(kind+'input').onchange = () => {
-    if (kind === 'audio' ? audio : camera) { release(kind); testDevice(kind); }
-};
+for (const kind of ['audio','video']) {
+    const button = $(kind === 'audio' ? 'micTest' : 'camTest');
+    button.onclick = () => streams[kind] ? release(kind) : testDevice(kind);
+    $(kind + 'input').onchange = () => {
+        if (streams[kind] || button.disabled) {
+            release(kind);
+            testDevice(kind);
+        }
+    };
+}
+function stopSpeaker() {
+    speaker?.close();
+    speaker = undefined;
+    $('listen').disabled = false;
+}
 $('listen').onclick = async () => {
-    const ctx = new AudioContext();
+    const ctx = speaker = new AudioContext();
+    $('listen').disabled = true;
     try {
         if ($('audiooutput').value) await ctx.setSinkId($('audiooutput').value);
+        if (ctx !== speaker) return;
         const tone = ctx.createOscillator(), gain = ctx.createGain();
         gain.gain.value = .04;
         tone.connect(gain).connect(ctx.destination);
+        tone.onended = () => { if (speaker === ctx) stopSpeaker(); };
         tone.start();
         tone.stop(ctx.currentTime + .55);
-        tone.onended = () => ctx.close();
-    } catch (err) { ctx.close(); $('check').textContent = errorText(err); }
+    } catch (err) {
+        if (ctx === speaker) {
+            stopSpeaker();
+            deviceNotice(errorText(err), true);
+        }
+    }
 };
-navigator.mediaDevices.ondevicechange = () => enumerate().catch(() => {});
-enumerate().catch(() => { $('check').textContent = '设备列表暂不可用'; });
+$('platform').textContent = navigator.platform.startsWith('Win')
+    ? 'Windows 仅支持排除本客户端进程树的采集。切换输出后请重新测试。'
+    : 'Linux 仅支持可验证的原生 PipeWire 立体声，代理和混音输出不可用。';
+navigator.mediaDevices.ondevicechange = () => { if (!$('setup').hidden) refreshLocal(); };
+
+function prepare(show) {
+    $('lobby').classList.toggle('preparing', show);
+    $('prepare').hidden = show;
+    $('setup').hidden = $('back').hidden = !show;
+    if (show) {
+        refreshLocal();
+        $('micTest').focus({ preventScroll:true });
+    } else {
+        release('audio');
+        release('video');
+        stopSpeaker();
+        $('isolation').open = false;
+        $('prepare').focus();
+    }
+    window.scrollTo(0, 0);
+}
+$('prepare').onclick = () => prepare(true);
+$('back').onclick = () => prepare(false);
+$('privacy').onclick = () => $('privacyInfo').showModal();
+$('dismiss').onclick = () => $('privacyInfo').close();
+
+// Match the main process policy before releasing the preview. It always
+// validates independently, including when restoring an older saved room.
+function destination() {
+    const raw = $('url').value.trim();
+    try {
+        if (raw.length > 2048 || !/^https:\/\/[^/\s@]+\//i.test(raw) || /[\x00-\x1f\\?#]/.test(raw)) return;
+        const url = new URL(raw);
+        const last = decodeURIComponent(url.pathname.split('/').at(-1));
+        if (last && !/[%/\\?#\x00-\x1f]/.test(last)) return url;
+    } catch { /* Incomplete input or invalid path encoding. */ }
+}
+function message(text, notice = false) {
+    $('problem').hidden = !text;
+    $('problem').classList.toggle('notice', notice);
+    $('problem').textContent = text || '';
+}
+function validateLink(required = false) {
+    const url = destination();
+    const invalid = !url && (required || Boolean($('url').value));
+    $('url').setAttribute('aria-invalid', String(invalid));
+    $('origin').classList.toggle('invalid', invalid);
+    $('origin').textContent = url ? '即将访问 ' + url.origin : invalid
+        ? '请输入 HTTPS 房间链接，去掉凭据、参数和片段。' : '请使用你信任的 HTTPS 会议链接';
+    message();
+    return url;
+}
+$('url').oninput = () => validateLink();
+$('name').oninput = () => {
+    $('name').removeAttribute('aria-invalid');
+    $('initial').textContent = Array.from($('name').value.trim())[0] || '';
+    if (!$('initial').textContent) icon($('initial'), 'user');
+    message();
+};
+function savedRooms() {
+    try {
+        const rooms = JSON.parse(localStorage.rooms || '[]');
+        return rooms.filter(r => typeof r?.name === 'string' && /^https:\/\/[^/@?#\\\s]+\/[a-zA-Z0-9_-]{1,48}$/.test(r.href)
+            && URL.canParse(r.href)).slice(0, 6);
+    } catch { return []; }
+}
 function recent() {
-    const saved = JSON.parse(localStorage.rooms || '[]');
+    const saved = savedRooms();
     $('recent').replaceChildren();
-    $('clear').disabled = !saved.length;
-    if (!saved.length) $('recent').textContent = '尚未记住房间';
+    $('clear').hidden = !saved.length;
+    if (!saved.length) $('recent').append(element('p', '暂无记录'));
     for (const { href, name } of saved) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = decodeURIComponent(new URL(href).pathname.slice(1));
-        const site = document.createElement('small');
-        site.textContent = new URL(href).origin;
-        button.append(site);
+        const url = new URL(href);
+        const button = element('button', url.pathname.slice(1));
+        button.append(element('small', url.origin));
         button.onclick = () => {
-            $('url').value = href; $('name').value = name; $('url').oninput(); $('name').focus();
+            $('url').value = href;
+            $('name').value = name;
+            validateLink();
+            $('name').oninput();
+            $('name').focus();
         };
         $('recent').append(button);
     }
 }
-$('clear').onclick = () => { localStorage.removeItem('rooms'); recent(); };
+$('clear').onclick = () => {
+    localStorage.removeItem('rooms');
+    recent();
+    $('url').focus();
+};
 recent();
-$('url').oninput = () => {
-    try {
-        const u = new URL($('url').value);
-        if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) throw Error();
-        $('origin').textContent = '即将访问  ' + u.origin;
-    } catch { $('origin').textContent = '需要 HTTPS 房间地址，请去掉凭据和参数'; }
-};
-form.onsubmit = event => {
+$('join').onsubmit = event => {
     event.preventDefault();
-    release('audio'); release('video');
-    api.open($('url').value, $('name').value, {
-        remember: $('remember').checked,
-        devices: Object.fromEntries(Object.keys(labels).map(key => [key,$(key).selectedOptions[0]?.value ? $(key).selectedOptions[0].text : '']))
-    });
+    const url = validateLink(true);
+    if (!url) return $('url').focus();
+    const name = $('name').value;
+    if (!name.trim() || /[\x00-\x1f\\?#]/.test(name)) {
+        $('name').setAttribute('aria-invalid', 'true');
+        message('请填写昵称，去掉反斜杠、问号和井号。');
+        return $('name').focus();
+    }
+    const devices = Object.fromEntries(Object.keys(labels).map(key => [key,
+        $(key).value ? $(key).selectedOptions[0].text : '']));
+    prepare(false);
+    $('roomName').textContent = decodeURIComponent(url.pathname.split('/').at(-1));
+    $('roomName').title = url.origin;
+    $('site').textContent = url.origin;
+    api.open(url.href, name, { remember: $('remember').checked, devices });
 };
+
+// The web view renders its own meeting toolbar, authentication, participants
+// and chat. Do not overlay it with DOM popovers or a second in-call toolbar.
+const nav = document.querySelector('nav');
+const panels = {
+    tools: ['more', '更多操作'], share: ['sharePane', '独立共享'], mixer: ['mixPane', '混音与观看'],
+    settings: ['devicePane', '设备设置'], metrics: ['statPane', '接收统计'], keyHelp: ['keys', '键盘快捷键'],
+    help: ['waiting', '入会帮助'], leave: ['confirmPane', '退出全部会议？'], reconnect: ['confirmPane', '重新连接？']
+};
+let panel, hideTimer;
 function layout() {
-    if (active) api.layout(Math.ceil(document.querySelector('nav').getBoundingClientRect().bottom)+8, !$('drawer').hidden);
+    if (active) api.layout(Math.ceil(nav.getBoundingClientRect().bottom), Boolean(panel));
 }
-new ResizeObserver(layout).observe(document.querySelector('nav'));
+new ResizeObserver(layout).observe(nav);
 window.onresize = layout;
-$('tools').onclick = () => {
-    $('drawer').hidden = !$('drawer').hidden;
-    if ($('drawer').hidden) $('tools').focus();
-    $('tools').setAttribute('aria-expanded', String(!$('drawer').hidden));
-    layout();
-};
-for (const key of ['mic','camera','people','chat','invite','retry']) $(key).onclick = () => api.action(key);
-$('quality').onchange = () => { $('custom').hidden = $('quality').value !== 'custom'; };
-$('share').onclick = () => {
-    if ($('drawer').hidden) $('tools').click();
-    $('quality').closest('details').open = true;
-    $('quality').focus();
-};
-$('launch').onclick = () => {
-    api.share({mode:$('quality').value,width:$('width').value,height:$('height').value,
-        fps:$('fps').value,tone:$('tone').checked});
-    $('tone').checked = false;
-};
-for (const key of ['gain','shareGain']) {
-    $(key).oninput = () => { $(key+'Value').value = $(key).value+'%'; };
-    $(key).onchange = () => api.action(key, Number($(key).value)/100);
+function wake() {
+    clearTimeout(hideTimer);
+    $('call').classList.remove('quiet');
+    if (joined && !panel && $('stop').hidden) {
+        hideTimer = setTimeout(() => {
+            if (!nav.matches(':hover, :focus-within')) $('call').classList.add('quiet');
+        }, 4000);
+    }
 }
+for (const type of ['pointerenter','pointerleave','focusin','focusout']) nav.addEventListener(type, wake);
+$('bar').addEventListener('pointerenter', wake);
+
+function showPanel(next, restore = true) {
+    const old = panel;
+    if (old === 'share' && old !== next) {
+        changing = false;
+        $('tone').checked = $('diagnostic').open = false;
+    }
+    panel = next;
+    wake();
+    for (const key of Object.keys(panels)) $(key).setAttribute('aria-expanded', String(key === next));
+    $('drawer').hidden = !next;
+    if (next) {
+        const [section, title] = panels[next];
+        for (const child of $('panes').children) child.hidden = child.id !== section;
+        $('previous').hidden = !['settings', 'metrics', 'keyHelp', 'reconnect'].includes(next);
+        $('panelTitle').textContent = title;
+        $('panes').scrollTop = 0;
+        if (next === 'settings') api.action('devices');
+        if (section === 'confirmPane') {
+            const leaving = next === 'leave';
+            $('question').textContent = leaving
+                ? '主会议和共享访客都会关闭。其他参会者可以继续会议。'
+                : '当前会议和共享访客会关闭，你可能需要重新验证身份。';
+            $('confirm').textContent = leaving ? '退出全部' : '重新连接';
+            $('cancel').focus();
+        } else $('panelTitle').focus();
+    } else if (restore && old) {
+        const trigger = $(old);
+        (trigger.disabled || !trigger.getClientRects().length ? $('tools') : trigger).focus();
+    }
+    layout();
+}
+for (const key of Object.keys(panels)) {
+    $(key).setAttribute('aria-controls', 'drawer');
+    $(key).onclick = () => showPanel(panel === key ? null : key);
+}
+$('close').onclick = $('continue').onclick = () => showPanel(null);
+$('previous').onclick = () => showPanel('tools');
+$('cancel').onclick = () => showPanel(panel === 'reconnect' ? 'tools' : null);
+$('confirm').onclick = () => {
+    if (panel === 'leave') api.leave();
+    if (panel === 'reconnect') api.action('retry');
+    showPanel(null);
+};
+$('retry').onclick = () => api.action('retry');
+for (const key of ['mic','camera','people','chat','invite']) {
+    $(key).onclick = () => {
+        if (['people','chat','invite'].includes(key)) showPanel(null);
+        api.action(key);
+    };
+}
+window.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Escape') {
+        if (!active && !$('setup').hidden) prepare(false);
+        else if (panel) showPanel($('previous').hidden ? null : 'tools');
+        return;
+    }
+    if (!active || event.target.matches('input, select, textarea, [contenteditable]')) return;
+    if (panel === 'leave' || panel === 'reconnect') return;
+    const key = { m:'mic', v:'camera', p:'people', c:'chat', d:'share', '?':'keyHelp' }[event.key.toLowerCase()];
+    if (key && !$(key).disabled) {
+        event.preventDefault();
+        wake();
+        $(key).click();
+    }
+});
+
+// The target profile is a request. Only the bridge can report actual capture
+// and receive measurements. Opening the guest is not proof of capture.
+let changing = false, capability = {};
+function quality() {
+    const source = $('source').value;
+    const video = source !== 'audio';
+    const custom = video && $('quality').value === 'custom';
+    $('preset').hidden = $('quality').disabled = !video;
+    $('custom').hidden = $('target').hidden = !custom;
+    for (const key of ['width','height','fps']) $(key).disabled = !custom;
+    $('diagnostic').hidden = source !== 'video';
+    if ($('diagnostic').hidden) {
+        $('diagnostic').open = false;
+        $('tone').checked = false;
+    }
+    $('scope').textContent = (video ? '所选屏幕的所有窗口和通知都将可见。' : '')
+        + (source !== 'video' ? capability.scope || '' : '');
+    $('audioReason').hidden = !capability.reason;
+    $('audioReason').textContent = capability.reason || '';
+}
+$('quality').onchange = $('source').onchange = quality;
+quality();
+function shareForm(sharing) {
+    $('guest').hidden = !sharing;
+    $('shareOptions').hidden = sharing && !changing;
+    $('restart').hidden = !changing;
+    $('reselect').textContent = changing ? '取消重选' : '重新选择';
+    $('launch').textContent = changing ? '停止当前共享并重新加入' : sharing ? '返回共享访客' : '打开共享访客';
+}
+$('reselect').onclick = () => {
+    changing = !changing;
+    shareForm(true);
+    if (changing) $('source').focus();
+};
+$('shareForm').onsubmit = event => {
+    event.preventDefault();
+    if (!joined) return;
+    const video = $('source').value !== 'audio';
+    const systemAudio = $('source').value !== 'video';
+    const options = { video, systemAudio, mode:video ? $('quality').value : 'balanced',
+        width:$('width').value, height:$('height').value, fps:$('fps').value,
+        tone:!systemAudio && $('diagnostic').open && $('tone').checked };
+    if (changing) {
+        api.action('reselect', options);
+        changing = false;
+        shareForm(true);
+    } else api.share(options);
+    $('tone').checked = false;
+    $('diagnostic').open = false;
+    $('panes').scrollTop = 0;
+};
+$('diagnostic').ontoggle = () => { if (!$('diagnostic').open) $('tone').checked = false; };
+$('stop').onclick = () => api.stop();
 $('duck').checked = localStorage.duck === 'true';
 $('duck').onchange = () => {
     localStorage.duck = String($('duck').checked);
-    api.action('duck',$('duck').checked);
+    api.action('duck', $('duck').checked);
 };
-$('stop').onclick = api.stop;
-$('leave').onclick = api.leave;
-api.onState((inCall, message) => {
-    active = inCall;
-    window.scrollTo(0,0);
-    $('lobby').hidden = active;
-    $('call').hidden = !active;
-    document.body.classList.toggle('active', active);
-    $('status').textContent = message;
-    if (!active) {
-        joined = false;
-        signature = '';
-        $('stats').replaceChildren();
-        $('roomName').textContent = '';
-        for (const key of ['mic','camera','people','chat','share']) $(key).disabled = true;
-        $('stop').hidden = true;
-        $('devices').replaceChildren();
-        $('tone').checked = false;
-        $('gain').value = $('shareGain').value = 100;
-        $('gain').oninput(); $('shareGain').oninput();
-        $('mix').replaceChildren();
-        $('drawer').hidden = true;
-        $('tools').setAttribute('aria-expanded','false');
-        $('url').focus();
-    }
-    layout();
-});
-api.onMedia(data => {
-    if (!active) return;
-    $('roomName').textContent = data.room;
-    $('roomName').title = data.room;
-    $('connection').textContent = data.joined ? '在线 · ' + data.members.length + ' 位远端成员' : '等待入会或网络恢复';
-    $('status').textContent = data.message;
-    if (!data.joined) {
-        $('devices').replaceChildren();
-        $('stats').replaceChildren();
-    }
-    for (const [key,label] of [['mic','麦克风'],['camera','摄像头']]) {
-        $(key).disabled = !data.joined;
-        $(key).textContent = label + (data.joined ? data[key] ? '已开' : '已关' : '待入会');
-        $(key).setAttribute('aria-pressed',String(Boolean(data[key])));
-    }
-    $('share').disabled = $('people').disabled = $('chat').disabled = !data.joined;
-    $('stop').hidden = !data.sharing;
-    if (data.joined && !joined && data.recent) {
-        localStorage.rooms = JSON.stringify([data.recent,...JSON.parse(localStorage.rooms || '[]').filter(r => r.href !== data.recent.href)].slice(0,6));
-        recent();
-    }
-    joined = data.joined;
-    renderMedia(data);
-});
-const confirmed = { gain:100,shareGain:100 };
+const confirmed = { gain:100, shareGain:100 };
+// Mute a single route without touching conference mute, other routes or the
+// listener's previous setting. Keep the slider usable while it is at zero.
+function addMute(input, title) {
+    const label = input.closest('label');
+    const row = element('div', '', 'volume');
+    label.before(row);
+    const button = element('button');
+    button.type = 'button';
+    row.append(button, label);
+    const update = () => {
+        const muted = input.value === '0';
+        button.disabled = input.disabled;
+        button.setAttribute('aria-pressed', String(muted));
+        icon(button, muted ? 'volume-off' : 'volume-up', (muted ? '恢复音量 ' : '静音 ') + title);
+    };
+    button.onclick = () => {
+        if (input.value !== '0') {
+            input.dataset.restore = input.value;
+            input.value = '0';
+        } else input.value = input.dataset.restore || '100';
+        input.dispatchEvent(new Event('input'));
+        input.dispatchEvent(new Event('change'));
+    };
+    update();
+    return update;
+}
+const syncMute = {
+    gain: addMute($('gain'), '我的麦克风发送'),
+    shareGain: addMute($('shareGain'), '我的共享发送')
+};
+function setGain(key, value) {
+    $(key).value = value;
+    $(key + 'Value').value = $(key).value + '%';
+    syncMute[key]();
+}
+for (const key of Object.keys(confirmed)) {
+    $(key).oninput = () => setGain(key, $(key).value);
+    $(key).onchange = () => api.action(key, Number($(key).value) / 100);
+}
 api.onRejected(key => {
-    if (key === 'gain' || key === 'shareGain') {
-        $(key).value = confirmed[key]; $(key).oninput();
+    if (Object.hasOwn(confirmed, key)) setGain(key, confirmed[key]);
+    if (key === 'device') api.action('devices');
+    if (key === 'devices') $('devices').textContent = '设备读取失败，请重试。';
+});
+$('refresh').onclick = () => api.action('devices');
+api.onDevices(devices => {
+    if (!joined) return;
+    $('devices').replaceChildren();
+    $('deviceHelp').hidden = Object.keys(labels).every(kind => devices.some(d => d.kind === kind && d.label));
+    for (const [kind, title] of Object.entries(labels)) {
+        const label = element('label', title);
+        const select = element('select');
+        const found = devices.filter(d => d.kind === kind && d.id);
+        select.disabled = !found.length;
+        select.add(new Option(found.length ? '选择设备' : '暂无可用设备', ''));
+        found.forEach((d, i) => select.add(new Option(d.label || title + (i + 1), d.id)));
+        select.onchange = () => select.value && api.action('device', { kind, id:select.value });
+        label.append(select);
+        $('devices').append(label);
     }
 });
-let signature = '';
-function renderMedia(data) {
-    $('launch').textContent = data.sharing ? '返回共享访客' : '打开共享访客';
-    $('launch').disabled = !data.joined;
-    $('shareLevel').hidden = !data.shareAudio;
-    $('gain').disabled = !data.mic;
-    if (!data.sharing) confirmed.shareGain = 100;
-    if (Number.isFinite(data.micGain)) confirmed.gain = Math.round(data.micGain * 100);
-    if (Number.isFinite(data.guestGain)) confirmed.shareGain = Math.round(data.guestGain * 100);
-    for (const kind of ['gain','shareGain']) {
-        if (document.activeElement !== $(kind) && $(kind).value !== String(confirmed[kind])) {
-            $(kind).value = confirmed[kind]; $(kind).oninput();
-        }
+
+let signature = '', localEndpoint;
+const playback = new Map();
+function receiveControl(member, title, type, saved) {
+    const label = element('label', type);
+    const input = element('input');
+    input.type = 'range';
+    input.min = '0';
+    input.max = '100';
+    input.dataset.source = member.id;
+    input.value = saved?.input.value ?? '100';
+    if (saved?.input.dataset.restore) input.dataset.restore = saved.input.dataset.restore;
+    input.setAttribute('aria-label', title + ' ' + type);
+    const value = element('output');
+    label.append(value, input);
+    const sync = addMute(input, input.getAttribute('aria-label'));
+    function display() {
+        value.value = input.value + '%';
+        sync();
     }
-    $('shortcuts').textContent = data.keys || '';
-    if (data.joined && $('duck').checked) api.action('duck',true);
-    const members = data.members.filter(p => p.id !== data.self);
+    display();
+    input.oninput = () => {
+        display();
+        api.action('receive', { id:member.id, value:Number(input.value) / 100 });
+    };
+    playback.set(member.id, { input, display });
+    return label.parentElement;
+}
+
+function renderTracks(data) {
+    const members = data.members.filter(m => m.id !== data.self);
     const owners = data.owners || {};
-    function title(id) {
-        const person = members.find(m => m.id === id);
-        return (person?.name || '未命名') + ' · ' + String(id).slice(-6);
+    const ownerOf = id => Object.hasOwn(owners, id) ? owners[id] : undefined;
+    function title(id, heading) {
+        const member = members.find(m => m.id === id);
+        const name = member?.name || '未命名';
+        const duplicate = !member || members.some(m => m.id !== id && m.name === name);
+        if (heading) {
+            const strong = element('strong', name);
+            strong.dir = 'auto';
+            strong.title = id;
+            heading.append(strong);
+            if (duplicate) heading.append(element('span', id, 'tag'));
+        }
+        return duplicate ? name + '（' + id + '）' : name;
     }
-    const next = JSON.stringify([members,owners,data.id]);
+    const next = JSON.stringify([data.id, members.map(m => [m.id, m.name, m.screen, ownerOf(m.id)])]);
     if (signature !== next) {
         signature = next;
-        const saved = new Map([...$('mix').querySelectorAll('input')].map(el => [el.dataset.source,el.value]));
+        const focus = document.activeElement;
+        const saved = localEndpoint === data.id ? new Map(playback) : new Map();
+        playback.clear();
+        localEndpoint = data.id;
         $('mix').replaceChildren();
+        // Pair only mutually confirmed endpoints, even for identical display names.
+        const groups = new Map();
         for (const member of members) {
-            const owner = Object.hasOwn(owners,member.id) ? owners[member.id] : '';
-            const item = document.createElement('article');
-            item.textContent = title(owner || member.id) + (owner ? ' 的共享' : '');
-            if (owner) {
-                const source = document.createElement('small');
-                source.textContent = '来源 · ' + String(member.id).slice(-6);
-                item.append(source);
-            }
-            const label = document.createElement('label');
-            label.textContent = owner ? '共享声' : member.screen ? '未绑定 · 合并音频' : '人声';
-            const input = document.createElement('input');
-            input.type = 'range'; input.min = '0'; input.max = '100';
-            input.dataset.source = member.id;
-            input.value = saved.get(member.id) ?? '100';
-            const value = document.createElement('output');
-            value.value = input.value+'%';
-            input.oninput = () => {
-                value.value = input.value+'%';
-                api.action('receive',{id:member.id,value:Number(input.value)/100});
-            };
-            label.append(' ',value,input);
-            item.append(label);
-            if (member.screen) {
-                for (const [key,text] of [['watch','查看与缩放'],['pop','画中画']]) {
-                    const button = document.createElement('button');
-                    button.textContent = text;
-                    button.onclick = () => api.action(key,member.id);
+            const id = ownerOf(member.id) || member.id;
+            if (!groups.has(id)) groups.set(id, []);
+            groups.get(id).push(member);
+        }
+        if (!groups.size) $('mix').append(element('p', '暂无其他成员。'));
+        for (const [id, tracks] of groups) {
+            const item = element('article');
+            const heading = element('div', '', 'row');
+            title(id, heading);
+            heading.prepend(element('span', Array.from(heading.firstChild.textContent)[0], 'avatar'));
+            item.append(heading);
+            $('mix').append(item);
+            for (const member of tracks.sort((a,b) => Number(b.id === id) - Number(a.id === id))) {
+                const type = ownerOf(member.id) ? '共享声' : member.screen ? '合并音频' : '人声';
+                item.append(receiveControl(member, title(id), type, saved.get(member.id)));
+                const { input } = playback.get(member.id);
+                if (focus?.dataset.source === member.id) input.focus({ preventScroll:true });
+                if (!member.screen) continue;
+                for (const [key, text, glyph] of [['watch','查看与缩放','screenshare'],['pop','画中画','pip']]) {
+                    const button = element('button', text);
+                    icon(button, glyph);
+                    button.setAttribute('aria-label', title(id) + ' ' + text);
+                    button.onclick = () => {
+                        if (innerWidth < 850) showPanel(null);
+                        api.action(key, member.id);
+                    };
                     item.append(button);
                 }
             }
-            $('mix').append(item);
         }
     }
-    const format = (n,unit) => Number.isFinite(n) ? n+unit : '—';
+    // Newer bridges report the chosen local level (not the ducked element
+    // volume). An old bridge omits receive, so keep that slider's local value.
+    for (const { id, receive } of members) {
+        if (!Number.isFinite(receive) || receive < 0 || receive > 1) continue;
+        const { input, display } = playback.get(id);
+        if (!input.matches(':active') && Number(input.value) !== Math.round(receive * 100)) {
+            input.value = Math.round(receive * 100);
+            display();
+        }
+    }
+    const format = (n, unit) => Number.isFinite(n) ? n + unit : '—';
     $('stats').replaceChildren(...(data.stats || []).map(s => {
-        const line = document.createElement('article');
-        const kind = {desktop:'屏幕',audio:'声音',camera:'摄像头',video:'视频'}[s.type] || '媒体';
-        line.textContent = title(s.id)+' / '+kind;
-        const info = document.createElement('small');
-        info.textContent = [s.width && s.height ? s.width+' × '+s.height : '',format(s.fps,' fps'),
-            format(s.kbps,' kbps'),'累计丢包 '+format(s.lost,''),'连接往返 '+format(s.rtt,' ms')].filter(Boolean).join(' · ');
-        line.append(info);
+        const kind = { desktop:'屏幕', audio:'声音', camera:'摄像头', video:'视频' }[s.type] || '媒体';
+        const owner = ownerOf(s.id);
+        const heading = element('div', '', 'row');
+        title(owner || s.id, heading);
+        heading.append(element('span', owner && s.type === 'audio' ? '共享声音' : kind, 'tag'));
+        const line = element('article');
+        const fields = element('dl');
+        const add = (label, value) => fields.append(element('dt', label), element('dd', value));
+        if (s.type !== 'audio') {
+            add('分辨率', s.width && s.height ? s.width + ' × ' + s.height : '—');
+            add('帧率', format(s.fps, ' fps'));
+        }
+        add('接收码率', format(s.kbps, ' kbps'));
+        add('累计丢包', format(s.lost, ''));
+        add('连接往返', format(s.rtt, ' ms'));
+        line.append(heading, fields);
         return line;
     }));
     if (!$('stats').childElementCount) $('stats').textContent = '等待接收数据';
 }
-$('refresh').onclick = () => api.action('devices');
-api.onDevices(devices => {
-    $('devices').replaceChildren();
-    for (const [kind,title] of Object.entries(labels)) {
-        const label = document.createElement('label'), select = document.createElement('select');
-        label.textContent = title;
-        select.add(new Option('选择设备',''));
-        for (const d of devices.filter(d => d.kind === kind && d.id)) select.add(new Option(d.label || title, d.id));
-        select.onchange = () => select.value && api.action('device',{kind,id:select.value});
-        label.append(select); $('devices').append(label);
+
+// Only a negotiated sender can indicate outbound media. A running capture,
+// an open guest or an attached audio track alone says nothing about delivery.
+function guestStatus(data) {
+    const captured = data.shareCapturing === true;
+    const audio = data.shareAudio === true;
+    const blocked = data.shareAudioBlocked === true && Boolean(audio || data.captureError);
+    const videoSending = captured && data.screenSender === true;
+    const audioSending = audio && !blocked && data.shareAudioSender === true;
+    function direction(sender, hasSource) {
+        if (!hasSource) return '未采集';
+        if (sender === true) return '已启用发送';
+        return sender === false ? '仅本机采集，未发送' : '已采集，发送状态未知';
     }
+    const screenText = direction(data.screenSender, captured);
+    const audioText = blocked ? '已阻止发送' : direction(data.shareAudioSender, audio);
+    $('share').classList.toggle('live', Boolean(data.sharing && (videoSending || audioSending)));
+    $('share').classList.toggle('pending', Boolean(data.sharing && !videoSending && !audioSending));
+    $('senders').hidden = !(captured || audio || blocked);
+    $('screenState').textContent = screenText;
+    $('audioState').textContent = audioText;
+    $('screenState').className = videoSending ? 'enabled' : captured ? 'warning' : '';
+    $('audioState').className = audioSending ? 'enabled' : blocked || audio ? 'warning' : '';
+    $('senderHint').hidden = !blocked && !videoSending && !audioSending;
+    $('senderHint').textContent = blocked ? '会议禁止发送共享声音。' : '请让接收方确认实际效果。';
+    $('mode').textContent = data.shareMode || '';
+    $('guestState').textContent = data.message || '';
+    $('captureError').hidden = !data.captureError;
+    $('captureError').textContent = data.captureError || '';
+    const canAdjust = audio && !blocked && data.shareGainAvailable === true;
+    $('shareLevel').parentElement.hidden = $('shareLevel').hidden = !data.sharing || !(audio || blocked);
+    $('shareGain').disabled = !data.sharing || !canAdjust;
+    const reason = blocked ? $('senderHint').textContent
+        : !canAdjust ? '共享音轨暂不支持调节。' : !audioSending ? audioText + '。' : '';
+    $('shareHint').hidden = $('shareLevel').hidden || !reason;
+    $('shareHint').textContent = reason;
+    if (captured || audio) return [captured && '画面' + screenText, audio && '声音' + audioText].filter(Boolean).join('，');
+}
+
+function controls(data) {
+    for (const key of ['mic','camera','share','mixer','people','chat','settings','metrics','launch']) {
+        $(key).disabled = !joined;
+    }
+    for (const [key, label, on, off] of [['mic','麦克风','mic','mic-slash'],['camera','摄像头','video','video-off']]) {
+        const enabled = joined && Boolean(data[key]);
+        $(key).setAttribute('aria-pressed', String(enabled));
+        icon($(key), enabled ? on : off, (enabled ? '关闭' : '开启') + label);
+    }
+    $('call').classList.toggle('online', joined);
+    $('phase').textContent = joined ? '已入会' : wasOnline ? '已断开' : '等待入会';
+    $('retry').hidden = joined;
+    $('help').hidden = joined || wasOnline;
+    if (!data.sharing) changing = false;
+    if (!joined) $('source').value = 'video';
+    capability = data.systemAudioCapability || {};
+    for (const option of $('source').options) {
+        option.disabled = option.value !== 'video' && !capability.available;
+    }
+    if (!capability.available) $('source').value = 'video';
+    quality();
+    shareForm(Boolean(data.sharing));
+    $('stop').hidden = !data.sharing;
+    const outbound = guestStatus(data);
+    $('gain').disabled = !data.mic || data.micGainAvailable === false;
+    $('gainHint').hidden = !$('gain').disabled;
+    $('gainHint').textContent = data.mic ? '音轨未就绪或当前音效不支持调节。' : '开启麦克风后可调节。';
+    $('shortcuts').textContent = data.keys || '';
+    $('connection').textContent = joined
+        ? data.members.filter(m => m.id !== data.self).length + ' 个远端连接'
+        : '未连接到会议，检查网络或重新登录。';
+    if (!joined) {
+        $('devices').replaceChildren();
+        $('stats').replaceChildren();
+        $('mix').replaceChildren();
+        playback.clear();
+        signature = '';
+        $('tone').checked = false;
+        $('diagnostic').open = false;
+    }
+    for (const [key, gain] of [['gain', data.micGain], ['shareGain', data.guestGain]]) {
+        if (!joined || (key === 'shareGain' && !data.sharing)) {
+            confirmed[key] = 100;
+            delete $(key).dataset.restore;
+        } else if (Number.isFinite(gain)) confirmed[key] = Math.round(gain * 100);
+        if (!joined || !$(key).matches(':active')) setGain(key, confirmed[key]);
+    }
+    return outbound;
+}
+
+let feedbackUntil = 0;
+function status(text) {
+    if ($('status').textContent === text) return;
+    $('status').title = $('status').textContent = text;
+}
+api.onState((inCall, text) => {
+    const entering = !active && inCall;
+    active = inCall;
+    $('lobby').hidden = active;
+    $('call').hidden = !active;
+    document.body.classList.toggle('active', active);
+    if (!active || entering) {
+        feedbackUntil = 0;
+        joined = wasOnline = false;
+        controls({});
+        showPanel(null, false);
+        window.scrollTo(0, 0);
+    }
+    if (!active) {
+        const left = text === '会议窗口已关闭';
+        message(left ? '你已离开会议' : text, left);
+        $('url').focus();
+        return;
+    }
+    if (/失败|不可用|无法|已复制|请打开|请检查/.test(text)) feedbackUntil = performance.now() + 4000;
+    status(entering && !feedbackUntil ? '请在会议页登录或以访客身份加入。' : text);
 });
-
-$('platform').textContent = navigator.platform.startsWith('Win')
-    ? 'Windows · 未验证 WASAPI 进程树排除，系统回环已禁用。切换输出后须重新测量。'
-    : 'Linux · 仅在专用 PipeWire 路由中验证。缺少会议播放隔离证据，系统回环已禁用。';
-
-window.addEventListener('keydown',event => {
-    if (event.key === 'Escape' && active && !$('drawer').hidden && !event.defaultPrevented) {
-        $('tools').click();
+api.onMedia(data => {
+    if (!active) return;
+    const sharedBefore = !$('stop').hidden;
+    const changed = joined !== data.joined || sharedBefore !== Boolean(data.sharing);
+    if (data.joined && !joined) {
+        if (data.recent) {
+            const others = savedRooms().filter(r => r.href !== data.recent.href);
+            localStorage.rooms = JSON.stringify([data.recent, ...others].slice(0, 6));
+            recent();
+        }
+        if ($('duck').checked) api.action('duck', true);
     }
+    joined = data.joined;
+    wasOnline ||= joined;
+    if (data.room) $('site').textContent = $('roomName').title = data.room;
+    const outbound = controls(data);
+    if (changed) {
+        feedbackUntil = 0;
+        if (panel && ($(panel).disabled || $(panel).hidden)) showPanel(null);
+        wake();
+    }
+    if (joined) renderTracks(data);
+    let text = data.message || (joined ? '' : wasOnline ? '可在网页重新加入。' : '请在会议页登录或以访客身份加入。');
+    if (data.sharing && outbound) text = outbound;
+    if (data.desktop || data.primaryScreen) text = '请在会议页停止主端共享。' + (data.sharing ? text : '');
+    if (performance.now() >= feedbackUntil) status(text);
 });

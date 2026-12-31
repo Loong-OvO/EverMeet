@@ -3,10 +3,14 @@ productName: Jitsi Plus
 asar: true
 files:
   - app/**/*
+  - "!app/capture/windows.cs"
   - package.json
 artifactName: Jitsi-Plus-${version}-${arch}.${ext}
 win:
   target: nsis
+  extraResources:
+    - from: out/native/PlusLoopback.exe
+      to: native/PlusLoopback.exe
 nsis:
   oneClick: true
   perMachine: false

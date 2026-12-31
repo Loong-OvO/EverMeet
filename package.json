@@ -6,6 +6,8 @@
   "author": "Jitsi Plus contributors",
   "main": "app/main.cjs",
   "scripts": {
+    "build:wasapi": "node scripts/build-wasapi.cjs",
+    "prestart": "npm run build:wasapi",
     "start": "electron .",
     "test": "node --test test/*.test.cjs",
     "smoke": "electron . --smoke"

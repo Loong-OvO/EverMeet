@@ -17,7 +17,7 @@ test('independent guest joins the same room with safe fragment values', () => {
     const share = new URL(address(target, true));
     assert.equal(main.pathname, share.pathname);
     const config = new URLSearchParams(share.hash.slice(1));
-    assert.equal(JSON.parse(config.get('userInfo.displayName')), target.name + ' · 共享');
+    assert.equal(JSON.parse(config.get('userInfo.displayName')), target.name + '（共享）');
     assert.equal(config.get('config.startSilent'), 'true');
     assert.equal(main.hash.includes('startSilent'), false);
     assert.equal(share.search, '');

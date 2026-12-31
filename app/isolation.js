@@ -50,7 +50,7 @@ else {
                 mono:'声道串扰过高。',
                 clear:'本段未检测到超限回送。'
             }[report.result] + (report.leak == null ? '' : ' 回放标记 ' + report.leak + ' dB，串扰 ' + report.crossed + ' dB。')
-                + ' 系统声仍锁定。';
+                + ' 结果仅适用于这段录音。';
         } catch { summary.textContent = '请选择 1–30 秒内的双声道 WAV，最大 12 MB。'; }
         finally { file.value = ''; }
     };

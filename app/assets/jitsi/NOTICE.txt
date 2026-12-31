@@ -1,0 +1,10 @@
+Jitsi Meet • https://github.com/jitsi/jitsi-meet
+Revision 4e71bbc5ab578931ce6eac9ef471a9069b8b05af
+Copyright 2015 Atlassian Pty Ltd and Jitsi Meet contributors
+Apache License 2.0. See LICENSE.txt, including the original MIT notice.
+
+This directory distributes images/welcome-background.png and selected
+react/features/base/icons/svg/*.svg from that revision, unchanged.
+Jitsi Plus adapts the web design tokens, welcome and premeeting layouts,
+toolbox and panel interactions in its own desktop interface.
+Jitsi Plus is an independent client and is not endorsed by Jitsi.

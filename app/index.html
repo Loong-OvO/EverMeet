@@ -1,81 +1,216 @@
 <!doctype html>
 <html lang="zh-CN">
+<head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; media-src blob:; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src blob:; form-action 'none'; base-uri 'none'">
 <title>Jitsi Plus</title>
 <link rel="stylesheet" href="style.css">
+</head>
+<body>
 <main>
-<header><b><i>＋</i> Jitsi Plus</b><span id="clock">本地设备</span></header>
-<div id="lobby">
-<form>
-<h1>加入会议</h1>
-<label>会议链接<input required type="url" placeholder="https://meet.example.org/Room" id="url" autocomplete="off"></label>
-<small id="origin">仅访问你信任的 HTTPS 会议站点</small>
-<label>你的昵称<input required maxlength="48" id="name" autocomplete="off" placeholder="参会时显示"></label>
-<label class="check"><input type="checkbox" id="remember">在本机记住普通房间路径及昵称</label>
-<button id="joinNow" class="accent wide">进入等候与登录页 →</button>
-<p>默认关闭麦克风与摄像头。主持人可在会议页登录，访客按房间规则入会。</p>
-<div class="row"><strong>最近房间</strong><button type="button" id="clear">清除</button></div>
-<div id="recent"></div>
-</form>
-<aside>
-<h2>会前检查</h2>
-<video muted playsinline autoplay id="preview"></video>
-<meter min="0" max="1" value="0" aria-label="麦克风电平" id="level"></meter>
-<div class="row"><button id="micTest">测试麦克风</button><button id="camTest">预览摄像头</button></div>
-<label>麦克风<select id="audioinput"></select></label>
-<label>摄像头<select id="videoinput"></select></label>
-<label>扬声器<select id="audiooutput"></select></label>
-<button id="listen">播放提示音</button>
-<small id="check">点击检查时请求权限，进入会议即释放设备。</small>
-<details id="isolation"><summary>检查回送样本</summary>
-<p id="platform"></p>
-<p>仅分析离线合成样本。桌面源左右同时播放 440 / 880 Hz，会议输出单独播放 1370 Hz。导入采集端的双声道 WAV。文件只在本机分析。</p>
-<label>选择标定样本<input type="file" id="sample" accept=".wav"></label>
-<small id="result" role="status"></small></details>
-</aside>
-</div>
-<section hidden id="call">
-<nav>
-<button id="mic" aria-keyshortcuts="Control+Shift+M" disabled>麦克风</button><button id="camera" disabled>摄像头</button>
-<button id="people">成员</button><button id="chat">聊天</button><button id="invite">邀请</button>
-<button id="share" class="accent">共享</button><button id="stop" aria-keyshortcuts="Control+Shift+X" hidden>停止共享</button>
-<button id="tools" aria-expanded="false">控制台</button><button id="leave">离会</button>
-</nav>
-<div id="drawer" hidden>
-<h2 id="roomName"></h2>
-<p id="connection"></p>
-<button id="retry">重新连接</button><p id="keyHelp">按 Esc 可收起控制台</p>
-<details><summary>切换会议设备</summary><button id="refresh">读取会议设备</button><div id="devices"></div></details>
-<details open><summary>共享整屏</summary>
-<label>画质目标<select id="quality">
-<option value="document">文档 · 1440p / 8 帧</option>
-<option value="balanced" selected>均衡 · 1080p / 20 帧</option>
-<option value="cinema">影院 · 1080p / 24 帧</option>
-<option value="game">游戏 · 720p / 60 帧</option>
-<option value="custom">自定义</option></select></label>
-<div id="custom" hidden><label>宽<input type="number" id="width" min="640" max="3840" value="1920"></label>
-<label>高<input type="number" id="height" min="360" max="2160" value="1080"></label>
-<label>帧率<input type="number" id="fps" min="1" max="60" value="20"></label></div>
-<p>仅画面 · 当前无法保证排除会议回放，系统声已关闭。</p>
-<details><summary>声音诊断</summary>
-<label><input type="checkbox" id="tone"> 下次共享附带左右声道测试音</label></details>
-<button class="accent" id="launch">打开共享访客</button>
-<small>访客入会后在其窗口点击共享屏幕。停止时关闭访客。</small>
-</details>
-<details open><summary>混音与观看</summary>
-<label>我的麦克风发送 <output id="gainValue">100%</output><input type="range" min="0" max="200" value="100" id="gain"></label>
-<label id="shareLevel" hidden>我的共享发送 <output id="shareGainValue">100%</output><input type="range" min="0" max="200" value="100" id="shareGain"></label>
-<label><input type="checkbox" id="duck"> 有人说话时压低共享声音</label>
-<div id="mix"></div>
-</details>
-<details><summary>接收统计</summary><div id="stats"></div></details>
-<p>Ctrl + Shift + M 切换麦克风<br>Ctrl + Shift + X 停止共享访客</p>
-<small id="shortcuts"></small>
-</div>
+<section id="lobby" aria-label="会前准备">
+    <header>
+        <div class="brand"><span data-icon="video"></span>Jitsi Plus</div>
+        <button id="prepare" data-icon="gear">检查设备</button>
+        <button id="back" data-icon="arrow-back" hidden>返回首页</button>
+    </header>
+    <div class="welcome">
+        <form id="join" novalidate>
+            <h1>加入会议</h1>
+            <div class="entry">
+                <label>会议链接<input required type="url" placeholder="https://meet.example.org/Room" id="url"
+                    autocomplete="off" spellcheck="false" autofocus aria-describedby="origin"></label>
+                <label>你的昵称<input required maxlength="48" id="name" autocomplete="off" placeholder="你的昵称"></label>
+                <button id="joinNow" class="primary">加入会议</button>
+            </div>
+            <p id="origin" role="status">请使用你信任的 HTTPS 会议链接</p>
+            <p id="problem" role="alert" hidden></p>
+            <label class="check"><input type="checkbox" id="remember">在本机记住房间和昵称</label>
+        </form>
+        <div id="setup" hidden>
+            <div id="monitor">
+                <video muted playsinline autoplay id="preview" hidden></video>
+                <div class="avatar" id="initial" data-icon="user"></div>
+                <div class="previewTools">
+                    <button id="micTest" class="icon" data-icon="mic-slash" aria-pressed="false" aria-label="测试麦克风"></button>
+                    <button id="camTest" class="icon" data-icon="video-off" aria-pressed="false" aria-label="预览摄像头"></button>
+                </div>
+            </div>
+            <p id="check" role="status">入会时停止预览，默认关闭麦克风和摄像头。</p>
+            <div class="deviceGrid">
+                <label>麦克风<select id="audioinput"></select>
+                    <meter min="0" max="1" value="0" aria-label="麦克风电平" id="level"></meter>
+                </label>
+                <label>摄像头<select id="videoinput"></select></label>
+                <label class="speaker">扬声器<select id="audiooutput"></select></label>
+                <button id="listen" data-icon="play">播放测试音</button>
+            </div>
+            <details id="isolation">
+                <summary>检查回送样本</summary>
+                <p id="platform"></p>
+                <p>左右声道分别播放 440 和 880 Hz，会议回放使用 1370 Hz。录音仅在本机分析。</p>
+                <label>选择双声道 WAV<input type="file" id="sample" accept=".wav"></label>
+                <p id="result" role="status"></p>
+            </details>
+        </div>
+    </div>
+    <section id="history" aria-labelledby="recentTitle">
+        <div class="row">
+            <h2 id="recentTitle" data-icon="calendar">最近的会议</h2>
+            <button id="clear" class="plain" hidden>清除记录</button>
+        </div>
+        <div id="recent"></div>
+    </section>
+    <footer id="about"><button class="plain" id="privacy" aria-haspopup="dialog">隐私与许可</button></footer>
+    <dialog id="privacyInfo" aria-labelledby="privacyTitle">
+        <div class="row">
+            <h2 id="privacyTitle">隐私与许可</h2>
+            <button class="icon plain" id="dismiss" data-icon="close-large" aria-label="关闭" autofocus></button>
+        </div>
+        <h3>本机记录</h3>
+        <p>本机最多记住六个房间和昵称，可在首页清除。房间名含敏感信息时请勿勾选。</p>
+        <h3>设备与登录</h3>
+        <p>设备测试只在本机运行。进入会议时会停止测试，会议网站将重新请求权限。请核对会议域名和登录服务地址。</p>
+        <h3>开源资源</h3>
+        <p>背景和图标来自 Jitsi Meet，按 Apache 2.0 许可使用。许可和归属声明随客户端提供。Jitsi Plus 是独立客户端。</p>
+    </dialog>
 </section>
-<p id="status" role="status"></p>
+
+<section hidden id="call" aria-label="会议">
+    <nav aria-label="会议与共享">
+        <div class="brand"><span data-icon="video"></span>Jitsi Plus</div>
+        <span id="roomName" dir="auto"></span>
+        <button id="share" data-icon="screenshare" aria-label="独立共享" aria-keyshortcuts="D" disabled><span>独立共享</span></button>
+        <button id="mixer" data-icon="sliders" aria-label="混音与观看" disabled><span>混音</span></button>
+        <button id="tools" class="icon" data-icon="dots-horizontal" aria-label="更多操作"></button>
+        <button id="leave" class="icon danger" data-icon="hangup" aria-label="退出全部会议"></button>
+    </nav>
+    <aside id="drawer" hidden aria-labelledby="panelTitle">
+        <div class="row drawerHeader">
+            <button class="icon plain" id="previous" data-icon="arrow-back" aria-label="返回更多操作" hidden></button>
+            <h2 id="panelTitle" tabindex="-1"></h2>
+            <button id="close" class="icon plain" data-icon="close-large" aria-label="关闭侧栏"></button>
+        </div>
+        <div id="panes">
+            <section id="more" hidden>
+                <div class="shortcuts" role="group" aria-label="会议快捷操作">
+                    <button id="mic" class="icon" aria-label="麦克风" data-icon="mic-slash" aria-keyshortcuts="M Control+Shift+M" disabled></button>
+                    <button id="camera" class="icon" aria-label="摄像头" data-icon="video-off" aria-keyshortcuts="V" disabled></button>
+                    <button id="people" class="icon" aria-label="成员" data-icon="users" aria-keyshortcuts="P" disabled></button>
+                    <button id="chat" class="icon" aria-label="聊天" data-icon="message" aria-keyshortcuts="C" disabled></button>
+                </div>
+                <button id="invite" data-icon="copy">复制邀请链接</button>
+                <button id="settings" data-icon="gear" disabled>设备设置</button>
+                <button id="metrics" data-icon="performance" disabled>接收统计</button>
+                <button id="keyHelp" data-icon="shortcuts">键盘快捷键</button>
+                <button id="reconnect" data-icon="replay">重新连接</button>
+                <p id="site"></p>
+                <p id="connection"></p>
+            </section>
+            <section id="waiting" hidden>
+                <h3 data-icon="security-on">访客</h3>
+                <p>按网页提示申请加入。若被拒绝，请联系主持人。</p>
+                <h3>主持人</h3>
+                <p>在会议页登录。仅允许自己发起的登录，放行前请核对域名。</p>
+                <button class="primary wide" id="continue">返回会议页</button>
+            </section>
+            <section id="devicePane" hidden>
+                <p id="deviceHelp" hidden>请先在会议页授权，再刷新设备。</p>
+                <div id="devices"></div>
+                <button id="refresh" data-icon="replay">刷新设备</button>
+            </section>
+            <section id="keys" hidden>
+                <h3>客户端面板</h3>
+                <dl>
+                    <dt>切换麦克风</dt><dd>M</dd>
+                    <dt>切换摄像头</dt><dd>V</dd>
+                    <dt>打开或关闭聊天</dt><dd>C</dd>
+                    <dt>打开或关闭成员</dt><dd>P</dd>
+                    <dt>独立共享</dt><dd>D</dd>
+                    <dt>快捷键说明</dt><dd>?</dd>
+                    <dt>返回或关闭</dt><dd>Esc</dd>
+                </dl>
+                <p>会议网页使用自己的快捷键。</p>
+                <h3>全局快捷键</h3>
+                <dl><dt>切换麦克风</dt><dd>Ctrl + Shift + M</dd><dt>关闭共享访客</dt><dd>Ctrl + Shift + X</dd></dl>
+                <p id="shortcuts"></p>
+            </section>
+            <section id="sharePane" hidden>
+                <form id="shareForm">
+                    <div id="shareOptions">
+                        <label>共享内容<select id="source" aria-describedby="scope">
+                            <option value="video">仅整屏</option>
+                            <option value="audio" disabled>仅系统声音</option>
+                            <option value="both" disabled>整屏和系统声音</option>
+                        </select></label>
+                        <p id="scope"></p>
+                        <label id="preset">画质目标<select id="quality">
+                            <option value="document">文档　1440p　每秒 8 帧</option>
+                            <option value="balanced" selected>均衡　1080p　每秒 20 帧</option>
+                            <option value="cinema">影院　1080p　每秒 24 帧</option>
+                            <option value="game">游戏　720p　每秒 60 帧</option>
+                            <option value="custom">自定义</option>
+                        </select></label>
+                        <div id="custom" hidden>
+                            <label>宽<input type="number" id="width" min="640" max="3840" value="1920" required></label>
+                            <label>高<input type="number" id="height" min="360" max="2160" value="1080" required></label>
+                            <label>帧率<input type="number" id="fps" min="1" max="60" value="20" required></label>
+                        </div>
+                        <p id="target" hidden>宽 640–3840，高 360–2160，每秒 1–60 帧</p>
+                        <p id="audioReason" hidden></p>
+                        <details id="diagnostic"><summary>声音诊断</summary>
+                            <label class="check"><input type="checkbox" id="tone">本次附带左右声道测试音</label>
+                            <p>参会者将听到合成音。请先征得同意。</p>
+                        </details>
+                    </div>
+                    <div id="guest" hidden>
+                        <h3 data-icon="screenshare">共享访客<span id="mode" class="tag"></span></h3>
+                        <p id="guestState"></p>
+                        <dl id="senders" hidden>
+                            <dt>屏幕画面</dt><dd id="screenState"></dd>
+                            <dt>共享声音</dt><dd id="audioState"></dd>
+                        </dl>
+                        <p id="senderHint" hidden></p>
+                        <button id="reselect" type="button" data-icon="replay">重新选择</button>
+                    </div>
+                    <p id="restart" hidden>重新选择会关闭当前共享访客，需要再次入会。</p>
+                    <p id="captureError" role="alert" hidden></p>
+                    <button class="primary wide" id="launch">打开共享访客</button>
+                </form>
+            </section>
+            <section id="mixPane" hidden>
+                <h3>我的发送音量</h3>
+                <label for="gain">麦克风<output id="gainValue" for="gain">100%</output><input type="range" min="0" max="200" value="100" id="gain" aria-label="麦克风发送音量" aria-describedby="gainHint"></label>
+                <p id="gainHint">开启麦克风后可调节。</p>
+                <label id="shareLevel" for="shareGain" hidden>共享声音<output id="shareGainValue" for="shareGain">100%</output><input type="range" min="0" max="200" value="100" id="shareGain" aria-label="共享发送音量" aria-describedby="shareHint"></label>
+                <p id="shareHint" hidden></p>
+                <h3>本机播放</h3>
+                <label class="check"><input type="checkbox" id="duck">有人说话时降低共享音量</label>
+                <div id="mix"></div>
+            </section>
+            <section id="statPane" hidden>
+                <div id="stats"></div>
+            </section>
+            <section id="confirmPane" role="alertdialog" aria-labelledby="panelTitle" aria-describedby="question" hidden>
+                <p id="question"></p>
+                <div class="row">
+                    <button id="cancel">取消</button>
+                    <button id="confirm" class="danger">退出全部</button>
+                </div>
+            </section>
+        </div>
+    </aside>
+    <footer id="bar">
+        <span id="phase" class="tag"></span>
+        <span id="status" role="status"></span>
+        <button id="help" class="plain">入会帮助</button>
+        <button id="retry" class="plain" hidden>重新连接</button>
+        <button id="stop" class="danger" aria-keyshortcuts="Control+Shift+X" data-icon="stop" hidden>停止共享</button>
+    </footer>
+</section>
 </main>
 <script src="ui.js"></script>
 <script src="isolation.js"></script>
+</body>
 </html>

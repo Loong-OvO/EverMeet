@@ -79,6 +79,11 @@ async function mediaTest(install) {
 }
 
 module.exports = async (panel, probe, { conference, setRoom }) => {
+    if (process.platform === 'win32' && require('electron').app.isPackaged) {
+        const { helper } = require('./capture/audio.cjs');
+        const check = require('node:child_process').execFileSync(helper, ['--check'], { timeout:10000, windowsHide:true });
+        assert.equal(check.toString().trim(), 'PLUS_WASAPI_X64_OK');
+    }
     const wc = panel.webContents;
     assert.equal(await wc.executeJavaScript("!!window.meeting && !!document.querySelector('form') && !window.require"), true);
     assert.equal(await wc.executeJavaScript("typeof window.process"), "undefined");

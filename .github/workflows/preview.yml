@@ -5,6 +5,7 @@ on:
     paths:
       - 'app/**'
       - 'test/**'
+      - 'scripts/**'
       - 'package*.json'
       - 'electron-builder.yml'
       - '.github/workflows/preview.yml'
@@ -31,6 +32,9 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --no-audit --no-fund
+      - name: Compile and check x64 WASAPI process exclusion helper
+        if: runner.os == 'Windows'
+        run: npm run build:wasapi
       - run: npm test
       - name: Build Linux x64
         if: runner.os == 'Linux'
@@ -66,6 +70,12 @@ jobs:
           if ($install.ExitCode -ne 0) { throw 'NSIS installation failed' }
           $source = (Get-FileHash 'win-unpacked/resources/app.asar').Hash
           if ($source -ne (Get-FileHash "$folder/resources/app.asar").Hash) { throw 'ASAR mismatch' }
+          $native = "$folder/resources/native/PlusLoopback.exe"
+          $expected = (Get-FileHash '../out/native/PlusLoopback.exe').Hash
+          if ($expected -ne (Get-FileHash $native).Hash) { throw 'WASAPI helper mismatch' }
+          $result = & $native --check
+          if ($LASTEXITCODE -ne 0 -or $result -ne 'PLUS_WASAPI_X64_OK') { throw 'WASAPI check failed' }
+          Write-Host "Installed WASAPI x64 verified $expected"
           $client = Start-Process "$folder/Jitsi Plus.exe" -ArgumentList '--smoke' -PassThru
           if (!$client.WaitForExit(75000) -or $client.ExitCode -ne 0) { throw 'Startup failed' }
           if ((Get-Content "$env:RUNNER_TEMP/jitsi-smoke.txt") -ne 'JITSI_PLUS_SMOKE_OK') { throw 'Missing smoke result' }

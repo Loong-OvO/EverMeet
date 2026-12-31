@@ -12,7 +12,7 @@ function room(raw, name) {
 
 function address(meeting, guest) {
     const params = {
-        'userInfo.displayName': meeting.name + (guest ? ' · 共享' : ''),
+        'userInfo.displayName': meeting.name + (guest ? '（共享）' : ''),
         'config.startWithVideoMuted': true,
         'config.startWithAudioMuted': true,
         ...(guest && {

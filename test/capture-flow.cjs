@@ -1,0 +1,145 @@
+// Child of capture-pipewire.cjs --client. Use the real application host and
+// native PipeWire adapter. The meeting itself stays in a local HTTPS fixture.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+const { spawn, execFileSync } = require('node:child_process');
+const { app, dialog, BrowserWindow } = require('electron');
+const fixture = require('./capture-fixture.cjs');
+const inspect = require('../app/isolation.js');
+const root = path.resolve(__dirname,'../out');
+const dir = process.env.PIPEWIRE_RUNTIME_DIR;
+if (process.platform !== 'linux' || !dir?.startsWith(root+'/pw-') || dir !== process.env.HOME
+    || process.env.DISPLAY || process.env.WAYLAND_DISPLAY || app.commandLine.getSwitchValue('ozone-platform') !== 'headless'
+    || !app.commandLine.hasSwitch('use-fake-device-for-media-stream')) throw Error('private graph required');
+
+const graph = () => JSON.parse(execFileSync('/usr/bin/pw-dump',['--remote=pipewire-0'],{encoding:'utf8'}));
+assert.deepEqual(graph().filter(item => item.info?.props?.['media.class'] === 'Audio/Sink')
+    .map(item=>item.info.props['node.name']), ['auto_null']);
+const pilots = [0,1].map(() => {
+    const child = spawn('/usr/bin/pw-cat',['-p','--raw','--channels=2','--rate=48000','--format=s16','-']);
+    const block = Buffer.alloc(4800*4);
+    for (let i=0;i<4800;i++) {
+        const sample = Math.round(4000*Math.sin(i*2*Math.PI*1370/48000));
+        block.writeInt16LE(sample,i*4);
+        block.writeInt16LE(sample,i*4+2);
+    }
+    child.stdin.on('error',()=>{});
+    function write() {
+        while (!child.stdin.destroyed && child.stdin.write(block)) { /* fill pipe */ }
+        if (!child.stdin.destroyed) child.stdin.once('drain',write);
+    }
+    write();
+    return child;
+});
+let panel, main, guest, approvals = 0;
+dialog.showMessageBox = async (_win,options) => {
+    assert.match(options.message,/meet.invalid 请求共享系统声音/);
+    assert.equal(options.defaultId,0);
+    approvals++;
+    return {response:1};
+};
+app.on('web-contents-created',(_,page) => {
+    if (!panel) {
+        panel = page;
+        panel.once('did-finish-load', () => test().then(() => exit(0),e=>{console.error(e); exit(1);}));
+    } else {
+        require('./interaction.cjs').intercept(page,Boolean(main));
+        if (!main) main = page;
+        else guest = page;
+    }
+});
+function exit(code) {
+    for (const pilot of pilots) pilot.kill();
+    app.exit(code);
+}
+async function test() {
+    const js = code => panel.executeJavaScript(code,true);
+    async function wait(check,what) {
+        for (let i=0;i<80;i++) {
+            if (await check()) return;
+            await delay(100);
+        }
+        throw Error('timeout ' + what + ' ' + await js('window.info?.message'));
+    }
+    await js(`meeting.onMedia(d=>{window.info=d});meeting.open('https://meet.invalid/Offline','离线测试')`);
+    await wait(()=>main && !main.isLoading() && main.executeJavaScript('typeof enter === "function"'),'main fixture');
+    await main.executeJavaScript('window.enter()');
+    await wait(()=>js('window.info?.joined'),'main');
+    await js("meeting.share({video:false,systemAudio:true})");
+    await wait(()=>guest && !guest.isLoading() && guest.getURL().includes('meet.invalid'),'guest');
+    assert.ok(!guest.getURL().includes('startSilent'));
+    assert.ok(guest.getURL().includes('disableInitialGUM=true'));
+    assert.ok(guest.isAudioMuted());
+    assert.notEqual(main.session,guest.session);
+    await guest.executeJavaScript(`(() => {
+        const original = APP.conference;
+        (${fixture.toString()})();
+        Object.assign(original._room,APP.conference._room);
+        APP.conference = original;
+        window.present = true;
+    })()`);
+    await main.executeJavaScript('window.present=true');
+    await wait(()=>guest.executeJavaScript('!!window.link'),'binding');
+    assert.equal(approvals,0);
+    const a = await main.executeJavaScript('window.link');
+    const b = await guest.executeJavaScript('window.link');
+    await main.executeJavaScript('window.partner='+JSON.stringify(b));
+    await guest.executeJavaScript('window.partner='+JSON.stringify(a));
+    await wait(()=>js('window.info?.capture?.systemAudio'),'system');
+    assert.equal(approvals,1);
+    assert.equal(await js('info.capture.video'),false);
+    assert.equal(await js('info.shareCapturing'),false);
+    if (require('../app/bridge.cjs').guestAddress) {
+        await wait(()=>js('info.shareAudioSender === true && info.shareGainAvailable === true'),'sender');
+        assert.equal(await js('info.shareAudioBlocked'),false);
+        assert.equal(await js('info.screenSender'),false);
+        console.log('HOST_SENDER_OK');
+    } else assert.equal(await js('info.shareAudioSender'),undefined);
+    await wait(()=>guest.executeJavaScript('energy()'),'WebRTC');
+    const nodes = graph();
+    assert.equal(nodes.filter(item=>item.info?.props?.['node.name']?.startsWith('plus-')).length,1);
+    for (const pilot of pilots) {
+        const owner = nodes.find(item => item.info?.props?.['pipewire.sec.pid'] === pilot.pid);
+        assert.ok(nodes.some(n=>n.info?.state === 'running' && n.info.props['client.id'] === owner.id));
+    }
+    const result = await guest.executeJavaScript(`(async () => {
+        const reader = new MediaStreamTrackProcessor({track:local.getTrack()}).readable.getReader();
+        const channels = [[],[]];
+        while (channels[0].length < 72000) {
+            const {value} = await reader.read();
+            for (let i=0;i<2;i++) {
+                const samples = new Float32Array(value.numberOfFrames);
+                value.copyTo(samples,{planeIndex:i,format:'f32-planar'});
+                channels[i].push(...samples);
+            }
+            value.close();
+        }
+        reader.releaseLock();
+        return (${inspect.toString()})(...channels,48000);
+    })()`);
+    assert.equal(result.result,'clear');
+    const win = BrowserWindow.fromWebContents(panel);
+    win.unmaximize();
+    win.setContentSize(1060,835);
+    await delay(500);
+    const shot = await win.capturePage();
+    assert.ok(shot.getSize().width >= 800);
+    fs.writeFileSync(path.join(root,'capture-offline.png'),shot.toPNG());
+    await js("meeting.action('shareGain',.4)");
+    await wait(()=>js('Math.abs(info.guestGain-.4)<.02'),'gain');
+    const first = guest;
+    await js("meeting.action('reselect',{video:true,systemAudio:false})");
+    await wait(()=>first.isDestroyed() && guest !== first && !guest.isLoading(),'reselect');
+    assert.ok(guest.getURL().includes('startSilent=true'));
+    assert.equal(graph().filter(item=>item.info?.props?.['node.name']?.startsWith('plus-')).length,0);
+    assert.ok(pilots.every(child=>child.exitCode === null));
+    await js('meeting.stop()');
+    await wait(()=>guest.isDestroyed(),'stop');
+    assert.ok(!main.isDestroyed());
+    await js('meeting.leave()');
+    await wait(()=>main.isDestroyed(),'leave');
+    console.log('CAPTURE_FLOW_OK', result);
+}
+require('../app/main.cjs');
