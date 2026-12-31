@@ -2,6 +2,7 @@
 // Only an Actions build can opt in automatically, never the runtime environment.
 module.exports = function beforePack({packager,electronPlatformName,targets,arch}) {
     if (process.env.GITHUB_ACTIONS === 'true') {
+        if (process.env.PLUS_CHANNEL && !process.env.PLUS_BUILD_TIME) throw Error('Missing build preparation');
         const metadata = process.env.PLUS_BUILD_TIME
             ? require('./development-build.cjs').developmentBuild(process.env).metadata
             : {plusBuild:'ci'};

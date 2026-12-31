@@ -102,6 +102,11 @@ module.exports = async (panel, probe, { conference, setRoom }) => {
         document.getElementById('diagClose').click();
         return ready && !panel.open;
     })()`), true);
+    if (process.env.EVERMEET_EXPECTED_LABEL) {
+        const labels = await wc.executeJavaScript(
+            "['diagBuild','aboutBuild'].map(id=>document.getElementById(id).textContent)");
+        for (const label of labels) assert.equal(label,process.env.EVERMEET_EXPECTED_LABEL);
+    }
     const target = room('https://meet.invalid/check', 'Offline');
     setRoom(target);
     const windows = [];

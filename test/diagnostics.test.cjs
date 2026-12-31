@@ -220,3 +220,21 @@ test('only local stack locations and known exception classes survive, per compon
     assert.equal(filtered.rows.at(-1).stack,frame);
     assert.doesNotMatch(filtered.report,/private|unsafe|tmp/);
 });
+
+test('preview displays the package version, preserves provenance and honors opt-out',t=>{
+    const dir=path.dirname(setup(t).file);
+    const version='1.0.0-preview.1';
+    const meta={plusBuild:'ci',plusChannel:'preview',plusCommit:'a'.repeat(40),plusBranch:'main'};
+    const open=()=>create(dir,version,'linux','ci',meta);
+    const log=open();
+    assert.equal(log.label,version);
+    assert.equal(log.enabled,true);
+    const header=JSON.parse(log.action('export').report.split('\n')[0]);
+    assert.equal(header.version,version);
+    assert.equal(header.build.build,'preview');
+    assert.equal(header.build.sha,meta.plusCommit);
+    assert.equal(header.build.channel,'main');
+    log.action('disable');
+    assert.equal(open().enabled,false);
+    assert.equal(create(dir,version,'linux','ci',{...meta,plusChannel:'dev'}).label,'DEV-aaaaaaa');
+});

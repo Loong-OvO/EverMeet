@@ -4,12 +4,21 @@ on:
     branches: [main]
     paths:
       - 'app/**'
+      - 'frontend/**'
+      - 'tsconfig.json'
       - 'test/**'
       - 'scripts/**'
       - 'package*.json'
       - 'electron-builder.yml'
       - '.github/workflows/preview.yml'
   workflow_dispatch:
+    inputs:
+      channel:
+        description: Build channel
+        type: choice
+        required: false
+        default: dev
+        options: [dev, preview]
 
 permissions:
   contents: read
@@ -36,15 +45,17 @@ jobs:
         if: runner.os == 'Windows'
         run: npm run build:wasapi
       - run: npm test
-      - name: Prepare development build
+      - name: Prepare build metadata
         id: development
+        env:
+          PLUS_CHANNEL: ${{ inputs.channel || 'dev' }}
         run: node scripts/development-build.cjs prepare
       - name: Build Linux x64
         if: runner.os == 'Linux'
-        run: npx --no-install electron-builder --linux AppImage --x64 --publish never --config.artifactName="$PLUS_PACKAGE"
+        run: npx --no-install electron-builder --linux AppImage --x64 --publish never --config.artifactName="$PLUS_PACKAGE" --config.extraMetadata.version="$EVERMEET_EXPECTED_VERSION"
       - name: Build Windows x64
         if: runner.os == 'Windows'
-        run: npx --no-install electron-builder --win nsis --x64 --publish never --config.artifactName="$env:PLUS_PACKAGE"
+        run: npx --no-install electron-builder --win nsis --x64 --publish never --config.artifactName="$env:PLUS_PACKAGE" --config.extraMetadata.version="$env:EVERMEET_EXPECTED_VERSION"
       - name: Verify packaged metadata and filename
         run: node scripts/development-build.cjs verify
       - name: Extract and launch AppImage
@@ -55,12 +66,17 @@ jobs:
           cd dist
           image=$(realpath "$PLUS_PACKAGE")
           chmod +x "$image"
+          # Official AppImage runtime reserves two empty sections for unsigned builds.
+          for section in .sha256_sig .sig_key; do
+            objcopy --dump-section "$section=$RUNNER_TEMP/$section" "$image" "$RUNNER_TEMP/runtime.elf"
+            test -s "$RUNNER_TEMP/$section"
+            cmp -n "$(stat -c %s "$RUNNER_TEMP/$section")" "$RUNNER_TEMP/$section" /dev/zero
+          done
           "$image" --appimage-extract > /dev/null
+          cmp linux-unpacked/evermeet squashfs-root/evermeet
           cmp linux-unpacked/resources/app.asar squashfs-root/resources/app.asar
           diff -qr linux-unpacked/resources/licenses squashfs-root/resources/licenses
           test ! -e squashfs-root/usr/lib/libindicator.so.7
-          EVERMEET_EXPECTED_VERSION=$(node -p "require('../package.json').version")
-          export EVERMEET_EXPECTED_VERSION
           grep -Fx 'Exec=AppRun %U' squashfs-root/evermeet.desktop
           grep -Fx "X-AppImage-Version=$EVERMEET_EXPECTED_VERSION" squashfs-root/evermeet.desktop
           denied=0
@@ -68,9 +84,8 @@ jobs:
           echo "Sandbox refusal exit code $denied"
           test "$denied" = 1
           grep -Fx EVERMEET_SANDBOX_REQUIRED sandbox.log
-          sha256sum "$(basename "$image")" > SHA256-linux.txt
           sha256sum -c SHA256-linux.txt
-          timeout 75s xvfb-run -a ./squashfs-root/AppRun --no-sandbox --disable-gpu --alsa-output-device=null --smoke
+          timeout 75s xvfb-run -a ./squashfs-root/AppRun --disable-gpu --alsa-output-device=null --smoke
           grep -Fx EVERMEET_SMOKE_OK "$RUNNER_TEMP/evermeet-smoke.txt"
       - name: Install and launch NSIS
         if: runner.os == 'Windows'
@@ -80,10 +95,12 @@ jobs:
           Set-Location dist
           $exe = Get-Item -LiteralPath $env:PLUS_PACKAGE
           $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $($exe.Name)" | Set-Content SHA256-windows.txt -Encoding ascii
+          if ((Get-AuthenticodeSignature -LiteralPath $exe.FullName).Status -ne 'NotSigned') { throw 'Unexpected installer signature state' }
+          if ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe.FullName).ProductVersion -ne $env:EVERMEET_EXPECTED_VERSION) { throw 'Installer version mismatch' }
           $folder = Join-Path $env:RUNNER_TEMP 'InstalledEverMeet'
           $install = Start-Process $exe.FullName -ArgumentList '/S',"/D=$folder" -PassThru -Wait
           if ($install.ExitCode -ne 0) { throw 'NSIS installation failed' }
+          if ((Get-FileHash 'win-unpacked/EverMeet.exe').Hash -ne (Get-FileHash "$folder/EverMeet.exe").Hash) { throw 'Client mismatch' }
           $source = (Get-FileHash 'win-unpacked/resources/app.asar').Hash
           if ($source -ne (Get-FileHash "$folder/resources/app.asar").Hash) { throw 'ASAR mismatch' }
           Get-ChildItem win-unpacked/resources/licenses -File -Recurse | ForEach-Object {
@@ -98,11 +115,13 @@ jobs:
           $result = & $native --check
           if ($LASTEXITCODE -ne 0 -or $result -ne 'PLUS_WASAPI_X64_OK') { throw 'WASAPI check failed' }
           Write-Host "Installed WASAPI x64 verified $expected"
-          $env:EVERMEET_EXPECTED_VERSION = (Get-Content ../package.json -Raw | ConvertFrom-Json).version
+          if ((Get-AuthenticodeSignature -LiteralPath "$folder/EverMeet.exe").Status -ne 'NotSigned') { throw 'Unexpected client signature state' }
+          if ([Diagnostics.FileVersionInfo]::GetVersionInfo("$folder/EverMeet.exe").FileVersion -ne $env:EVERMEET_EXPECTED_VERSION) { throw 'File version mismatch' }
           $client = Start-Process "$folder/EverMeet.exe" -ArgumentList '--smoke' -PassThru
           if (!$client.WaitForExit(75000) -or $client.ExitCode -ne 0) { throw 'Startup failed' }
           if ((Get-Content "$env:RUNNER_TEMP/evermeet-smoke.txt") -ne 'EVERMEET_SMOKE_OK') { throw 'Missing smoke result' }
           if ($hash -ne (Get-FileHash $exe.FullName).Hash) { throw 'Installer changed' }
+      - run: node scripts/development-build.cjs checksum
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.development.outputs.artifact }}
@@ -110,4 +129,4 @@ jobs:
           retention-days: 7
           path: |
             dist/${{ env.PLUS_PACKAGE }}
-            dist/SHA256-*.txt
+            dist/SHA256-${{ runner.os == 'Linux' && 'linux' || 'windows' }}.txt

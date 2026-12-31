@@ -15,7 +15,7 @@ test('development artifacts are platform-specific and independent of the release
         assert.equal(artifact,'EverMeet-DEV-ab12345-'+name+'-x64');
         assert.equal(filename,artifact+'.'+ext);
         assert.deepEqual(metadata,{
-            plusBuild:'ci',plusCommit:build.GITHUB_SHA,plusBranch:'dev',plusBuildTime:build.PLUS_BUILD_TIME
+            plusBuild:'ci',plusChannel:'dev',plusCommit:build.GITHUB_SHA,plusBranch:'dev',plusBuildTime:build.PLUS_BUILD_TIME
         });
     }
 });
@@ -99,4 +99,72 @@ test('desktop workflow keeps read-only main push and manual dispatch, and checks
         assert.match(step.run,/--config.artifactName=/);
     }
     for (const step of steps) assert.doesNotMatch(step.run || '',/\$\{\{/);
+});
+
+const { verifyMetadata, checksum } = require('../scripts/development-build.cjs');
+const manual = {...build, GITHUB_EVENT_NAME:'workflow_dispatch', GITHUB_REF_TYPE:'branch'};
+
+test('only explicit manual previews from dev and main select the fixed version',()=>{
+    const dev = developmentBuild(build);
+    assert.equal(developmentBuild({...manual,PLUS_CHANNEL:'preview',RUNNER_OS:'Windows'}).filename,
+        'EverMeet-1.0.0-preview.1-windows-x64.exe');
+    for (const env of [manual,{...manual,PLUS_CHANNEL:'dev'},{...build,GITHUB_EVENT_NAME:'push',GITHUB_REF_NAME:'main'}]){
+        assert.equal(developmentBuild(env).filename,dev.filename);
+        assert.equal(developmentBuild(env).version,require('../package.json').version);
+    }
+    for (const branch of ['dev','main']) {
+        const preview = developmentBuild({...manual,GITHUB_REF_NAME:branch,PLUS_CHANNEL:'preview'});
+        assert.equal(preview.filename,'EverMeet-1.0.0-preview.1-linux-x64.AppImage');
+        const pkg = {...require('../package.json'),...preview.metadata,version:preview.version};
+        verifyMetadata(pkg,preview);
+        for (const key of ['plusBranch','plusCommit','plusBuildTime','plusBuild','plusChannel','version']) {
+            assert.throws(()=>verifyMetadata({...pkg,[key]:undefined},preview));
+            assert.throws(()=>verifyMetadata({...pkg,[key]:key==='version'?dev.version:'dev-invalid'},preview));
+        }
+        assert.throws(()=>verifyMetadata(pkg,dev));
+    }
+    for (const invalid of [{PLUS_CHANNEL:'DEV'}, {PLUS_CHANNEL:''}, {PLUS_CHANNEL:'preview\nPATH=other'},
+        {PLUS_CHANNEL:'../preview'}, {PLUS_CHANNEL:'1.0.0-preview.1'}, {GITHUB_EVENT_NAME:'push'},
+        {GITHUB_REF_TYPE:'tag'}, {GITHUB_REF_NAME:'feature'}, {RUNNER_ARCH:'ARM64'}]){
+        assert.throws(()=>developmentBuild({...manual,PLUS_CHANNEL:'preview',...invalid}));
+    }
+});
+
+test('installer manifests use portable LF, exact filenames and verified bytes on each OS',t=>{
+    const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'artifact with spaces-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    for(const os of ['Windows','Linux']){
+        const env={...manual,RUNNER_OS:os,PLUS_CHANNEL:'preview'};
+        const filename='EverMeet-1.0.0-preview.1-'+(os==='Windows'?'windows-x64.exe':'linux-x64.AppImage');
+        env.PLUS_PACKAGE=filename;
+        const file=path.join(dir,filename);
+        const list=path.join(dir,'SHA256-'+os.toLowerCase()+'.txt');
+        assert.throws(()=>checksum(env,true,dir));
+        fs.writeFileSync(file,'abc');
+        assert.throws(()=>checksum({...env,PLUS_PACKAGE:'../wrong'},true,dir));
+        checksum(env,true,dir);
+        const line='ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  '+filename+'\n';
+        assert.equal(fs.readFileSync(list,'utf8'),line);
+        fs.writeFileSync(file,'changed');
+        assert.throws(()=>checksum(env,false,dir));
+        fs.writeFileSync(file,'abc');
+        fs.writeFileSync(list,line+line);
+        assert.throws(()=>checksum(env,false,dir));
+    }
+});
+
+test('workflow dispatch defaults to dev and checks both installers before upload',()=>{
+    const workflow=require('js-yaml').load(fs.readFileSync(path.join(__dirname,'../.github/workflows/preview.yml'),'utf8'));
+    const {channel}=workflow.on.workflow_dispatch.inputs;
+    assert.equal(channel.default,'dev');
+    assert.deepEqual(channel.options,['dev','preview']);
+    const {steps}=workflow.jobs.package;
+    const {env}=steps.find(s=>s.id==='development');
+    assert.equal(env.PLUS_CHANNEL,"${{ inputs.channel || 'dev' }}");
+    const checks=steps.findIndex(s=>s.run==='node scripts/development-build.cjs checksum');
+    for (const term of ['npm test','build:wasapi','--appimage-extract','NSIS installation failed','WASAPI check failed']) {
+        const i=steps.findIndex(s=>s.run?.includes(term));
+        assert.ok(i>=0&&i<checks);
+    }
+    assert.equal(steps[checks+1].with.path.trim().split('\n').length,2);
 });

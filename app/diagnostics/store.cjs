@@ -83,7 +83,8 @@ const sanitizedMeta = (meta={})=>{
     const time = ci && typeof meta.plusBuildTime==='string' && /^20\d{2}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(meta.plusBuildTime)
         && Number.isFinite(Date.parse(meta.plusBuildTime)) ? meta.plusBuildTime : '';
     const channel = ci && ['dev','main','release'].includes(meta.plusBranch) ? meta.plusBranch : '';
-    return {build:ci?'ci':'local',sha,channel,time};
+    const preview = ci && meta.plusChannel==='preview';
+    return {build:preview?'preview':ci?'ci':'local',sha,channel,time};
 };
 const validVersion = value => typeof value === 'string' && versionPattern.test(value);
 function describe([time,stage,code,version,component,session,role,end,location,message,attempt,priority]) {
@@ -137,7 +138,7 @@ function restore(file) {
 
 function create(directory,version,platform,build,meta={},write=null) {
     const info = sanitizedMeta(meta);
-    const label = info.sha ? 'DEV-'+info.sha.slice(0,7) : validVersion(version)?version:'';
+    const label = info.sha && info.build==='ci' ? 'DEV-'+info.sha.slice(0,7) : validVersion(version)?version:'';
     const bucket = new Map();
     let writing = false;
     const file = path.join(directory,'diagnostics.json');
