@@ -179,12 +179,12 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         wc.on('render-process-gone',failed);
         wc.on('unresponsive',failed);
         wc.once('destroyed',failed);
-        const share = shareHost.install({wc,panel,local,target,name,trusted,fixture,signal,
+        const share = shareHost.install({wc,panel,local,target,name,domains,trusted,fixture,signal,
             enabled:()=>ready && !staged && current()});
         panel.on('minimize',visibility);
         panel.on('restore',visibility);
         function visibility() {
-            if (current() && !wc.isDestroyed()) wc.send('sdk-hidden',panel.isMinimized());
+            if (current() && !wc.isDestroyed()) wc.send('sdk-hidden',panel.isMinimized() || !view.getVisible());
         }
         signal.addEventListener('abort',()=>{
             panel.off('minimize',visibility);
@@ -272,6 +272,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
                 handoff.withdraw();
             } else if (value === 'diagnostics' && !staged && ready && view.getVisible()) {
                 view.setVisible(false);
+                visibility();
                 panel.webContents.focus();
                 panel.webContents.send('show-diagnostics');
             } else if (value === 'left') close('你已离开会议');
@@ -289,6 +290,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
     function resume() {
         if (ready && current() && !view.getVisible()) {
             view.setVisible(true);
+            view.webContents.send('sdk-hidden',panel.isMinimized());
             view.webContents.focus();
         }
     }

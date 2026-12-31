@@ -21,7 +21,7 @@ unshare --user --map-current-user --net --keep-caps sh -ec '
     bwrap --unshare-user --ro-bind / / --dev /dev --tmpfs /tmp --tmpfs /run --tmpfs /sys --proc /proc \
     --bind "$profile" "$profile" --bind "$JITSI_PLUS_UI_SHOTS" "$JITSI_PLUS_UI_SHOTS" -- \
 sh -ec '
-    for step in first restart wait promote cookies cleared; do
+    for step in first restart wait promote cookies cleared media; do
         timeout 160s node_modules/.bin/electron --headless --ozone-platform=headless --disable-gpu --alsa-output-device=null \
     --use-fake-device-for-media-stream --user-data-dir="$HOME" . --offline-sdk "--step=$step"
     done

@@ -7,16 +7,17 @@ function mediaControls(config) {
     const levels = new Map();
     let current, support, from, audio, voice = 1, sound = 1;
     let minimized = false, disposed = false;
+    const selfShares = new Set();
     const videoViews = new Map();
     const owners = ()=>bindings(conference.getParticipants().map(p=>({
         id:p.getId?.(),link:p.getProperty?.('plusShare')
     })));
-    const own = id=>current?.guestId === id;
+    const own = id=>selfShares.has(id);
     function subscriptions() {
         if (!joined || disposed) return;
         const constraints = Object.create(null);
         for (const [source,views] of videoViews) {
-            const visible = [...views].some(([el,on])=>on && el.isConnected && !el.hidden
+            const visible = [...views].some(([el,on])=>on && el.isConnected && !el.closest('[hidden]') && !el.ownerDocument.hidden
                 && (!minimized || el.ownerDocument !== document));
             constraints[source] = {maxHeight:visible ? 2160 : 0};
         }
@@ -25,7 +26,7 @@ function mediaControls(config) {
     const observer = new IntersectionObserver(entries=>{
         for (const {target,isIntersecting} of entries) {
             const views = videoViews.get(target.dataset.source);
-            if (views?.has(target)) views.set(target,isIntersecting);
+            if (views?.has(target)) views.set(target,isIntersecting && target.checkVisibility());
         }
         subscriptions();
     });
@@ -44,6 +45,7 @@ function mediaControls(config) {
         if (!views?.size) videoViews.delete(el.dataset.source);
         subscriptions();
     }
+    document.addEventListener('visibilitychange',subscriptions);
     client.hidden(value=>{ minimized = value; subscriptions(); });
     function regroup() {
         if (disposed) return;
@@ -72,7 +74,10 @@ function mediaControls(config) {
         ev.P2P_STATUS,ev.DATA_CHANNEL_OPENED,ev.CONNECTION_RESTORED]) conference.on(event,()=>queueMicrotask(regroup));
     conference.on(ev.USER_LEFT,id=>{
         levels.delete(id);
-        if (own(id)) stop('共享成员已离开。');
+        if (selfShares.delete(id) && !disposed) {
+            conference.setAudioSubscriptionMode({all:true,include:[],exclude:[...selfShares].map(key=>key+'-a0')});
+        }
+        if (current?.guestId === id) stop('共享成员已离开。');
         queueMicrotask(regroup);
     });
     function slider(label,value,apply) {
@@ -86,7 +91,7 @@ function mediaControls(config) {
         node.gain.setTargetAtTime(value,node.context.currentTime,.015);
     }
     function bus(stereo,value) {
-        const context = new AudioContext({sampleRate:48000});
+        const context = new AudioContext({sampleRate:48000,sinkId:{type:'none'}});
         const gain = context.createGain(), destination = context.createMediaStreamDestination();
         destination.channelCount = stereo ? 2 : 1;
         gain.gain.value = value;
@@ -119,10 +124,11 @@ function mediaControls(config) {
         const links = owners();
         $('mixRows').replaceChildren();
         for (const p of conference.getParticipants()) {
-            const id = p.getId();
-            if (p.isHidden?.() || own(id) || Object.hasOwn(links,id)) continue;
+            const id = p.getId?.();
+            if (!id || p.isHidden?.() || own(id) || Object.hasOwn(links,id)) continue;
             const title = document.createElement('p');
-            title.textContent = p.getDisplayName() || '参会者';
+            title.textContent = p.getDisplayName?.() || '参会者';
+            title.title = id;
             $('mixRows').append(title);
             const child = Object.keys(links).find(k=>links[k]===id);
             for (const endpoint of [id,child].filter(Boolean)) {
@@ -258,8 +264,8 @@ function mediaControls(config) {
         if (s.id) client.share('stop',s.id).catch(()=>{});
         if (s.guest) {
             try { conference.setLocalParticipantProperty('plusShare',''); } catch {}
-            try { s.room?.leave().catch(()=>{}); } catch {}
-            try { s.connection?.disconnect()?.catch(()=>{}); } catch {}
+            Promise.race([Promise.resolve().then(()=>s.room?.leave()),new Promise(done=>setTimeout(done,600))])
+                .catch(()=>{}).then(()=>s.connection?.disconnect()).catch(()=>{});
         }
         $('shareError').textContent = message;
         if (message && !$('sharing').open && !closed) notices.emit('device',message);
@@ -320,6 +326,9 @@ function mediaControls(config) {
     async function bind(s) {
         const owner = conference.myUserId(), id = s.guestId = s.room.myUserId();
         if (!id || !owner || id === owner) throw Error();
+        selfShares.add(id);
+        // A late track from our previous guest must never play back locally.
+        conference.setAudioSubscriptionMode({all:true,include:[],exclude:[...selfShares].map(key=>key+'-a0')});
         const key = crypto.randomUUID();
         const a = '1:owner:'+id+':'+key, b = '1:guest:'+owner+':'+key;
         s.bound = ()=>conference.getParticipantById(id)?.getProperty('plusShare')===b
@@ -397,6 +406,7 @@ function mediaControls(config) {
             const output = await s.sample?.();
             if (s!==current) return;
             const rows = [...(report?.values() || [])];
+            if (s.guest && pc && !report) throw Error();
             if (s.guest && rows.some(r=>r.type==='inbound-rtp' && r.bytesReceived>0)) {
                 return stop('会议服务未停止向共享连接转发媒体，已停止共享。');
             }
@@ -408,8 +418,9 @@ function mediaControls(config) {
                 const active = sender && raw.enabled && sender.sender.getParameters().encodings?.some(e=>e.active!==false);
                 const info = [active?'发送通道已启用':'等待发送通道'];
                 if (raw.kind==='audio') {
+                    if (output?.cap) info.push('上限 '+Math.round(output.cap/1000)+' kbps');
                     if (output?.stereo!==undefined) info.push(output.stereo?'协商立体声':'协商单声道');
-                    if (output?.kbps!=null) info.push(output.kbps+' kbps');
+                    if (output?.kbps!=null) info.push('发送 '+output.kbps+' kbps');
                     $('soundStats').textContent = '系统声音  '+info.join('  ');
                 } else {
                     const row = rows.find(r=>r.type==='outbound-rtp' && r.kind==='video' && r.mid===sender?.mid && sender);
@@ -418,11 +429,18 @@ function mediaControls(config) {
                     $('screenStats').textContent = '整屏  '+info.join('  ');
                 }
             }
-        } catch { if (s===current) $('progress').textContent='暂时无法读取发送统计'; }
+        } catch {
+            if (s===current && s.guest) stop('无法确认共享连接的接收状态，已停止共享。');
+            else if (s===current) $('progress').textContent='暂时无法读取发送统计';
+        }
         finally { s.reading = false; }
     }
     async function begin() {
         if (current || closed || !joined || interrupted || staged || attempting) return;
+        if (busy.has('video') && !$('independent').checked) {
+            $('shareError').textContent = '请等待摄像头切换完成。';
+            return;
+        }
         const s = current = {guest:$('independent').checked,tracks:[]};
         const options = {mode:$('preset').value,independent:s.guest,video:!!$('picture').value,
             systemAudio:!!$('sound').value,sound:audio};
@@ -440,7 +458,7 @@ function mediaControls(config) {
                 s.stream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
                 s.video = s.stream.getVideoTracks()[0];
                 if (s!==current) return s.video.stop();
-                s.video.onended = ()=>{ if (current===s) stop(); };
+                s.video.onended = ()=>{ if (current===s) stop('整屏采集已停止。'); };
             }
             if (options.systemAudio) s.audio = await system(s);
             guard(s);

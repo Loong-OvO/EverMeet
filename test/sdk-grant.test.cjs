@@ -88,3 +88,27 @@ test('joining cancels wait expiration and ignores an unrecognized error',()=>{
     status.end('private-test-marker');
     assert.deepEqual(events.map(e=>e.code),['WAIT','OK','END']);
 });
+
+test('sharing transport only joins anonymously on its own sid and exact room',async()=>{
+    const controller = new AbortController();
+    let count = 0;
+    const pipe = transport({origin:'https://meet.invalid'},'Study',controller.signal,async url=>{
+        count++;
+        assert.equal(url.search,'?room=study');
+        return '<body sid="share" xmlns="http://jabber.org/protocol/httpbind"/>';
+    });
+    pipe.restrictGuest({domain:'meet.invalid',anonymousdomain:'guest.meet.invalid',muc:'conference.meet.invalid'});
+    const send = (xml,query)=>pipe.post(Buffer.from(xml),query);
+    const hello = '<body xmlns="http://jabber.org/protocol/httpbind" to="guest.meet.invalid"/>';
+    await assert.rejects(send(hello.replace('guest.','')));
+    await assert.rejects(send(hello,'?token=invalid'));
+    await send(hello);
+    const request = '<body sid="share" xmlns="http://jabber.org/protocol/httpbind"><iq xmlns="jabber:client" type="set" to="focus.meet.invalid"><conference xmlns="http://jitsi.org/protocol/focus" room="study@conference.meet.invalid"/></iq></body>';
+    await assert.rejects(send(request.replace('study','different')));
+    await assert.rejects(send(request.replace('room=', 'token="invalid" room=')));
+    await assert.rejects(send(request.replace('share','original')));
+    await send(request);
+    controller.abort();
+    await assert.rejects(send(request));
+    assert.equal(count,2);
+});

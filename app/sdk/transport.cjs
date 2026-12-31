@@ -63,7 +63,12 @@ function bindFocus(body,grant) {
         if (element.namespaceURI !== 'http://jitsi.org/protocol/focus'
             || iq.parentNode !== root || iq.nodeName !== 'iq' || iq.namespaceURI !== 'jabber:client'
             || iq.getAttribute('type') !== 'set' || iq.getAttribute('to') !== grant.focus
-            || element.getAttribute('room') !== grant.room || element.getAttribute('token') !== grant.ref) invalid();
+            || element.getAttribute('room') !== grant.room) invalid();
+        if (grant.guest) {
+            if (element.hasAttribute('token')) invalid();
+            continue;
+        }
+        if (element.getAttribute('token') !== grant.ref) invalid();
         element.setAttribute('token',grant.token);
         bound = true;
     }
@@ -85,6 +90,12 @@ function transport(target,name,signal,send=request) {
         grant = undefined;
     },{once:true});
     return {
+        restrictGuest(domains) {
+            if (signal.aborted || grant) throw Error('AUTH');
+            grant = {guest:true,ref:randomUUID(),domain:domains.anonymousdomain || domains.domain,
+                focus:domains.focus || 'focus.'+domains.domain,
+                room:encodeURIComponent(name.toLowerCase()).toLowerCase()+'@'+domains.muc.toLowerCase()};
+        },
         authorize(token,domains) {
             if (signal.aborted || grant) throw Error('AUTH');
             grant = {token,ref:randomUUID(),domain:domains.domain,focus:domains.focus || 'focus.'+domains.domain,
@@ -94,7 +105,7 @@ function transport(target,name,signal,send=request) {
         },
         async post(body,query='') {
             if (signal.aborted || !body.length || body.length > 2*1024*1024
-                || query !== (grant ? '?token='+grant.ref : '')) throw Error('BOSH_REQUEST');
+                || query !== (grant?.token ? '?token='+grant.ref : '')) throw Error('BOSH_REQUEST');
             const xml = await send(endpoint,signal,grant ? bindFocus(body,grant) : body);
             if (signal.aborted || !/^\s*(?:<\?xml[^>]*>\s*)?<body[\s>]/i.test(xml)) throw Error('BOSH_RESPONSE');
             let response = xml;
@@ -108,7 +119,7 @@ function transport(target,name,signal,send=request) {
                 } else if (root.hasAttribute('sid') && sid !== grant.sid) throw Error('BOSH_RESPONSE');
                 // Rejected IQs can echo token attributes, including XML character references.
                 if (xml.includes('&#')) response = new XMLSerializer().serializeToString(root);
-                response = response.replaceAll(grant.token,grant.ref);
+                if (!grant.guest) response = response.replaceAll(grant.token,grant.ref);
             }
             return new Response(response,
                 {headers:{'Content-Type':'text/xml','Cache-Control':'no-store'}});

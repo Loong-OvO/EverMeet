@@ -151,7 +151,7 @@ function removeRemote(track) {
 function render(kind) {
     const button = $(kind), mic = kind === 'audio', live = local.has(kind);
     button.disabled = (kind==='video' && media?.regular && !live) || !joined || Boolean(interrupted) || busy.has(kind) || (attempting && !live);
-    $(kind+'input').disabled = attempting || busy.has(kind);
+    $(kind+'input').disabled = attempting || busy.has(kind) || (kind==='video' && !!media?.regular);
     button.setAttribute('aria-pressed',String(live));
     button.title = button.ariaLabel = (live ? '关闭' : '开启')+(mic ? '麦克风' : '摄像头');
     button.firstChild.src = '/assets/jitsi/'+(mic ? live ? 'mic' : 'mic-slash' : live ? 'video' : 'video-off')+'.svg';
@@ -188,6 +188,7 @@ async function stop(kind) {
     await discard(item.track);
 }
 async function toggle(kind,replace=false) {
+    if (kind==='video' && media?.regular && (!local.has(kind) || replace)) return;
     if (!joined || staged || interrupted || closed || busy.has(kind) || (attempting && !local.has(kind))) return;
     const epoch = mediaEpoch;
     const stale = ()=>closed || mediaEpoch !== epoch;
@@ -426,7 +427,7 @@ function reveal() {
     clearTimeout(idle);
     bar.classList.remove('idle');
     idle = setTimeout(()=>{
-        if (joined && !$('devices').open && !bar.matches(':hover,:has(:focus-visible)')) bar.classList.add('idle');
+        if (joined && !document.querySelector('dialog[open]') && !bar.matches(':hover,:has(:focus-visible)')) bar.classList.add('idle');
     },3300);
 }
 $('pin').onclick = ()=>{
@@ -465,7 +466,7 @@ async function start() {
     // protocol errors cannot leak raw stanzas or connection metadata.
     sdk.removeGlobalLogTransport(console);
     sdk.setLogLevel(sdk.logLevels.ERROR);
-    await sdk.init({disableAudioLevels:false,enableAnalyticsLogging:false});
+    await sdk.init({disableAEC:false,disableNS:false,disableAudioLevels:false,enableAnalyticsLogging:false});
     if (!sdk.isWebRtcSupported()) return finish('SDK');
     const name = encodeURIComponent(config.name.toLowerCase()).toLowerCase();
     hostMode = Boolean(config.reference);
@@ -478,7 +479,12 @@ async function start() {
         try {
             if (closed || conference) return;
             client.state('room');
-            const room = connection.initJitsiConference(name,{p2p:{enabled:true,stunServers:[]},openBridgeChannel:true});
+            const room = connection.initJitsiConference(name,{
+                p2p:{enabled:true,stunServers:[]},openBridgeChannel:true,
+                // Prefer stereo playback in SDP. Microphone capture keeps
+                // speech processing and a single-channel send graph.
+                audioQuality:{stereo:true}
+            });
             enter(room);
             room.setDisplayName(config.nickname);
             room.join();

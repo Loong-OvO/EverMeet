@@ -272,8 +272,8 @@ module.exports.fixture = {
         const timer = setInterval(()=>{
             const buffer = new Int16Array(1920);
             for (let i=0;i<960;i++,n++) {
-                buffer[2*i] = 6000*Math.sin(n*2*Math.PI*440/48000);
-                buffer[2*i+1] = 6000*Math.sin(n*2*Math.PI*880/48000);
+                buffer[2*i] = 6000*Math.sin(n*2*Math.PI*500/48000);
+                buffer[2*i+1] = 6000*Math.sin(n*2*Math.PI*1000/48000);
             }
             send(buffer);
         },20);

@@ -12,24 +12,39 @@ const {bindings} = require('../control.cjs');
 
 // Only bundled, origin-independent helpers are served to the SDK main frame.
 const library = [installDisplay,sender,bindings].map(fn=>fn.toString()).join('\n');
-function install({wc,panel,local,target,name,trusted,enabled,fixture,signal}) {
+function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,signal}) {
     const electron = require('electron');
     const devices = fixture ? fixture.capture : electron;
     let current;
+    // Release media immediately. Permit only the old BOSH session to send
+    // unavailable/terminate while the SDK leaves, never a new allocation.
+    const retiring = new Map();
+    function release(share) {
+        clearTimeout(share.timeout);
+        retiring.delete(share.id);
+        share.abort.abort();
+    }
     const valid = () => current && !signal.aborted && !wc.isDestroyed() && enabled() && trusted(wc.mainFrame);
     function stop(message) {
         const old = current;
         if (!old) return;
         current = undefined;
-        old.abort.abort();
+        if (old.pipe && !signal.aborted && enabled()) {
+            retiring.set(old.id,old);
+            old.timeout = setTimeout(()=>release(old),1200);
+        } else release(old);
+        // Deliver the reason before the display port closes and fires ended.
+        if (message && !wc.isDestroyed()) wc.send('sdk-share-ended',old.id,message);
         old.audio?.stop();
         picker?.stop();
-        if (message && !wc.isDestroyed()) wc.send('sdk-share-ended',old.id,message);
     }
     const picker = devices && broker({wc,win:panel,origin:local,site:target.origin,
         allowed:()=>Boolean(valid() && current.options.video),
         report:message=>stop(message),ended:message=>stop(message || '整屏采集已停止。')},devices);
-    signal.addEventListener('abort',()=>stop(),{once:true});
+    signal.addEventListener('abort',()=>{
+        stop();
+        for (const share of retiring.values()) release(share);
+    },{once:true});
     wc.ipc.handle('sdk-share',(event,command,data)=>{
         if (!trusted(event.senderFrame) || !enabled() || !devices) return false;
         const file = path.join(app.getPath('userData'),'sdk-sound.json');
@@ -54,7 +69,10 @@ function install({wc,panel,local,target,name,trusted,enabled,fixture,signal}) {
             const abort = new AbortController();
             const id = randomUUID();
             current = {id,options,abort};
-            if (data.independent) current.pipe = transport(target,name,abort.signal,fixture?.guestPost);
+            if (data.independent) {
+                current.pipe = transport(target,name,abort.signal,fixture?.guestPost);
+                current.pipe.restrictGuest(domains);
+            }
             if (options.video) picker.arm(options);
             return {id,options};
         }
@@ -69,9 +87,15 @@ function install({wc,panel,local,target,name,trusted,enabled,fixture,signal}) {
         return true;
     });
     async function post(req) {
-        const share = current;
-        if (valid() && share.pipe && new URL(req.url).pathname === '/share-bind/'+share.id && !new URL(req.url).search) {
-            try { return await share.pipe.post(Buffer.from(await req.arrayBuffer())); }
+        const url = new URL(req.url);
+        const id = url.pathname.slice('/share-bind/'.length);
+        const share = current?.id===id ? current : retiring.get(id);
+        if (share?.pipe && !url.search && enabled() && !wc.isDestroyed() && trusted(wc.mainFrame)) {
+            try {
+                const body = Buffer.from(await req.arrayBuffer());
+                if (share !== current && !/ type="(unavailable|terminate)"/.test(body.toString())) throw Error();
+                return await share.pipe.post(body);
+            }
             catch { if (current === share) stop('共享连接失败，请重新开启。'); }
         }
         return new Response(null,{status:403});
