@@ -1,0 +1,39 @@
+#chatButton {position:relative;flex:none;min-height:32px;padding:5px 8px}
+#chatButton img {width:20px;height:20px}
+#chatButton b {position:absolute;top:-3px;right:-5px;background:#246fe5;font-size:11px;line-height:16px;border-radius:9px;padding:0 4px}
+#chatPanel {position:fixed;right:0;top:0;bottom:0;z-index:610;display:flex;flex-direction:column;gap:10px;width:min(324px,100vw);padding:12px;background:#191919;border-left:1px solid #363636}
+#chatPanel .chatTop,.chatBy,.chatTools {display:flex;align-items:center;gap:6px}
+.chatTop h2 {flex:1;font-size:17px}
+#chatClose {font-size:23px}
+#chatPanel button {min-height:32px;min-width:32px;padding:4px 8px}
+#chatPanel select {width:100%;flex:none}
+.chatLog {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.chatLog article {display:grid;grid-template-columns:30px minmax(0,1fr);gap:9px;margin-bottom:14px}
+.chatAvatar {display:grid;place-items:center;background:#295691;border-radius:50%;height:30px}
+.ownMessage .chatAvatar {background:#325d50}
+.chatBy b {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.chatBy span,#chatPanel small,.chatEvent {font-size:12px;color:#b6b6bb}
+.chatBy button,#chatSend {margin-left:auto}
+.chatBy img {width:15px;height:15px}
+.chatText,.chatEdit {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.chatText code,.chatEdit code {background:#34343a;color:#b7d7ff;padding:1px 3px;border-radius:4px}
+.chatEvent,.chatHelp {text-align:center;padding:3px 0}
+#chatPanel .privateLabel {color:#bedaff;overflow-wrap:anywhere;max-height:44px;overflow:auto}
+#chatPanel .chatWarning {color:#ffbbad}
+.composer {border-radius:8px;background:#292929;border:1px solid #494949;padding:6px}
+.chatEdit {min-height:60px;max-height:23dvh;overflow:auto;padding:6px}
+.composer:focus-within {border-color:#8bbcff}
+.chatEdit:focus {outline:none}
+.chatTools {gap:3px}
+.chatTools button:not(.primary) {background:#383838}
+.chatTools button[aria-pressed=true] {background:#20457a}
+@media(min-width:681px){
+    body:has(#chatPanel) {padding-right:324px}
+    body:has(#chatPanel) .meeting-notices {right:340px}
+    body:has(#chatPanel) nav {max-width:100%;flex-wrap:wrap;justify-content:center}
+}
+@media(max-width:680px){
+    #chatPanel {width:100%;gap:6px;padding:8px}
+    body:has(#chatPanel) nav {visibility:hidden}
+}
+@media(prefers-reduced-motion:no-preference){#chatPanel {animation:appear .16s ease-out}}

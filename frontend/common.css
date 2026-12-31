@@ -1,3 +1,4 @@
+@import "./chat.css";
 .uiRoot {display:contents}
 :is(#devices,#homeDevices).preferencesPanel {width:min(670px,calc(100vw - 24px));padding:18px;max-height:calc(100dvh - 24px);margin:auto}
 :is(#devices,#homeDevices).preferencesPanel[open] {display:flex;flex-direction:column;gap:12px}

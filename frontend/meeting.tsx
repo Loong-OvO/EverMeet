@@ -1,3 +1,5 @@
+import {chatAccess,connectChat,closeChat,pauseChat,resumeChat} from './chat';
+import {ChatButton,ChatPanel} from './chat-panel';
 import {flushSync} from 'react-dom';
 import {createRoot} from 'react-dom/client';
 import {useState,useEffect} from 'react';
@@ -16,6 +18,8 @@ declare global {
             connection():RTCPeerConnection|undefined;
             source(id:string):{box:HTMLElement;desktop:boolean}|undefined};
         meetingUI:{
+            chatAccess:typeof chatAccess;connectChat:typeof connectChat;closeChat:typeof closeChat;
+            pauseChat:typeof pauseChat;resumeChat:typeof resumeChat;
             ready():void; loadSound(value:Sound):void; sound():Sound; prefs:typeof useUI.getState;
             prepareShare:typeof prepareShare; shareOptions:typeof shareOptions;
             people:typeof people; focus:typeof focusPerson;
@@ -74,7 +78,7 @@ function Toolbar(){
 function Conference(){
     const t=useText();
     return <>
-<header><button id="overview" className="plain" onClick={()=>dialog("overviewPanel").showModal()}><strong id="room"/></button><span id="phase" className="tag">连接中</span><span id="example" className="tag" hidden>离线模拟</span><button className="plain" id="tryHost" hidden>{t('尝试主持人登录','Try host sign-in')}</button><button id="liveStop" onClick={()=>window.controls.stop()} className="danger" hidden>{t('停止共享','Stop sharing')}</button><time id="clock"></time></header>
+<header><button id="overview" className="plain" onClick={()=>dialog("overviewPanel").showModal()}><strong id="room"/></button><span id="phase" className="tag">连接中</span><span id="example" className="tag" hidden>离线模拟</span><button className="plain" id="tryHost" hidden>{t('尝试主持人登录','Try host sign-in')}</button><button id="liveStop" onClick={()=>window.controls.stop()} className="danger" hidden>{t('停止共享','Stop sharing')}</button><time id="clock"></time><ChatButton/></header>
 <div id="pending" hidden>
     <div className="avatar" aria-hidden="true"><img src="/assets/jitsi/video.svg" alt=""/></div>
     <h2 role="status">{t('等待主持人入会','Waiting for a host')}</h2>
@@ -93,9 +97,11 @@ function Conference(){
         <Share/>
 
         <Overview/>
+        <ChatPanel/>
     </>;
 }
 window.meetingUI={
+    chatAccess,connectChat,closeChat,pauseChat,resumeChat,
     prepareShare,shareOptions,
     loadSound:value=>useSound.setState({value,ready:true}),
     sound:()=>useSound.getState().value,
