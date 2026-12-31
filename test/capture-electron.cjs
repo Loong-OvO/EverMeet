@@ -36,7 +36,7 @@ app.whenReady().then(async () => {
     }}, ...require('./canvas-display.cjs')(() => grants++, () => choice) });
     await wc.loadURL(origin);
     assert.equal(await run('(' + installDisplay.toString() + ')()'),true);
-    assert.equal(await run('(' + probe.toString() + ')(' + JSON.stringify(profile({mode:'custom',width:640,height:360,fps:12,hint:'detail',systemAudio:true})) + ')'), true);
+    assert.equal(await run(probe.source(profile({mode:'custom',width:640,height:360,fps:12,hint:'detail',systemAudio:true}))), true);
     const start = 'navigator.mediaDevices.getDisplayMedia({video:true,audio:true})';
     assert.equal(await run(start + '.then(()=>false,e=>e.name)'), 'NotAllowedError');
     assert.ok(!display.live);
@@ -83,7 +83,7 @@ app.whenReady().then(async () => {
     console.log('MAC_PERMISSION_FIXTURE_REVOKED');
     wc.reload();
     await require('node:events').once(wc,'did-finish-load');
-    assert.equal(await run('(' + probe.toString() + ')(' + JSON.stringify(profile({video:false,systemAudio:true})) + ')'),true);
+    assert.equal(await run(probe.source(profile({video:false,systemAudio:true}))),true);
     assert.equal(await run(start+'.then(()=>false,()=>true)'),true);
     await audio(false);
     assert.equal(grants,3);

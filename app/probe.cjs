@@ -1,9 +1,10 @@
 // Executed in the guest's page world, without any Electron or Node bindings.
-function installProbe(profile = { tone:false, width:1280, height:720, fps:10 }) {
+function installProbe(profile = { tone:false, width:1280, height:720, fps:10 }, shareSender) {
     const devices = navigator.mediaDevices;
     if (!devices?.getDisplayMedia || (profile.systemAudio && profile.tone)) return false;
     const capture = devices.getDisplayMedia.bind(devices);
     let active, audio, context, gain, timer, port, track, room, pending = false, received = false;
+    let sample;
     const pulses = [];
     const live = item => item?.readyState === 'live';
     const video = () => active?.getVideoTracks()[0];
@@ -32,6 +33,7 @@ function installProbe(profile = { tone:false, width:1280, height:720, fps:10 }) 
         }
         if (old) Promise.resolve().then(() => owner.removeTrack(old)).catch(() => {})
             .then(() => old.dispose()).catch(() => {});
+        sample = undefined;
         context = gain = audio = active = room = track = port = undefined;
         received = false;
     }
@@ -39,6 +41,8 @@ function installProbe(profile = { tone:false, width:1280, height:720, fps:10 }) 
     function output() {
         context = new AudioContext({sampleRate:48000});
         const destination = context.createMediaStreamDestination();
+        const mono = profile.systemAudio && profile.audio?.stereo === false;
+        if (mono) destination.channelCount = 1;
         gain = context.createGain();
         gain.connect(destination);
         audio = destination.stream.getAudioTracks()[0];
@@ -65,6 +69,12 @@ function installProbe(profile = { tone:false, width:1280, height:720, fps:10 }) 
             await room.addTrack(track);
             if (room !== current() || room.getLocalAudioTrack() !== track || track.isMuted() || !live(audio)) throw Error();
             sharedTrack(track);
+            if (shareSender) {
+                const raw = audio;
+                sample = shareSender(() => audio === raw && current() === room
+                    && room?.getLocalAudioTrack() === track && !blocked() ? room : null, raw, profile.audio || {});
+                void sample();
+            }
             let next = 0;
             function connect(event) {
                 if (event.source !== window || event.origin !== location.origin
@@ -76,10 +86,13 @@ function installProbe(profile = { tone:false, width:1280, height:720, fps:10 }) 
                     if (!live(audio) || !(data instanceof Int16Array) || data.length !== 1920
                         || context.state !== 'running') return stop();
                     try {
-                        const samples = context.createBuffer(2,960,48000);
-                        for (let channel=0;channel<2;channel++) {
+                        const count = profile.audio?.stereo === false ? 1 : 2;
+                        const samples = context.createBuffer(count,960,48000);
+                        for (let channel=0;channel<count;channel++) {
                             const out = samples.getChannelData(channel);
-                            for (let i=0;i<out.length;i++) out[i] = data[2*i+channel]/32768;
+                            for (let i=0;i<out.length;i++) {
+                                out[i] = count === 1 ? (data[2*i]+data[2*i+1])/65536 : data[2*i+channel]/32768;
+                            }
                         }
                         const source = context.createBufferSource();
                         source.buffer = samples;
@@ -107,6 +120,10 @@ function installProbe(profile = { tone:false, width:1280, height:720, fps:10 }) 
     });
     window.plusShare = (command, value) => {
         if (command === 'system') return system(value);
+        if (command === 'report' && sample) {
+            const read = sample;
+            return read().then(output => ({ ...window.plusShare('state'), output:read === sample ? output : undefined }));
+        }
         if (command === 'gain') {
             if (!gain || !Number.isFinite(value) || value < 0 || value > 2) throw Error();
             gain.gain.setTargetAtTime(value, gain.context.currentTime, .025);
@@ -165,3 +182,5 @@ function installProbe(profile = { tone:false, width:1280, height:720, fps:10 }) 
     return true;
 }
 module.exports = installProbe;
+module.exports.source = profile => '(' + installProbe.toString() + ')(' + JSON.stringify(profile)
+    + ',' + require('./capture/sender.cjs').toString() + ')';

@@ -4,6 +4,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { room, address, sameOrigin, canCapture } = require('./policy.cjs');
 const installProbe = require('./probe.cjs');
+const shareAudio = require('./share-audio.js');
 
 const { broker, installDisplay } = require('./capture/display.cjs');
 const { capability } = require('./capture/audio.cjs');
@@ -49,7 +50,7 @@ async function updateGuest(data) {
     }
     if (!sameOrigin(share.getURL(),meeting.origin)) return stopGuest();
     const live = await Promise.race([
-        share.executeJavaScript("window.plusShare('state')", false),
+        share.executeJavaScript("window.plusShare('report')", false),
         new Promise((_, reject) => setTimeout(reject,3000))
     ]);
     if (share !== guest) return;
@@ -259,7 +260,10 @@ function openGuest(options) {
     }
     stopGuest();
     failure = '';
-    shareProfile = options;
+    // Freeze the selection per guest, including restarts from its native menu.
+    shareProfile = { ...options };
+    if (options.systemAudio) shareProfile.audio = shareAudio.target(meeting.sound);
+    else delete shareProfile.audio;
     token = randomUUID();
     guestTimer = Date.now();
     guest = conference(true);
@@ -350,7 +354,7 @@ function conference(sharing, setupLocalTest) {
         wc.on('dom-ready', async () => {
             try {
                 if (!sameOrigin(wc.getURL(), target.origin)
-                    || !await wc.executeJavaScript('(' + installProbe.toString() + ')(' + JSON.stringify(shareProfile) + ')')) throw Error();
+                    || !await wc.executeJavaScript(installProbe.source(shareProfile))) throw Error();
                 state('请在共享窗口加入会议。');
             } catch {
                 if (!win.isDestroyed()) win.destroy();
@@ -427,6 +431,7 @@ app.whenReady().then(async () => {
             meeting.remember = options?.remember === true;
             meeting.devices = options?.devices;
             meeting.keys = options?.keys;
+            meeting.sound = shareAudio.preferences(options?.sound);
             primary = conference(false);
             shortcuts();
             state('请在会议页登录或以访客身份加入。');
@@ -449,6 +454,10 @@ app.whenReady().then(async () => {
             return state('正在重新连接…');
         }
         try {
+            if (command === 'sound') {
+                meeting.sound = shareAudio.preferences(data);
+                return;
+            }
             if (command === 'keys') {
                 keys = hotkeys.apply(data);
                 meeting.keys = keys.map;
@@ -516,6 +525,7 @@ app.whenReady().then(async () => {
             if (primaryDisplay?.live) failure = '';
             panel.webContents.send('media', { ...data, members: data.members || [], room: meeting.origin,
                 keys, recent: recentRoom(meeting), sharing: Boolean(guest), shareMode:guest ? label(shareProfile) : '',
+                audioTarget:guest && shareProfile.systemAudio ? shareProfile.audio : undefined,
                 primaryScreen:primaryDisplay?.live, primaryPending:Boolean(restarting || (primaryDisplay?.busy && !primaryDisplay.live)),
                 captureError:failure,
                 systemAudioCapability:{ ...capability(), verified:audioSession?.live === true },

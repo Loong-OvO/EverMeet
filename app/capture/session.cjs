@@ -1,4 +1,5 @@
 const { randomUUID } = require('node:crypto');
+const shareAudio = require('../share-audio.js');
 const { preset } = require('../control.cjs');
 const { address, sameOrigin } = require('../policy.cjs');
 const { capability, capture } = require('./audio.cjs');
@@ -10,7 +11,7 @@ function profile(options = {}) {
     if (options.independent === false && (!video || systemAudio || quality.tone)) throw Error('screen only');
     if (typeof video !== 'boolean' || typeof systemAudio !== 'boolean'
         || (!video && !systemAudio) || (quality.tone && systemAudio)) throw Error('invalid capture mode');
-    return { ...quality, video, systemAudio };
+    return { ...quality, video, systemAudio, ...(systemAudio ? {audio:shareAudio.target(options.sound)} : {}) };
 }
 
 function guestAddress(target, options, adapter = require('../bridge.cjs').guestAddress) {
@@ -43,6 +44,14 @@ function guestMedia(remote, live, video, audio) {
         if (typeof remote[key] === 'boolean') result[key] = remote[key];
     }
     if (Number.isInteger(remote.requestedFps)) result.requestedFps = remote.requestedFps;
+    if (audio && !result.shareAudioBlocked && result.shareAudioSender === true && live.output) {
+        const { stereo, cap, kbps, peerLimit } = live.output;
+        const output = result.audioOutput = {};
+        if (typeof stereo === 'boolean') output.stereo = stereo;
+        if (Number.isSafeInteger(cap) && cap > 0) output.cap = cap;
+        if (Number.isSafeInteger(peerLimit) && peerLimit >= 6000 && peerLimit <= 510000) output.peerLimit = peerLimit;
+        if (Number.isSafeInteger(kbps) && kbps >= 0) output.kbps = kbps;
+    }
     if (result.shareAudioBlocked) {
         result.shareGainAvailable = false;
         result.shareAudioSender = false;

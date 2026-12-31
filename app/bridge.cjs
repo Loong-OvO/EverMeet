@@ -234,7 +234,12 @@ module.exports = attach;
 module.exports.guestAddress = function guestAddress(address, profile, hasAudio = profile.tone === true || profile.systemAudio === true) {
     const url = new URL(address);
     const options = new URLSearchParams(url.hash.slice(1));
-    if (hasAudio === true) options.delete('config.startSilent');
+    if (hasAudio === true) {
+        options.delete('config.startSilent');
+        // Local maxaveragebitrate constrains the other direction. Apply the
+        // requested send limit on the dedicated RTCRtpSender instead.
+        options.set('config.audioQuality',JSON.stringify({stereo:profile.audio?.stereo !== false}));
+    }
     if (Number.isInteger(profile.fps) && profile.fps >= 1 && profile.fps <= 60) {
         options.set('config.desktopSharingFrameRate', JSON.stringify({ max:profile.fps }));
     }

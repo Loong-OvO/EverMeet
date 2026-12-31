@@ -17,8 +17,7 @@ function address(meeting, guest) {
         'config.startWithAudioMuted': true,
         ...(guest && {
             'config.startSilent': true,
-            'config.disableInitialGUM': true,
-            'config.audioQuality': { stereo: true }
+            'config.disableInitialGUM': true
         })
     };
     return meeting.href + '#' + Object.entries(params)
