@@ -30,16 +30,49 @@ function restrict(win, origin, sharing) {
     const ses = wc.session;
     const trusted = () => !wc.isDestroyed() && sameOrigin(wc.getURL(), origin);
     ses.on('will-download', event => event.preventDefault());
-    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-    wc.on('will-navigate', (event, url) => {
-        if (!sameOrigin(url, origin)) event.preventDefault();
+    // Use the web login flow. The official Electron flow expects its own SDK and deep links.
+    ses.setUserAgent(ses.getUserAgent().replace(/Electron\/[^ ]+ ?/, ''));
+    const approved = new Set([origin]);
+    function authorize(url, popup = false) {
+        let destination;
+        try { destination = new URL(url); } catch { return false; }
+        if (destination.protocol !== 'https:' || destination.username || destination.password) return false;
+        if (sharing) return !popup && destination.origin === origin;
+        if (!popup && approved.has(destination.origin)) return true;
+        const allow = dialog.showMessageBoxSync(win, {
+            message: popup ? '允许打开登录窗口？' : '允许跳转至登录服务？',
+            detail: destination.origin + '\n仅在你发起登录且信任此站点时继续。该页面无设备权限。',
+            buttons: ['取消', '继续'], defaultId: 0, cancelId: 0
+        }) === 1;
+        if (allow) approved.add(destination.origin);
+        return allow;
+    }
+    function guard(contents) {
+        contents.on('will-navigate', event => {
+            if (!authorize(event.url)) event.preventDefault();
+        });
+        contents.on('will-redirect', event => {
+            if (event.isMainFrame && !authorize(event.url)) event.preventDefault();
+        });
+    }
+    guard(wc);
+    wc.setWindowOpenHandler(({ url }) => {
+        if (!trusted() || !authorize(url, true)) return { action: 'deny' };
+        return {
+            action: 'allow',
+            overrideBrowserWindowOptions: {
+                parent: win, width: 660, height: 800, autoHideMenuBar: true,
+                webPreferences: { ...sandbox, session: ses }
+            }
+        };
     });
-    wc.on('will-redirect', (event, url, _inPlace, main) => {
-        if (main && !sameOrigin(url, origin)) event.preventDefault();
+    wc.on('did-create-window', child => {
+        guard(child.webContents);
+        child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        win.once('closed', () => { if (!child.isDestroyed()) child.destroy(); });
     });
-    ses.setPermissionCheckHandler((sender, permission, requestingOrigin) =>
-        sender === wc && trusted() && sameOrigin(requestingOrigin, origin)
-        && permission === 'display-capture');
+    // Device checks must never pre-authorize a getUserMedia request.
+    ses.setPermissionCheckHandler(() => false);
     ses.setPermissionRequestHandler((sender, permission, done, details) => {
         if (sender !== wc || !trusted() || !sameOrigin(details.securityOrigin || details.requestingUrl, origin)
             || !canCapture(sharing, permission, details)) return done(false);
@@ -76,7 +109,7 @@ function restrict(win, origin, sharing) {
     });
 }
 
-function conference(sharing) {
+function conference(sharing, setupLocalTest) {
     const target = meeting;
     const title = sharing ? '共享访客 · 静音接收 · 测试音' : '主会议';
     const win = new BrowserWindow({
@@ -104,6 +137,7 @@ function conference(sharing) {
         if (win === guest) guest = undefined;
     });
     wc.on('render-process-gone', () => win.destroy());
+    setupLocalTest?.(wc, sharing);
     wc.loadURL(address(target, sharing)).catch(() => {
         if (!win.isDestroyed()) {
             win.destroy();
@@ -149,7 +183,7 @@ app.whenReady().then(async () => {
     bind('leave', leave);
     await panel.loadFile(home);
     if (process.argv.includes('--smoke')) {
-        const passed = await require('./smoke.cjs')(panel, sandbox, installProbe);
+        const passed = await require('./smoke.cjs')(panel, installProbe, { conference, setRoom: value => { meeting = value; } });
         if (passed) {
             const marker = 'JITSI_PLUS_SMOKE_OK';
             console.log(marker);

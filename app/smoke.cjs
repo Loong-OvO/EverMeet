@@ -1,5 +1,5 @@
-const { BrowserWindow } = require('electron');
-const path = require('node:path');
+const { once } = require('node:events');
+const { room } = require('./policy.cjs');
 const assert = require('node:assert/strict');
 
 // Local Chromium media test. Canvas substitutes only for the OS screen picker.
@@ -46,17 +46,42 @@ async function mediaTest(install) {
     }
 }
 
-module.exports = async (panel, sandbox, probe) => {
+module.exports = async (panel, probe, { conference, setRoom }) => {
     const wc = panel.webContents;
     assert.equal(await wc.executeJavaScript("!!window.meeting && !!document.querySelector('form') && !window.require"), true);
-    const isolated = new BrowserWindow({ show: false, webPreferences: { ...sandbox, backgroundThrottling: false, partition: "smoke" } });
+    assert.equal(await wc.executeJavaScript("typeof window.process"), "undefined");
+    const target = room('https://meet.invalid/check', 'Offline');
+    setRoom(target);
+    const windows = [];
+    async function open(sharing) {
+        let ready;
+        const win = conference(sharing, contents => {
+            ready = once(contents, 'did-finish-load');
+            contents.session.protocol.handle('https', request => {
+                assert.equal(new URL(request.url).origin, target.origin);
+                return new Response('<!doctype html><title>Local check</title>', {
+                    headers: { 'Content-Type': 'text/html', 'Content-Security-Policy': "default-src 'none'" }
+                });
+            });
+        });
+        windows.push(win);
+        await ready;
+        const page = win.webContents;
+        assert.equal(await page.executeJavaScript("typeof window.meeting + '/' + typeof require"), 'undefined/undefined');
+        return page;
+    }
     try {
-        await isolated.loadFile(path.join(__dirname, 'smoke.html'));
-        await wc.executeJavaScript("localStorage.setItem('probe','yes')");
-        assert.equal(await isolated.webContents.executeJavaScript("localStorage.getItem('probe') || typeof window.meeting"), 'undefined');
-        await wc.executeJavaScript("localStorage.removeItem('probe')");
-        return await isolated.webContents.executeJavaScript('(' + mediaTest.toString() + ')(' + probe.toString() + ')', true);
+        const primary = await open(false);
+        await primary.executeJavaScript("localStorage.setItem('sessionId','test'); document.cookie='test=1; Secure'");
+        const guest = await open(true);
+        assert.equal(await primary.executeJavaScript("localStorage.getItem('sessionId') + document.cookie"), "testtest=1");
+        assert.equal(await guest.executeJavaScript("location.hash.includes('config.startSilent=true')"), true);
+        assert.notEqual(primary.session, guest.session);
+        assert.equal(guest.isAudioMuted(), true);
+        assert.equal(await guest.executeJavaScript("localStorage.getItem('sessionId') || document.cookie"), '');
+        assert.equal(await guest.executeJavaScript("navigator.mediaDevices.getUserMedia({audio:true}).then(()=>false,()=>true)"), true);
+        return await guest.executeJavaScript('(' + mediaTest.toString() + ')(' + probe.toString() + ')', true);
     } finally {
-        isolated.destroy();
+        windows.forEach(win => { if (!win.isDestroyed()) win.destroy(); });
     }
 };

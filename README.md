@@ -16,6 +16,6 @@ Windows 或 Linux x64，使用 Node.js 24 和 npm。运行 `npm ci`、`npm test`
 4. 停止共享并断开访客，检查测试音停止、人声保持、是否恢复 P2P。重复共享、踢出访客、关闭主窗口，再用第二台客户端同时共享。退出全部会议会销毁两个窗口。网页内挂断后请同时关闭窗口。
 5. 对比两端角色和匿名域，确认访客没有主持权限。部署若自动授予主持权、禁用匿名或忽略 URL 配置，须单独记录。提交结果时隐去域名、房间、身份、地址、凭据和原始日志。
 
-`npm run smoke` 在本机启动 Electron，检查界面和分区隔离，用画布代替选屏，通过一对本地 WebRTC 连接检查视频解码、测试音能量和停止释放。无显示器的 Linux 可用 `node_modules/.bin/electron --headless --ozone-platform=headless --disable-gpu --alsa-output-device=null . --smoke`。这项测试不连接 Jitsi。
+`npm run smoke` 在本机启动 Electron，在拦截到本地的同源 HTTPS 测试页检查双窗口、Cookie 和本地存储隔离、共享端麦克风拒绝及静音，用画布代替选屏，通过一对本地 WebRTC 连接检查视频解码、测试音能量和停止释放。无显示器的 Linux 可用 `node_modules/.bin/electron --headless --ozone-platform=headless --disable-gpu --alsa-output-device=null . --smoke`。这项测试不连接 Jitsi。
 
-当前验证源为合成测试音，尚未验证生产部署、真机屏幕、网页互通、SSO 和跨平台回送排除。仅支持同源导航，跨域登录和弹窗受限。Wayland 依赖系统门户。独立增益、自动绑定与断线清理仍待开发。
+当前验证源为合成测试音，尚未验证生产部署、真机屏幕、网页互通、SSO 和跨平台回送排除。主端按浏览器流程登录，跳转或弹窗时须核对 HTTPS 来源，访客限同源。部分身份提供方限制内嵌登录。Wayland 依赖系统门户。独立增益、自动绑定与断线清理仍待开发。

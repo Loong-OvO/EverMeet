@@ -44,11 +44,11 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          image=Jitsi-Plus-*-x64.AppImage
-          chmod +x $image
-          ./$image --appimage-extract > /dev/null
+          image=$(realpath Jitsi-Plus-*-x86_64.AppImage)
+          chmod +x "$image"
+          "$image" --appimage-extract > /dev/null
           cmp linux-unpacked/resources/app.asar squashfs-root/resources/app.asar
-          sha256sum $image > SHA256-linux.txt
+          sha256sum "$(basename "$image")" > SHA256-linux.txt
           sha256sum -c SHA256-linux.txt
           timeout 75s xvfb-run -a ./squashfs-root/AppRun --no-sandbox --disable-gpu --alsa-output-device=null --smoke
           grep -Fx JITSI_PLUS_SMOKE_OK "$RUNNER_TEMP/jitsi-smoke.txt"
@@ -77,5 +77,5 @@ jobs:
           retention-days: 7
           path: |
             dist/Jitsi-Plus-*-x64.exe
-            dist/Jitsi-Plus-*-x64.AppImage
+            dist/Jitsi-Plus-*-x86_64.AppImage
             dist/SHA256-*.txt
