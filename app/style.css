@@ -53,7 +53,7 @@ button:disabled, input:disabled, select:disabled { opacity: .55; cursor: default
 .icon .glyph { width: 24px; height: 24px }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
 input, select { accent-color: #4687ed }
-input:not([type=checkbox],[type=range]), select {
+input:not([type=checkbox],[type=range],[type=radio]), select {
     width: 100%;
     height: 40px;
     padding: 0 10px;
@@ -63,7 +63,7 @@ input:not([type=checkbox],[type=range]), select {
     margin-top: 6px;
 }
 input::placeholder { color: #a3a3a3 }
-input:not([type=checkbox],[type=range]):hover, select:hover { border-color: #858585 }
+input:not([type=checkbox],[type=range],[type=radio]):hover, select:hover { border-color: #858585 }
 input[type=checkbox] { height: 17px; width: 17px; margin: 0; flex: none }
 .check { cursor: pointer; color: #fff; font-weight: 400 }
 input[type=range] { display: block; margin: 4px 0 0; width: 100%; height: 24px }
@@ -268,6 +268,27 @@ nav button, nav .brand { transition: opacity .25s, background-color .15s }
 dl { display: grid; grid-template-columns: 1fr auto; gap: 12px }
 dd { font-family: monospace; text-align: right; color: #ccddf9 }
 #refresh { margin-top: 20px }
+.soundLink { width: 100%; padding: 8px 12px; margin: 12px 0; font-weight: 500 }
+.soundLink span:nth-last-child(2) { margin-left: auto; color: var(--muted); font-weight: 400 }
+.soundLink span:last-child { font: 22px/20px system-ui; color: var(--muted) }
+#panes #soundScope { margin-top: 0 }
+#panes #soundPresets label {
+    display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 4px;
+    color: white; border-bottom: 1px solid var(--line); cursor: pointer;
+}
+#soundPresets label:hover { background: var(--surface) }
+#soundPresets input { width: 16px; height: 16px; cursor: pointer; margin: 0; flex: none }
+#soundPresets span { margin-left: auto; font-size: 13px; color: var(--muted); text-align: right }
+#soundFields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+#panes :is(#rateHelp,#soundNotice):empty, #rateHelp:not(:empty) + #soundHint { display: none }
+#soundFields:has(#audioRate:focus:valid) + #rateHelp { color: var(--muted) }
+#soundHint, #soundNotice, #rateHelp, #soundReason, #soundLimit { font-size: 13px }
+#rateHelp, #soundReason, #soundLimit { color: #ffd18c }
+#activeSound { border-radius: 6px; padding: 12px; margin-bottom: 16px; background: var(--surface) }
+#soundStatus { grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0 0; font-size: 13px; color: var(--muted) }
+#soundStatus dd { font: inherit; color: white; overflow-wrap: anywhere; font-variant-numeric: tabular-nums }
+#panes #capNote { margin: 6px 0 0; color: #ffd18c; font-size: 13px }
+#activeSound h3 { font-size: 14px }
 #custom { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px }
 #panes #target { font-size: 13px }
 #panes #guestState { color: #fff }

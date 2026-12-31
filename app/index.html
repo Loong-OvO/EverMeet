@@ -101,7 +101,7 @@
                     <button id="chat" class="icon" aria-label="聊天" data-icon="message" aria-keyshortcuts="C" disabled></button>
                 </div>
                 <button id="invite" data-icon="copy">复制邀请链接</button>
-                <button id="settings" data-icon="gear" disabled>设备设置</button>
+                <button id="settings" data-icon="gear" disabled>设置</button>
                 <button id="metrics" data-icon="performance" disabled>接收统计</button>
                 <button id="keyHelp" data-icon="shortcuts">键盘快捷键</button>
                 <button id="reconnect" data-icon="replay">重新连接</button>
@@ -117,8 +117,45 @@
             </section>
             <section id="devicePane" hidden>
                 <p id="deviceHelp" hidden>请先在会议页授权，再刷新设备。</p>
-                <div id="devices"></div>
+                <div id="devices">
+                    <h3>音频</h3>
+                    <div id="audioDevices"></div>
+                    <button id="sound" class="soundLink">共享音频<span id="soundName"></span><span aria-hidden="true">›</span></button>
+                    <h3>视频</h3>
+                    <div id="videoDevices"></div>
+                </div>
                 <button id="refresh" data-icon="replay">刷新设备</button>
+            </section>
+            <section id="soundPane" hidden>
+                <div id="activeSound" hidden>
+                    <h3>本次共享<span id="currentPreset" class="tag"></span></h3>
+                    <dl id="soundStatus">
+                        <dt>音质目标</dt><dd id="soundGoal"></dd>
+                        <dt>声道</dt><dd id="soundChannels"></dd>
+                        <dt>当前发送</dt><dd id="soundRate"></dd>
+                    </dl>
+                    <p id="capNote" hidden></p>
+                </div>
+                <p id="soundScope">仅用于独立共享的系统声音。</p>
+                <p id="soundReason" hidden></p>
+                <div id="soundPresets" role="radiogroup" aria-label="音质预设">
+                    <label><input type="radio" id="soundAuto" name="soundPreset" value="auto">自动<span>按网络调整，优先立体声</span></label>
+                    <label><input type="radio" id="soundBalanced" name="soundPreset" value="balanced">均衡<span>单声道，上限 48 kbps</span></label>
+                    <label><input type="radio" id="soundHifi" name="soundPreset" value="hifi">高保真<span>立体声，上限 160 kbps</span></label>
+                    <label><input type="radio" id="soundCustom" name="soundPreset" value="custom" aria-controls="soundFields">自定义</label>
+                </div>
+                <div id="soundFields" hidden>
+                    <label>声道<select id="channels"><option value="stereo">立体声</option><option value="mono">单声道</option></select></label>
+                    <label>码率上限 (kbps)<input type="number" id="audioRate" required min="24" max="256" aria-describedby="rateHelp"></label>
+                </div>
+                <p id="rateHelp" role="status"></p>
+                <p id="soundHint">实际音质取决于音源、网络和接收端。</p>
+                <button id="resetSound">恢复默认</button>
+                <p id="soundNotice" role="status"></p>
+                <details id="diagnostic"><summary>声音诊断</summary>
+                    <p id="toneHelp">参会者将听到左右交替的测试音，请先征得同意。</p>
+                    <button id="tone" aria-describedby="toneHelp">选择整屏和测试音</button>
+                </details>
             </section>
             <section id="keys" hidden>
                 <h3>客户端面板</h3>
@@ -151,6 +188,12 @@
                             <option value="both" disabled>整屏和系统声音</option>
                         </select></label>
                         <p id="scope"></p>
+                        <p id="audioReason" hidden></p>
+                        <div id="draftSound">
+                            <button type="button" id="shareSound" class="soundLink" aria-controls="soundPane" hidden>
+                                <span id="soundLabel">共享音质</span><span id="shareSoundName"></span><span aria-hidden="true">›</span>
+                            </button>
+                        </div>
                         <label id="preset">画质目标<select id="quality">
                             <option value="document">文档　1440p　每秒 8 帧</option>
                             <option value="balanced" selected>均衡　1080p　每秒 20 帧</option>
@@ -170,11 +213,6 @@
                             </div>
                             <p id="target">实际画质会随设备和网络调整。</p>
                         </details>
-                        <p id="audioReason" hidden></p>
-                        <details id="diagnostic"><summary>声音诊断</summary>
-                            <label class="check"><input type="checkbox" id="tone">本次附带左右声道测试音</label>
-                            <p>参会者将听到合成音。请先征得同意。</p>
-                        </details>
                         <div id="choice">
                             <label class="check"><input type="checkbox" id="independent" checked aria-describedby="shareIdentity">使用独立共享<span class="tag">Plus</span></label>
                             <p id="shareIdentity"></p>
@@ -189,6 +227,8 @@
                         </dl>
                         <p id="qualityStatus" hidden></p>
                         <p id="senderHint" hidden></p>
+                        <p id="soundLimit" hidden></p>
+                        <div id="liveSound"></div>
                         <button id="reselect" type="button" data-icon="replay">重新选择</button>
                     </div>
                     <p id="restart" hidden>重新选择会停止这次共享，需要再次入会。</p>
@@ -238,6 +278,7 @@
 </section>
 </main>
 <script src="quality.js"></script>
+<script src="share-audio.js"></script>
 <script src="ui.js"></script>
 <script src="isolation.js"></script>
 </body>

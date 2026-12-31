@@ -146,10 +146,11 @@ app.whenReady().then(async ()=>{
     page.setAudioMuted(true);
     page.session.setPermissionRequestHandler((_wc,_permission,done)=>done(false));
     page.session.protocol.handle('https',()=>new Response('<!doctype html>',{headers:{'Content-Type':'text/html'}}));
-    for (const [preset,accept,duplicate = false,limit] of [
-        ['auto',true],['balanced',true],['hifi',true],['custom',true],['hifi',false],['hifi',true,true],['hifi',true,false,64000]
+    for (const [preset,accept,duplicate = false,limit,kbps = 80,stereo = true] of [
+        ['auto',true],['balanced',true],['hifi',true],['custom',true],['hifi',false],['hifi',true,true],['hifi',true,false,64000],
+        ['custom',true,false,undefined,256],['custom',true,false,undefined,24,false],['custom',true,false,undefined,24]
     ]) {
-        const options = profile({systemAudio:true,video:false,sound:{preset,custom:{stereo:true,kbps:80}}});
+        const options = profile({systemAudio:true,video:false,sound:{preset,custom:{stereo,kbps}}});
         await page.loadURL('about:blank');
         await page.loadURL(guestAddress(target,options));
         assert.equal(await page.executeJavaScript(probe.source(options),true),true);
