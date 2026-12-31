@@ -75,14 +75,14 @@ function systemSession({ wc, win, origin, valid, failed }, electron = require('e
         if (!info.available) return fail(info.reason);
         const { response } = await dialog.showMessageBox(win, {
             message:origin + ' 请求共享系统声音',
-            detail:info.scope + '\n麦克风和摄像头不受影响。取消将关闭本次共享访客。',
+            detail:info.scope + '\n麦克风和摄像头不受影响。取消后，共享成员将退出会议。',
             buttons:['取消','允许本次共享'],defaultId:0,cancelId:0,signal
         });
         if (response !== 1 || !current()) return fail('已取消系统声音共享。');
         deadline = setTimeout(() => fail('系统声音初始化超时，已停止共享。'),15000);
         const id = randomUUID();
         if (!await frame.executeJavaScript("window.plusShare('system'," + JSON.stringify(id) + ")",true)
-            || !current()) return fail('会议无法发布独立音轨，已停止共享。');
+            || !current()) return fail('会议无法发送共享声音，已停止共享。');
         const channel = new MessageChannelMain();
         port = channel.port1;
         port.on('close', () => fail('系统声音连接已断开。'));
@@ -98,14 +98,14 @@ function systemSession({ wc, win, origin, valid, failed }, electron = require('e
             excluded:() => app.getAppMetrics().map(item => item.pid),
             error:fail,
             send(samples) {
-                if (!current() || awaiting >= 20) return fail('共享身份已失效或音轨无响应，已停止共享。');
+                if (!current() || awaiting >= 20) return fail('共享身份失效或声音无响应，已停止共享。');
                 awaiting++;
                 port.postMessage(samples);
             }
         });
         if (signal.aborted) release();
     }
-    authorize().catch(() => fail('会议无法接收独立系统音轨，已停止共享。'));
+    authorize().catch(() => fail('会议无法接收系统声音，已停止共享。'));
     return { stop, get live() { return live && !signal.aborted; } };
 }
 module.exports = { profile, label, guestAddress, guestMedia, systemSession };

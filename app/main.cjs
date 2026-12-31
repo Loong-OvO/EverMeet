@@ -21,8 +21,8 @@ async function updateGuest(data) {
     const remote = await tell(share,'state',{}).catch(() => null);
     if (share !== guest) return;
     if (!remote?.joined || !remote.id) {
-        if (guestId) return failGuest('共享访客已离开，请重新加入。');
-        if (Date.now() - guestTimer > 180000) return failGuest('共享访客入会超时，请重试。');
+        if (guestId) return failGuest('共享成员已离开，请重新开启共享。');
+        if (Date.now() - guestTimer > 180000) return failGuest('共享成员入会超时，请重试。');
         notice = '请在共享窗口加入会议';
         return;
     }
@@ -45,7 +45,7 @@ async function updateGuest(data) {
     if (remote.bindingConfirmed !== true || data.bindingConfirmed !== true) return failGuest('无法确认共享身份，请重新加入。');
     if ((shareProfile.systemAudio || shareProfile.tone) && remote.shareAudioBlocked) {
         Object.assign(data,guestMedia({shareAudioBlocked:true},{},false,false));
-        return failGuest('会议禁用了访客音频传输，已停止共享。');
+        return failGuest('会议禁用了访客声音，已停止共享。');
     }
     if (!sameOrigin(share.getURL(),meeting.origin)) return stopGuest();
     const live = await Promise.race([
@@ -78,18 +78,7 @@ async function updateGuest(data) {
     notice = parts.join('，') || (systemAudio ? '' : '身份已确认，请在共享窗口点击“共享屏幕”。');
 }
 const attach = require('./bridge.cjs');
-let keys = '';
-function shortcuts() {
-    const failed = [];
-    for (const [letter, callback] of [['M', () => {
-        if (primary && joined) tell(primary,'mic').catch(() => state('麦克风切换失败'));
-    }],['X',stopGuest]]) {
-        try {
-            if (!globalShortcut.register('Control+Shift+' + letter,callback)) failed.push(letter);
-        } catch { failed.push(letter); }
-    }
-    keys = failed.length ? '以下快捷键不可用或已占用，' + failed.map(k => 'Ctrl + Shift + ' + k).join('、') : '';
-}
+let keys;
 let view, pending = false, joined = false, notice = '';
 function layout(top, side) {
     if (!view || !Number.isInteger(top) || top < 42 || top > 300) return;
@@ -99,6 +88,21 @@ function layout(top, side) {
 }
 
 const interaction = !app.isPackaged && process.argv.includes('--offline-ui');
+const hotkeys = require('./shortcuts.cjs').shortcuts(interaction ? {register:()=>false} : globalShortcut,{
+    mic:() => {
+        if (primary && joined) tell(primary,'mic').catch(() => state('麦克风切换失败'));
+    },
+    stop:() => { stopPrimary(); stopGuest(); }
+});
+const viewer = require('./viewer.cjs')(tell,hotkeys);
+function shortcuts() {
+    try {
+        keys = hotkeys.apply(meeting.keys);
+    } catch {
+        keys = hotkeys.apply({mic:'Control+Shift+M',stop:'Control+Shift+X'});
+    }
+    meeting.keys = keys.map;
+}
 if (interaction) require('node:fs').mkdirSync(path.resolve(__dirname,'../node_modules/.ui-offline'),{ recursive:true });
 if (interaction) {
     app.commandLine.appendSwitch('use-fake-device-for-media-stream');
@@ -142,7 +146,8 @@ function stopGuest() {
 
 function leave() {
     restarting = undefined;
-    globalShortcut.unregisterAll();
+    viewer.close();
+    hotkeys.release();
     failure = '';
     primaryDisplay?.stop();
     primaryDisplay = undefined;
@@ -349,13 +354,14 @@ function conference(sharing, setupLocalTest) {
                 state('请在共享窗口加入会议。');
             } catch {
                 if (!win.isDestroyed()) win.destroy();
-                state('无法初始化采集，已关闭共享访客。');
+                state('无法开始采集，已关闭共享窗口。');
             }
         });
     }
     if (!sharing) wc.on('did-start-navigation', event => {
         if (wc === primary && event.isMainFrame && !event.isSameDocument) {
             joined = false;
+            viewer.close();
             stopGuest();
         }
     });
@@ -394,6 +400,7 @@ app.whenReady().then(async () => {
         width: 1000, height: 795, minWidth: 400, minHeight: 490, autoHideMenuBar: true,
         webPreferences: { ...sandbox, preload: path.join(__dirname, 'preload.cjs') }
     });
+    hotkeys.listen(panel.webContents);
     panel.webContents.on('will-navigate', event => event.preventDefault());
     panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     // A reload or a broken control surface must not orphan remote sessions or a capture.
@@ -419,6 +426,7 @@ app.whenReady().then(async () => {
             meeting = room(url, name);
             meeting.remember = options?.remember === true;
             meeting.devices = options?.devices;
+            meeting.keys = options?.keys;
             primary = conference(false);
             shortcuts();
             state('请在会议页登录或以访客身份加入。');
@@ -441,6 +449,17 @@ app.whenReady().then(async () => {
             return state('正在重新连接…');
         }
         try {
+            if (command === 'keys') {
+                keys = hotkeys.apply(data);
+                meeting.keys = keys.map;
+                panel.webContents.send('keys',keys);
+                return;
+            }
+            if (command === 'detach') {
+                if (!joined) return;
+                await viewer.open(primary,meeting.origin,data);
+                return;
+            }
             if (command === 'stopPrimary') return stopPrimary();
             if (command === 'reselect') {
                 if (!joined) return;
@@ -473,6 +492,7 @@ app.whenReady().then(async () => {
             joined = snapshot?.joined === true && typeof snapshot.id === 'string' && Array.isArray(snapshot.members);
             const data = joined ? snapshot : {joined:false};
             if (!joined) {
+                viewer.close();
                 if (guest) stopGuest();
                 stopPrimary();
             }
@@ -491,6 +511,9 @@ app.whenReady().then(async () => {
                 if (verifiedGuest !== guest) return;
             }
             if (wc !== primary) return;
+            // The web toolbar can start a primary capture directly, without
+            // startPrimary(). A previous guest failure no longer applies.
+            if (primaryDisplay?.live) failure = '';
             panel.webContents.send('media', { ...data, members: data.members || [], room: meeting.origin,
                 keys, recent: recentRoom(meeting), sharing: Boolean(guest), shareMode:guest ? label(shareProfile) : '',
                 primaryScreen:primaryDisplay?.live, primaryPending:Boolean(restarting || (primaryDisplay?.busy && !primaryDisplay.live)),
@@ -528,7 +551,7 @@ app.whenReady().then(async () => {
     if (interaction) {
         panel.setContentSize(1060,835);
         try { await require('../test/interaction.cjs')(panel, () => primary, () => guest); app.exit(0); }
-        catch (err) { console.error(err.message); app.exit(1); }
+        catch (err) { console.error(err.stack); app.exit(1); }
         return;
     }
     if (process.argv.includes('--smoke')) {

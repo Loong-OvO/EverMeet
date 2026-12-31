@@ -353,3 +353,14 @@ dd { font-family: monospace; text-align: right; color: #ccddf9 }
 #qualityStatus, #shareOptions p { font-size: 13px }
 
 @media (max-height: 620px) { #launch { position: static; box-shadow: none } }
+#keys .keyActions { margin-top: 16px }
+#keys .keyActions button { flex: 1 }
+#panes #keyResult:empty { display: none }
+#shortcuts, #keyResult { font-size: 13px }
+#shortcuts { color: #ffd18c }
+#mix article > button { gap: 5px; padding: 6px 9px }
+@media (max-height: 560px) {
+    #keys .keyActions { margin-top: 10px }
+    #panes #keys p { margin: 6px 0 0 }
+    #panes #keys label { margin-top: 6px }
+}

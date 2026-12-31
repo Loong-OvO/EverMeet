@@ -331,3 +331,29 @@ test('a lost report, ambiguous identity or transport switch never borrows old co
     pc.connectionState='disconnected';
     assert.deepEqual(await read(),[]);
 });
+
+test('regular share requires the web desktop action, never toggles unrelated shortcuts or an active desktop', async () => {
+    const primary = endpoint('local');
+    const shortcut = {helpDescription:'other',handler:()=>assert.fail('unexpected shortcut')};
+    primary.window.APP.store = {getState:()=>({'features/keyboard-shortcuts':{shortcuts:new Map([['D',shortcut]])}})};
+    await assert.rejects(primary.call('primaryShare'),/no desktop action/);
+    let calls = 0;
+    shortcut.helpDescription = 'keyboardShortcuts.toggleScreensharing';
+    shortcut.handler = () => { calls++; };
+    await primary.call('primaryShare');
+    primary.room.getLocalTracks = () => [{getVideoType:()=> 'desktop',isMuted:()=>false}];
+    await assert.rejects(primary.call('primaryShare'),/no desktop action/);
+    assert.equal(calls,1);
+});
+
+test('a stale screen button cannot follow an endpoint to a different member or owner', async () => {
+    const mix = createMedia();
+    const member = {getId:()=> 'guest',getTracks:()=>[]};
+    const room = {getParticipantById:()=>member};
+    mix.tick(room,[member],{guest:'owner'});
+    const data = {id:'guest',identity:mix.identity(member),owner:'old'};
+    for (const command of ['watch','pop','detach']) {
+        await assert.rejects(mix.handle(room,command,data),/source changed/);
+        await assert.rejects(mix.handle(room,command,{...data,owner:'owner',identity:0}),/source changed/);
+    }
+});

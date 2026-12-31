@@ -271,7 +271,7 @@ $('join').onsubmit = event => {
     $('roomName').title = url.origin;
     $('site').textContent = url.origin;
     $('shareIdentity').dataset.explanation = '会议中会多一位“' + name.trim() + '（共享）”，方便分开调节人声和共享音量。';
-    api.open(url.href, name, { remember: $('remember').checked, devices });
+    api.open(url.href, name, { remember: $('remember').checked, devices, keys:savedKeys() });
 };
 
 // The web view renders its own meeting toolbar, authentication, participants
@@ -366,6 +366,54 @@ window.addEventListener('keydown', event => {
         wake();
         $(key).click();
     }
+});
+
+const defaultKeys = {mic:'Control+Shift+M',stop:'Control+Shift+X'};
+function savedKeys() {
+    try { return JSON.parse(localStorage.shortcuts) || defaultKeys; }
+    catch { return defaultKeys; }
+}
+function shortcutLabel(accel) {
+    return accel.replace('Control','Ctrl').replaceAll('+',' + ');
+}
+for (const id of ['micKey','stopKey']) {
+    $(id).add(new Option('停用',''));
+    for (const group of ['Control+Shift+','Control+Alt+']) {
+        for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') $(id).add(new Option(shortcutLabel(group+letter),group+letter));
+    }
+    $(id).onchange = () => { $('keyResult').textContent = ''; };
+}
+let appliedKeys;
+function updateKeys(keys) {
+    if (!keys?.map) return;
+    const signature = JSON.stringify(keys);
+    if (signature === appliedKeys) return;
+    appliedKeys = signature;
+    const {map,unavailable} = keys;
+    $('micKey').value = map.mic;
+    $('stopKey').value = map.stop;
+    $('mic').setAttribute('aria-keyshortcuts',['M',map.mic].filter(Boolean).join(' '));
+    for (const id of ['stop','stopPrimary']) {
+        if (map.stop) $(id).setAttribute('aria-keyshortcuts',map.stop);
+        else $(id).removeAttribute('aria-keyshortcuts');
+    }
+    $('shortcuts').textContent = unavailable.length
+        ? unavailable.map(shortcutLabel).join('、') + ' 已占用或受限，仅在客户端面板和观看窗口内尝试响应。' : '';
+}
+$('saveKeys').onclick = () => {
+    const mic = $('micKey').value, stop = $('stopKey').value;
+    if (mic && mic === stop) {
+        $('keyResult').textContent = '两个操作不能使用同一快捷键。';
+        return;
+    }
+    api.action('keys',{mic,stop});
+};
+$('resetKeys').onclick = () => api.action('keys',defaultKeys);
+api.onKeys(keys => {
+    appliedKeys = undefined;
+    updateKeys(keys);
+    localStorage.shortcuts = JSON.stringify(keys.map);
+    $('keyResult').textContent = '快捷键已保存';
 });
 
 // The target profile is a request. Only the bridge can report actual capture
@@ -648,13 +696,14 @@ function renderTracks(data) {
                 const { input } = playback.get(member.id);
                 if (focus?.dataset.source === member.id) input.focus({ preventScroll:true });
                 if (!member.screen) continue;
-                for (const [key, text, glyph] of [['watch','查看与缩放','screenshare'],['pop','画中画','pip']]) {
+                for (const [key, text, glyph] of [['watch','查看','screenshare'],['detach','独立窗口','pip'],['pop','画中画']]) {
                     const button = element('button', text);
-                    icon(button, glyph);
+                    if (glyph) icon(button, glyph);
+                    button.dataset.command = key;
                     button.setAttribute('aria-label', title(id) + ' ' + text);
                     button.onclick = () => {
                         if (innerWidth < 850) showPanel(null);
-                        api.action(key, member.id);
+                        api.action(key, {id:member.id, identity:member.identity, owner:id, name:title(id)});
                     };
                     item.append(button);
                 }
@@ -777,7 +826,7 @@ function controls(data) {
     $('gain').disabled = !data.mic || data.micGainAvailable === false;
     $('gainHint').hidden = !$('gain').disabled;
     $('gainHint').textContent = data.mic ? '音轨未就绪或当前音效不支持调节。' : '开启麦克风后可调节。';
-    $('shortcuts').textContent = data.keys || '';
+    updateKeys(data.keys);
     $('connection').hidden = joined;
     $('connection').textContent = wasOnline ? '连接已中断，可尝试重新连接。' : '请先在会议页登录或申请加入。';
     if (!joined) {

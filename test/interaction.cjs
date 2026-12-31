@@ -64,6 +64,11 @@ module.exports = async (win, source, readGuest) => {
         for (const type of ['keyDown','keyUp']) wc.sendInputEvent({ type, keyCode });
         await delay(230);
     };
+    const chord = async (target,keyCode) => {
+        target.focus();
+        for (const type of ['keyDown','keyUp']) target.sendInputEvent({type,keyCode,modifiers:['control','shift']});
+        await delay(350);
+    };
     const resize = async (w,h) => {
         win.setContentSize(w,h);
         await delay(420);
@@ -184,6 +189,33 @@ module.exports = async (win, source, readGuest) => {
     await wait("!document.getElementById('more').hidden");
     await click('keyHelp');
     await capture('04-keys-fixture');
+    const changeKey = async (id,...keys) => {
+        await js("document.getElementById('" + id + "').focus()");
+        for (const k of keys) await key(k);
+    };
+    await changeKey('micKey','Home','Down');
+    await changeKey('stopKey','Home','Down');
+    await click('saveKeys');
+    assert.match(await js("document.getElementById('keyResult').textContent"),/不能使用同一/);
+    await capture('13-key-conflict');
+    await changeKey('stopKey','Home');
+    await click('saveKeys');
+    await wait("JSON.parse(localStorage.shortcuts).stop === ''");
+    assert.equal(await js("document.querySelector('#stop').hasAttribute('aria-keyshortcuts')"),false);
+    await resize(400,490);
+    await js("document.getElementById('panes').scrollTop=1000");
+    await capture('13-keys-narrow');
+    await resize(1060,835);
+    await click('resetKeys');
+    await wait("JSON.parse(localStorage.shortcuts).stop.endsWith('X')");
+    await changeKey('micKey','Home','Down');
+    await click('saveKeys');
+    await wait("document.getElementById('shortcuts').innerText.includes('Shift + A')");
+    await capture('13-keys');
+    assert.equal(await js("document.getElementById('mic').getAttribute('aria-keyshortcuts')"),'M Control+Shift+A');
+    await chord(wc,'M');
+    assert.equal(await page('APP.conference.isLocalAudioMuted()'),false);
+    console.log('SHORTCUT_CONFIG_OK');
     await click('close');
     await key('M');
     await wait("document.querySelector('#mic').ariaPressed==='false'");
@@ -296,7 +328,10 @@ module.exports = async (win, source, readGuest) => {
     await key('Down');
     await wait("!document.getElementById('preset').hidden && document.getElementById('diagnostic').hidden");
     await capture('05-combined');
-    await key('Home');
+    await click('independent');
+    assert.ok(await js("document.getElementById('source').value==='video' && document.getElementById('diagnostic').hidden"));
+    assert.ok(!readGuest() && !await page('!!window.testStream'));
+    await click('independent');
     await resize(850,600);
     assert.equal(win.contentView.children[0].getBounds().width, 490);
     await resize(849,600);
@@ -438,11 +473,71 @@ module.exports = async (win, source, readGuest) => {
     await capture('14-rtc');
     await resize(400,490);
     await capture('14-rtc-narrow');
+    await resize(1280,800);
+    await click('mixer');
+    const openViewer = async () => {
+        await click('#mix [data-command=detach]');
+        for (let i=0; i<55; i++) {
+            const viewer = BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('/viewer.html'));
+            if (viewer && await viewer.webContents.executeJavaScript("!!document.querySelector('canvas:not([hidden])')")) {
+                assert.ok(viewer.webContents.isAudioMuted());
+                assert.notEqual(viewer.webContents.session,remote.session);
+                assert.notEqual(viewer.webContents.session,wc.session);
+                assert.equal(await viewer.webContents.executeJavaScript("document.querySelectorAll('audio,video').length"),0);
+                return viewer;
+            }
+            await delay(100);
+        }
+        throw Error('missing viewer frame');
+    };
+    const output = () => page("Object.values(outputs).map(el=>el.volume)");
+    const initial = await output();
+    await page(`window.originalVideo=rtcPlayer.srcObject.getVideoTracks()[0];
+        const clone = originalVideo.clone.bind(originalVideo);
+        originalVideo.clone = () => (window.viewerTrack=clone());
+        void 0`);
+    const viewer = await openViewer();
+    const viewPage = viewer.webContents;
+    const view = code => viewPage.executeJavaScript(code,true);
+    const dimensions = await view("Array.from(document.querySelectorAll('canvas'), c=>[c.width,c.height])[0]");
+    assert.ok(dimensions[0] > 0 && dimensions[1] > 0);
+    assert.deepEqual(dimensions,await page("[rtcPlayer.videoWidth,rtcPlayer.videoHeight]"));
+    assert.ok(await view("document.querySelector('canvas').getContext('2d').getImageData(2,2,1,1).data[0]>10"));
+    console.log('VIEWER_DECODED', dimensions);
+    assert.ok(await view("navigator.mediaDevices.getUserMedia({audio:true}).then(()=>false,()=>true)"));
+    const shot = async name => {
+        await delay(400);
+        assert.ok(await view("document.body.scrollWidth <= innerWidth && document.querySelector('main').getBoundingClientRect().top >= document.querySelector('header').getBoundingClientRect().bottom"));
+        assert.doesNotMatch(await view('document.body.innerText'), /[·•・⋅∙●]/);
+        await fs.writeFile(path.join(directory,name+'.png'),(await viewer.capturePage()).toPNG());
+    };
+    const viewerButton = async id => {
+        const [x,y] = await view("(()=>{const r=document.getElementById('"+id+"').getBoundingClientRect();return [Math.floor(r.x+10),Math.floor(r.y+10)]})()");
+        viewPage.focus();
+        for (const type of ['mouseMove','mouseDown','mouseUp']) viewPage.sendInputEvent({type,x,y,button:'left',clickCount:1});
+        await delay(280);
+    };
+    await shot('13-view-rtc');
+    await viewerButton('plus');
+    assert.match(await view("document.getElementById('fit').innerText"),/%/);
+    viewer.setContentSize(400,300);
+    await shot('13-view-zoom');
+    await viewerButton('fit');
+    await shot('13-view-narrow');
+    await chord(viewPage,'A');
+    assert.equal(await page('APP.conference.isLocalAudioMuted()'),true);
+    await chord(viewPage,'A');
+    assert.equal(await page('APP.conference.isLocalAudioMuted()'),false);
+    assert.deepEqual(await output(),initial);
+    await viewerButton('close');
+    assert.ok(viewer.isDestroyed());
+    assert.deepEqual(await page('[viewerTrack.readyState,originalVideo.readyState,APP.conference._room.isJoined()]'),['ended','live',true]);
+    const second = await openViewer();
     await page('window.stopStats()');
     await wait("document.getElementById('stats').innerText.includes('等待接收数据')");
-    await resize(1280,800);
-    console.log('LIVE_STATS_UI_OK');
-    await click('mixer');
+    await delay(300);
+    assert.ok(second.isDestroyed());
+    console.log('LIVE_STATS_UI_OK VIEWER_RTC_OK');
     await click('#mix article > button');
     assert.equal(await page("document.querySelector('dialog video').srcObject.getVideoTracks()[0].readyState"), 'live');
     await capture('06-zoom-fixture');
@@ -471,9 +566,30 @@ module.exports = async (win, source, readGuest) => {
     } finally { wc.debugger.detach(); }
     await primaryCapture();
     await wait("!document.getElementById('stopPrimary').hidden");
+    await click('mixer');
+    const stopping = await openViewer();
+    await chord(stopping.webContents,'X');
+    await wait("document.getElementById('stopPrimary').hidden");
+    assert.equal(await page('primaryVideo.readyState'),'ended');
+    assert.ok(!stopping.isDestroyed());
+    await click('share');
+    assert.ok(await checked(), 'old guest failure must not override a fresh draft after web sharing');
+    assert.ok(await js("document.getElementById('captureError').hidden"));
+    await capture('share-default-narrow');
+    await click('launch');
+    await wait("!document.getElementById('stop').hidden");
+    const quickStop = readGuest();
+    await chord(stopping.webContents,'X');
+    await wait("document.getElementById('stop').hidden");
+    assert.ok(quickStop.isDestroyed() && !stopping.isDestroyed() && !remote.isDestroyed());
+    await click('close');
+    console.log('FOCUSED_STOP_OK');
+    await primaryCapture();
+    await wait("!document.getElementById('stopPrimary').hidden");
     await page("window.ready=false");
     await wait("document.querySelector('#mic').disabled");
     assert.equal(await page('primaryVideo.readyState'), 'ended');
+    assert.ok(stopping.isDestroyed());
     await capture('07-disconnected-fixture');
     await click('retry');
     await wait("!document.getElementById('help').hidden");

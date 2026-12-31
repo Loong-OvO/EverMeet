@@ -33,7 +33,8 @@ const pilots = [0,1].map(() => {
     write();
     return child;
 });
-let panel, main, guest, approvals = 0;
+app.commandLine.appendSwitch('host-resolver-rules','MAP meet.invalid ~NOTFOUND');
+let panel, main, guest, openingViewer = false, approvals = 0;
 dialog.showMessageBox = async (_win,options) => {
     assert.match(options.message,/meet.invalid 请求共享系统声音/);
     assert.equal(options.defaultId,0);
@@ -45,6 +46,7 @@ app.on('web-contents-created',(_,page) => {
         panel = page;
         panel.once('did-finish-load', () => test().then(() => exit(0),e=>{console.error(e); exit(1);}));
     } else {
+        if (openingViewer) return; // separate local viewer
         require('./interaction.cjs').intercept(page,Boolean(main));
         if (!main) main = page;
         else guest = page;
@@ -127,6 +129,18 @@ async function test() {
     assert.equal(await js("document.getElementById('audioState').innerText"),'已启用发送');
     console.log('HOST_SENDER_OK');
     await wait(()=>guest.executeJavaScript('energy()'),'WebRTC');
+    openingViewer = true;
+    await js(`(() => {
+        const {id,identity,name}=info.members.find(m=>m.id==='screen-1');
+        meeting.action('detach',{id,identity,name,owner:info.owners[id] || id});
+    })()`);
+    let viewer;
+    await wait(()=>{
+        viewer = BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('/viewer.html'));
+        return viewer?.webContents.executeJavaScript("!!document.querySelector('canvas:not([hidden])')");
+    },'muted viewer');
+    openingViewer = false;
+    assert.ok(viewer.webContents.isAudioMuted());
     const nodes = graph();
     assert.equal(nodes.filter(item=>item.info?.props?.['node.name']?.startsWith('plus-')).length,1);
     for (const pilot of pilots) {
@@ -149,6 +163,10 @@ async function test() {
         return (${inspect.toString()})(...channels,48000);
     })()`);
     assert.equal(result.result,'clear');
+    viewer.close();
+    await wait(()=>viewer.isDestroyed(),'viewer closed');
+    assert.ok(!main.isDestroyed() && !guest.isDestroyed() && await js('info.capture.systemAudio'));
+    console.log('VIEWER_EXCLUSION_OK',result);
     const shot = await require('./interaction.cjs').captureApp(win,main);
     assert.ok(shot.getSize().width >= 800);
     const output = process.env.JITSI_PLUS_UI_SHOTS || root;

@@ -334,7 +334,7 @@ function createMedia() {
     }
     function tick(room, participants, owners = {}, self) {
         enter(room);
-        if (overlay && !overlay.valid()) closeView();
+        if (overlay && (!participants.some(p => p.getId() === overlay.id) || !overlay.valid())) closeView();
         const people = new Map(participants.map(p => [p.getId(), p]));
         for (const [id, override] of levels) {
             if (people.get(id) !== override.member || Object.hasOwn(owners,id)) levels.delete(id);
@@ -363,18 +363,78 @@ function createMedia() {
     }
     function closeView() {
         if (!overlay) return;
-        const { layer, screen } = overlay;
+        const { layer, screen, dispose } = overlay;
         overlay = undefined;
-        screen.onleavepictureinpicture = null;
-        if (document.pictureInPictureElement === screen) document.exitPictureInPicture().catch(() => {});
-        screen.pause();
-        screen.srcObject = null;
-        layer.close();
-        layer.remove();
+        if (dispose) dispose();
+        else {
+            screen.onleavepictureinpicture = null;
+            if (document.pictureInPictureElement === screen) document.exitPictureInPicture().catch(() => {});
+            screen.pause();
+            screen.srcObject = null;
+            layer.close();
+            layer.remove();
+        }
         const restorePin = pin;
         pin = undefined;
         try { restorePin?.(); } catch { /* Redux may have torn down the conference already. */ }
     }
+    function detach(room, {id,identity:expected,nonce}) {
+        const member = room.getParticipantById(id);
+        const desktop = member?.getTracks().find(isScreen);
+        const raw = desktop?.getTrack();
+        if (!raw || raw.kind !== 'video' || identity(member) !== expected || typeof nonce !== 'string'
+            || id === lastMix?.self || !window.MediaStreamTrackProcessor) throw Error('unavailable screen');
+        closeView();
+        const track = raw.clone();
+        let port, reader, timer, reading = false;
+        const valid = () => room.getParticipantById(id) === member && member.getTracks().includes(desktop)
+            && isScreen(desktop) && desktop.getTrack() === raw && track.readyState === 'live';
+        const view = overlay = {id, nonce, valid, dispose() {
+            clearTimeout(timer);
+            window.removeEventListener('message', connect);
+            window.removeEventListener('pagehide', end);
+            raw.removeEventListener('ended', end);
+            reader?.cancel().catch(() => {});
+            track.stop();
+            port?.postMessage('ended');
+            port?.close();
+        }};
+        function end() { if (overlay === view) closeView(); }
+        function connect(event) {
+            if (event.source !== window || event.origin !== location.origin
+                || event.data?.type !== 'plus-view' || event.data.id !== nonce || !event.ports.length) return;
+            window.removeEventListener('message',connect);
+            clearTimeout(timer);
+            [port] = event.ports;
+            port.addEventListener('close',end);
+            port.onmessageerror = end;
+            port.onmessage = async ({data}) => {
+                if (data !== 'next' || reading || !valid()) return end();
+                reading = true;
+                let frame;
+                try {
+                    const {value,done} = await reader.read();
+                    frame = value;
+                    if (done || overlay !== view || !valid()) return end();
+                    const {format,timestamp,displayWidth,displayHeight,visibleRect} = frame;
+                    const bytes = new ArrayBuffer(frame.allocationSize());
+                    const layout = await frame.copyTo(bytes);
+                    if (overlay === view) port.postMessage({bytes,init:{format,timestamp,displayWidth,displayHeight,
+                        codedWidth:visibleRect.width,codedHeight:visibleRect.height,layout}},[bytes]);
+                } catch { end(); }
+                finally { frame?.close(); reading = false; }
+            };
+        }
+        try {
+            reader = new MediaStreamTrackProcessor({track,maxBufferSize:1}).readable.getReader();
+            window.addEventListener('message',connect);
+            window.addEventListener('pagehide',end);
+            raw.addEventListener('ended',end);
+            timer = setTimeout(end,8000);
+            select(desktop,id);
+        } catch (err) { end(); throw err; }
+    }
+
     async function watch(room, id, floating) {
         const choose = () => room.getParticipantById(id)?.getTracks().find(isScreen);
         const desktop = choose();
@@ -488,8 +548,17 @@ function createMedia() {
                     || room.getParticipantById(owner) !== member))) throw Error('participant changed');
             levels.set(owner, { ...levels.get(owner), member, [kind]:data.value });
             render();
-        } else if (command === 'watch' || command === 'pop') await watch(room,data,command === 'pop');
-        else if (command === 'gain') {
+        } else if (['detach','watch','pop'].includes(command)) {
+            const id = typeof data === 'string' ? data : data.id;
+            const member = room.getParticipantById(id);
+            if (!member || id === lastMix?.self || lastMix?.people.get(id) !== member
+                || (typeof data !== 'string' && (identity(member) !== data.identity
+                    || routeFor(id).owner !== data.owner))) throw Error('screen source changed');
+            if (command === 'detach') detach(room,data);
+            else await watch(room,id,command === 'pop');
+        } else if (command === 'endView') {
+            if (overlay?.nonce && overlay.nonce === data) closeView();
+        } else if (command === 'gain') {
             const mic = room.getLocalAudioTrack();
             if (!mic || mic === desktopAudio()) throw Error('microphone unavailable');
             await sendGain(mic, data);

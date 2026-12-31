@@ -133,8 +133,14 @@
                 </dl>
                 <p>会议网页使用自己的快捷键。</p>
                 <h3>全局快捷键</h3>
-                <dl><dt>切换麦克风</dt><dd>Ctrl + Shift + M</dd><dt>停止共享</dt><dd>Ctrl + Shift + X</dd></dl>
-                <p id="shortcuts"></p>
+                <label>切换麦克风<select id="micKey"></select></label>
+                <label>停止共享<select id="stopKey"></select></label>
+                <div class="row keyActions">
+                    <button id="resetKeys">恢复默认</button>
+                    <button class="primary" id="saveKeys">保存</button>
+                </div>
+                <p id="keyResult" role="status"></p>
+                <p id="shortcuts" role="status"></p>
             </section>
             <section id="sharePane" hidden>
                 <form id="shareForm">
