@@ -57,7 +57,8 @@ jobs:
           grep -Fx 'Exec=AppRun %U' squashfs-root/jitsi-plus.desktop
           grep -Fx "X-AppImage-Version=$JITSI_PLUS_EXPECTED_VERSION" squashfs-root/jitsi-plus.desktop
           denied=0
-          timeout 30s xvfb-run -a ./squashfs-root/AppRun --headless --no-sandbox --disable-gpu 2> sandbox.log || denied=$?
+          timeout 30s xvfb-run -a ./squashfs-root/AppRun --headless --no-sandbox --disable-gpu > sandbox.log 2>&1 || denied=$?
+          echo "Sandbox refusal exit code $denied"
           test "$denied" = 1
           grep -Fx JITSI_PLUS_SANDBOX_REQUIRED sandbox.log
           sha256sum "$(basename "$image")" > SHA256-linux.txt
