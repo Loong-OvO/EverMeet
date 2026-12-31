@@ -1,3 +1,5 @@
+import {HostPanel,MemberActions} from './host-panel';
+import {displayName} from './room';
 import {create} from 'zustand';
 import {Network,TrackStats,useMeasure} from './metrics';
 import {createPortal} from 'react-dom';
@@ -112,14 +114,15 @@ export function Members(){
         {list.map(p=>createPortal(<button className="quickVolume" aria-label={p.name+' '+t('音量','Volume')} onClick={()=>open(p.box)}>
             <img alt="" src="/assets/jitsi/sliders.svg"/>
         </button>,p.box.querySelector('.memberTools')!,String(key(p.box))))}
-        {createPortal(list.map(p=><div className="member" key={key(p.box)} tabIndex={-1} id={'member-'+key(p.box)}>
+        {createPortal(<><HostPanel/>{list.map(p=><div className="member" key={key(p.box)} tabIndex={-1} id={'member-'+key(p.box)}>
             <div className="memberName"><span>{Array.from(p.name)[0]}</span><b dir="auto">{p.self?p.name.replace(/（我）$/,''):p.name}</b>
-                {list.filter(m=>m.name===p.name).length>1&&<span>#{key(p.box)}</span>}
+                {!p.self&&<span>#{key(p.box)}</span>}
             </div>
             <Status person={p}/>
             {!p.self&&<TrackStats box={p.box}/>}
             {p.channels.map(channel=><Volume key={channel.identity} channel={channel}/>)}
-        </div>),el('mixRows'))}
+            {!p.self&&<MemberActions box={p.box} label={displayName(p.name)+' #'+key(p.box)}/>}
+        </div>)}</>,el('mixRows'))}
     </>;
 }
 export function Overview(){

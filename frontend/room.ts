@@ -6,6 +6,8 @@ export interface Participant {
     isHidden():boolean;
     isModerator():boolean;
     getProperty(key:string):unknown;
+    getConnectionJid():string|undefined;
+    isAudioMuted():boolean;
 }
 export interface Room {
     myUserId():string;
@@ -16,6 +18,15 @@ export interface Room {
     getParticipantById(id:string):Participant|undefined;
     on(event:string,fn:Listener):void;
     off(event:string,fn:Listener):void;
+    muteParticipant(id:string,type:'audio'):void;
+    kickParticipant(id:string):void;
+    grantOwner(id:string):void;
+    isLobbySupported():boolean;
+    isMembersOnly():boolean;
+    enableLobby():Promise<void>;
+    disableLobby():void;
+    lobbyApproveAccess(id:string):void;
+    lobbyDenyAccess(id:string):void;
     sendTextMessage(text:string,body:'body',reply:undefined,id:string):void;
     sendPrivateTextMessage(peer:string,text:string,body:'body',visitor:false,reply:undefined,id:string):void;
 }
@@ -26,6 +37,7 @@ export interface Meeting {
     chatError:string;
     active():boolean;
     auxiliary(id:string):boolean;
+    box(id:string):HTMLElement|undefined;
 }
 export function member(meeting:Meeting,id:string){
     if(typeof id!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(id)||meeting.auxiliary(id))return;

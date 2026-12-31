@@ -41,6 +41,40 @@ function envelope(xml,code) {
     return root;
 }
 
+// The SDK joins a second MUC for the same meeting's lobby. Only a correlated
+// main-room disco result can identify it; never extend a sharing guest's scope.
+const disco = 'http://jabber.org/protocol/disco#info';
+function roomInfo(root,grant,reply) {
+    if (grant.guest) return;
+    for (const iq of Array.from(root.childNodes)) {
+        if (iq.nodeName!=='iq' || iq.namespaceURI!=='jabber:client'
+            || iq.getAttribute('type')!==(reply?'result':'get')
+            || iq.getAttribute(reply?'from':'to')!==grant.room) continue;
+        const id=iq.getAttribute('id');
+        const query=iq.getElementsByTagNameNS(disco,'query')[0];
+        if (!id || id.length>128 || query?.parentNode!==iq) continue;
+        if (!reply) {
+            grant.discovery=id;
+            continue;
+        }
+        if (id!==grant.discovery) continue;
+        grant.discovery=undefined;
+        grant.lobby=undefined;
+        if (!Array.from(query.childNodes).some(child=>child.nodeName==='feature'
+            && child.namespaceURI===disco && child.getAttribute('var')==='muc_membersonly')) continue;
+        const expected=grant.room.split('@')[0]+'@lobby.'+grant.domain;
+        for (const field of Array.from(query.getElementsByTagNameNS('jabber:x:data','field'))) {
+            const form=field.parentNode;
+            if (form.parentNode===query && form.nodeName==='x' && form.namespaceURI==='jabber:x:data'
+                && form.getAttribute('type')==='result'
+                && field.getAttribute('var')==='muc#roominfo_lobbyroom'
+                && field.getElementsByTagNameNS('jabber:x:data','value')[0]?.textContent===expected) {
+                grant.lobby=expected;
+            }
+        }
+    }
+}
+
 function bindFocus(body,grant,retiring) {
     const invalid = () => { throw Error('FOCUS_SCOPE'); };
     const xml = body.toString();
@@ -60,8 +94,9 @@ function bindFocus(body,grant,retiring) {
     if (root.getAttribute('sid') !== grant.sid
         || (root.hasAttribute('to') && root.getAttribute('to') !== grant.domain)) throw Error('BOSH_REQUEST');
     for (const presence of Array.from(root.getElementsByTagNameNS('*','presence'))) {
-        if (presence.parentNode === root && presence.hasAttribute('to')
-            && presence.getAttribute('to').split('/')[0] !== grant.room) invalid();
+        if (presence.parentNode !== root || !presence.hasAttribute('to')) continue;
+        const [target,resource,extra]=presence.getAttribute('to').split('/');
+        if (target!==grant.room && (!grant.lobby || target!==grant.lobby || !resource || extra!==undefined)) invalid();
     }
     let bound = false;
     for (const element of Array.from(root.getElementsByTagNameNS('*','conference'))) {
@@ -78,6 +113,7 @@ function bindFocus(body,grant,retiring) {
         element.setAttribute('token',grant.token);
         bound = true;
     }
+    roomInfo(root,grant,false);
     if (!bound) {
         if (xml.includes(grant.ref)) invalid();
         return body;
@@ -126,6 +162,7 @@ function transport(target,name,signal,send=request) {
                     if (!sid && root.getAttribute('type') !== 'terminate') throw Error('BOSH_RESPONSE');
                     grant.sid = sid;
                 } else if (root.hasAttribute('sid') && sid !== grant.sid) throw Error('BOSH_RESPONSE');
+                roomInfo(root,grant,true);
                 // Rejected IQs can echo token attributes, including XML character references.
                 if (xml.includes('&#')) response = new XMLSerializer().serializeToString(root);
                 if (!grant.guest) response = response.replaceAll(grant.token,grant.ref);

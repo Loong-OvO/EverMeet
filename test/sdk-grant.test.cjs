@@ -107,6 +107,8 @@ test('sharing transport only joins anonymously on its own sid and exact room',as
     await assert.rejects(send(request.replace('study','different')));
     await assert.rejects(send(request.replace('room=', 'token="invalid" room=')));
     await assert.rejects(send(request.replace('share','original')));
+    await assert.rejects(send('<body sid="share" xmlns="http://jabber.org/protocol/httpbind">'+
+        '<presence xmlns="jabber:client" to="study@lobby.meet.invalid/self"/></body>'),/FOCUS_SCOPE/);
     await send(request);
     await assert.rejects(pipe.post(Buffer.from(request),'',true));
     const leave = '<body xmlns="http://jabber.org/protocol/httpbind" sid="share" type="terminate"/>';
@@ -114,4 +116,35 @@ test('sharing transport only joins anonymously on its own sid and exact room',as
     controller.abort();
     await assert.rejects(send(request));
     assert.equal(count,3);
+});
+
+test('a host lobby presence needs matching discovery for this room and this deployment',async()=>{
+    const {post,state}=context();
+    const body='<body xmlns="http://jabber.org/protocol/httpbind"';
+    await post(body+' to="meet.invalid"/>');
+    const wrap=xml=>body+' sid="first">'+xml+'</body>';
+    const join=room=>post(wrap('<presence xmlns="jabber:client" to="'+room+'/self"/>'));
+    const lobby='study@lobby.meet.invalid';
+    const discover=async (from,id,room,enabled=true)=>{
+        state.response=wrap('<iq xmlns="jabber:client" type="result" id="'+id+'" from="'+from+'">'+
+            '<query xmlns="http://jabber.org/protocol/disco#info">'+(enabled?'<feature var="muc_membersonly"/>':'')+
+            '<x xmlns="jabber:x:data" type="result">'+
+            '<field var="muc#roominfo_lobbyroom"><value>'+room+'</value></field></x></query></iq>');
+        await post(wrap('<iq xmlns="jabber:client" type="get" id="check" to="study@conference.meet.invalid">'+
+            '<query xmlns="http://jabber.org/protocol/disco#info"/></iq>'));
+    };
+    const main='study@conference.meet.invalid';
+    await assert.rejects(join(lobby),/FOCUS_SCOPE/);
+    for(const args of [[main,'wrong',lobby],['other@conference.meet.invalid','check',lobby],
+        [main,'check','other@lobby.meet.invalid'],[main,'check','study@else.invalid']]){
+        await discover(...args);
+        await assert.rejects(join(lobby),/FOCUS_SCOPE/);
+    }
+    await discover(main,'check',lobby);
+    await join(lobby);
+    await assert.rejects(join('other@lobby.meet.invalid'),/FOCUS_SCOPE/);
+    await assert.rejects(join('study@else.invalid'),/FOCUS_SCOPE/);
+    await assert.rejects(join(lobby+'/other'),/FOCUS_SCOPE/);
+    await discover(main,'check',lobby,false);
+    await assert.rejects(join(lobby),/FOCUS_SCOPE/);
 });

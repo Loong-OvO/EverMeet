@@ -22,3 +22,15 @@
 #soundPage {width:min(420px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
 #soundPage :is(label,p) {margin:10px 0}
 #soundPage :is(select,input) {width:100%;margin-top:4px}
+#hostPanel {margin-top:8px}
+#mixButton {position:relative}
+#mixButton b {position:absolute;top:-3px;right:-5px;background:#246fe5;font-size:11px;line-height:16px;border-radius:9px;padding:0 4px}
+#hostPanel .row {justify-content:space-between;gap:8px}
+#hostPanel p {margin:10px 0;overflow-wrap:anywhere}
+.hostActions {display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.hostActions bdi {flex:1;overflow-wrap:anywhere}
+.hostActions button,#hostLobby {font-size:13px;min-height:36px;padding:6px 9px}
+.hostActions [data-action=remove],.hostActions [data-action=deny] {color:#ffbcb3}
+#hostConfirm {width:min(350px,calc(100vw - 28px));padding:20px;margin:auto}
+#hostConfirm p {margin:16px 0}
+@media(prefers-reduced-motion:no-preference){#hostConfirm[open]{animation:appear .14s ease-out}}

@@ -83,6 +83,7 @@ module.exports = async (win,view) => {
     if (process.argv.some(v=>['--step=promote','--step=cookies','--step=cleared'].includes(v))) {
         return require('./sdk-promote.cjs')({win,host,view,js,page,wait,click,key,shot,size,scenario});
     }
+    if (process.argv.includes('--step=moderation')) return require('./sdk-moderation.cjs')({view,page,js,wait,click,key,shot,size,scenario});
     if (process.argv.includes('--step=chat')) return require('./sdk-chat.cjs')({host,view,page,js,wait,click,key,shot,size,scenario});
     if (process.argv.includes("--step=media")) return require("./sdk-share.cjs")({win,host,view,js,page,wait,click,key,shot,size,scenario});
     if (process.argv.includes('--step=wait')) {

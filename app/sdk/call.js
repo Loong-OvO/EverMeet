@@ -66,7 +66,7 @@ client.handoff(async (action,code)=>{
         await devices();
         if (closed) return;
         staged = false;
-        window.meetingUI.ready(); media = mediaControls(setup); media.ready(); window.meetingUI.connectChat(interaction);
+        window.meetingUI.ready(); media = mediaControls(setup); media.ready(); window.meetingUI.connectRoom(interaction);
         for (const participant of conference.getParticipants()) {
             for (const track of participant.getTracks()) addRemote(track);
         }
@@ -299,7 +299,7 @@ async function toggle(kind,replace=false) {
 function finish(state,retiring=false) {
     if (closed) return;
     closed = true;
-    window.meetingUI.closeChat();
+    window.meetingUI.closeRoom();
     clearTimeout(backoff);
     media?.dispose();
     if (!retiring) client.state('leaving');
@@ -355,7 +355,7 @@ function restore() {
     client.trace('ice','ACTIVE');
     $('recovery').hidden = true;
     document.body.classList.remove('interrupted');
-    window.meetingUI.resumeChat();
+    window.meetingUI.resumeRoom();
     client.state('RESTORED');
     notices.emit('online');
     refreshLogin();
@@ -369,7 +369,7 @@ function scheduleRecovery(ms) {
 function retireTransport() {
     if (detached || closed || !interrupted) return;
     detached = true;
-    window.meetingUI.closeChat();
+    window.meetingUI.closeRoom();
     client.trace('recovery','RETIRED');
     clearTimeout(interrupted);
     client.state('retiringTransport');
@@ -401,7 +401,7 @@ function disconnect(hard=false) {
     if (!interrupted) {
         client.trace('ice',hard?'TERMINAL':'INTERRUPTED');
         media?.stop('连接中断，共享已停止。','network interrupted');
-        window.meetingUI.pauseChat();
+        window.meetingUI.pauseRoom();
         client.state('NETWORK');
         interrupted = setTimeout(()=>retryCall(false),20000);
         mediaEpoch++;
@@ -472,7 +472,7 @@ function prepareInteraction(room,ev){
     room.on(ev.PERMISSIONS_RECEIVED,value=>{ permissions=value || {}; access(); });
     room.on(ev.METADATA_UPDATED,value=>{ if(value?.permissions){ rules=value.permissions; access(); } });
     access();
-    return {room,events:ev,active,chatError:sdk.errors.conference.CHAT_ERROR,auxiliary:id=>!!media?.own(id)};
+    return {room,events:ev,active,chatError:sdk.errors.conference.CHAT_ERROR,box:id=>tiles.get(id),auxiliary:id=>!!media?.own(id)};
 }
 function enter(room) {
     if (closed) return;
@@ -515,6 +515,7 @@ function enter(room) {
         tiles.delete(id);
     });
     const role = () => { if (joined && !interrupted) $('phase').textContent = room.isModerator() ? '主持人' : '已入会'; };
+    room.on(ev.USER_ROLE_CHANGED,()=>media?.roster());
     for (const event of [ev.USER_JOINED,ev.USER_LEFT,ev.USER_ROLE_CHANGED]) {
         room.on(event,()=>{ role(); refreshLogin(); });
     }
@@ -531,7 +532,7 @@ function enter(room) {
         document.body.classList.add('joined');
         reveal();
         client.state('joined');
-        if (!staged) { window.meetingUI.ready(); media = mediaControls(setup); media.ready(); window.meetingUI.connectChat(interaction); }
+        if (!staged) { window.meetingUI.ready(); media = mediaControls(setup); media.ready(); window.meetingUI.connectRoom(interaction); }
         role();
         refreshLogin();
         for (const kind of ['audio','video']) render(kind);

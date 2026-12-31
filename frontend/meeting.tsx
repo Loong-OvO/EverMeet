@@ -1,3 +1,5 @@
+import {bindHost,closeHost,useHost} from './moderation';
+import type {Meeting} from './room';
 import {chatAccess,connectChat,closeChat,pauseChat,resumeChat} from './chat';
 import {ChatButton,ChatPanel} from './chat-panel';
 import {flushSync} from 'react-dom';
@@ -18,8 +20,8 @@ declare global {
             connection():RTCPeerConnection|undefined;
             source(id:string):{box:HTMLElement;desktop:boolean}|undefined};
         meetingUI:{
-            chatAccess:typeof chatAccess;connectChat:typeof connectChat;closeChat:typeof closeChat;
-            pauseChat:typeof pauseChat;resumeChat:typeof resumeChat;
+            chatAccess:typeof chatAccess;connectRoom(meeting:Meeting):void;closeRoom():void;
+            pauseRoom():void;resumeRoom():void;
             ready():void; loadSound(value:Sound):void; sound():Sound; prefs:typeof useUI.getState;
             prepareShare:typeof prepareShare; shareOptions:typeof shareOptions;
             people:typeof people; focus:typeof focusPerson;
@@ -31,9 +33,11 @@ function Toolbar(){
     const t=useText();
     const [fixed,pin]=useState(false);
     const layout=layoutName();
+    const waiting=useHost(s=>s.waiting.length);
     const action=(id:Action,icon:string,label:string)=>
         <button key={id} id={id} title={label} aria-label={label} onClick={()=>window.controls[id]()}>
             <img alt="" src={'/assets/jitsi/'+icon+'.svg'}/>
+            {id==='mixButton'&&waiting>0&&<b>{waiting>99?'99+':waiting}</b>}
         </button>;
     useEffect(()=>{
         function key(e:KeyboardEvent){
@@ -59,7 +63,7 @@ function Toolbar(){
             {action('audio','mic-slash',t('开启麦克风','Unmute'))}
             {action('video','video-off',t('开启摄像头','Start camera'))}
             {action('shareButton','screenshare',t('共享屏幕','Share screen'))}
-            {action('mixButton','sliders',t('成员与音量','People and volume'))}
+            {action('mixButton','sliders',t('成员与音量','People and volume')+(waiting?t('，等待入会 ', ', waiting ')+waiting:''))}
             <button id="layout" title={layout} aria-label={layout} onClick={changeLayout}>
                 <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="currentColor"><path d="M1 1h8v8H1zm10 0h8v8h-8zM1 11h8v8H1zm10 0h8v8h-8z"/></svg>
             </button>
@@ -100,8 +104,13 @@ function Conference(){
         <ChatPanel/>
     </>;
 }
+let activeMeeting:Meeting|undefined;
 window.meetingUI={
-    chatAccess,connectChat,closeChat,pauseChat,resumeChat,
+    chatAccess,
+    connectRoom(meeting){activeMeeting=meeting;connectChat(meeting);bindHost(meeting);},
+    pauseRoom(){pauseChat();closeHost();},
+    resumeRoom(){resumeChat();if(activeMeeting)bindHost(activeMeeting);},
+    closeRoom(){activeMeeting=undefined;closeChat();closeHost();},
     prepareShare,shareOptions,
     loadSound:value=>useSound.setState({value,ready:true}),
     sound:()=>useSound.getState().value,
