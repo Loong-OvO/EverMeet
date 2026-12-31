@@ -41,7 +41,7 @@ node_modules/.bin/electron --headless --ozone-platform=headless --disable-gpu --
 - 第二条追加 `--bars` 可单测标题栏、会控、详情和动态宽度。该测试使用标记为「离线样例」的时长与网络读数。无头截图按实际视图边界合成，不包含系统按钮。
 - Linux 可选 `sh test/virtual-bars.sh` 实点验证。它使用已有的 KWin 6、Xwayland、KWayland 和 Qt 6 开发文件、C++ 编译器、pkg-config、Python 3、xdotool、ImageMagick 及非特权用户和网络命名空间。脚本在 out 下新建私有用户目录，在虚拟显示器内按坐标点击，只抓取应用窗口。系统按钮位置按右侧排列的 Linux 测试环境断言。每次在 JITSI_PLUS_UI_SHOTS 指定目录或 out 下另建截图目录。测试工具不随产品打包。
 - `sh test/virtual-bars.sh --rtc` 在同一隔离环境用两路本地 WebRTC 逐项核对 Chromium 读数和网络浮窗。参见[统计口径和复测步骤](docs/meeting-stats.md)。
-- 双端 Actions 在同一提交构建。Windows 编译 x64 采集组件，安装 NSIS 后比对组件 SHA256 并执行无采集自检。Linux 解包 AppImage。两端均比对 app.asar，启动打包应用核验冒烟标记。Linux CI 在临时 runner 使用 --no-sandbox 做纯本地冒烟，桌面默认保留沙箱。
+- 双端 Actions 在同一提交构建。Windows 编译 x64 采集组件，安装 NSIS 后比对组件 SHA256 并执行无采集自检。Linux 解包 AppImage。两端均比对 app.asar，启动打包应用核验实际版本和冒烟标记。Linux 拒绝禁用沙箱的桌面启动。仅临时 CI 的离线冒烟允许使用 `--no-sandbox`，此时禁用入会入口。
 
 在 Linux 运行以下离线测试，使用合成的左右独立参考、双单声道对照和独立模拟麦克风。测试通过本机真实 WebRTC 连接读取解码后的声道、收发码率及限制，协商偏好由夹具提供。PipeWire 客户端测试另建私有空设备图，覆盖实际采集链路、共享期间改预设、停止及再次授权。
 

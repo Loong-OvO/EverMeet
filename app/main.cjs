@@ -87,6 +87,7 @@ let pageEpoch = 0;
 let controls;
 let view, pending = false, joined = false, notice = '';
 const interaction = !app.isPackaged && process.argv.includes('--offline-ui');
+const smoke = process.argv.includes('--smoke') && !interaction;
 const hotkeys = require('./shortcuts.cjs').shortcuts(interaction ? {register:()=>false} : globalShortcut,{
     mic:() => {
         if (primary && joined) tell(primary,'mic').catch(() => state('麦克风切换失败'));
@@ -406,6 +407,15 @@ function bind(channel, handler) {
 
 app.on('before-quit', () => { stopGuest(); primaryDisplay?.stop(); });
 app.whenReady().then(async () => {
+    // AppRun can add this switch on hosts without user namespaces, even
+    // when the desktop entry is clean. Never load a meeting in that mode.
+    if (process.platform === 'linux' && app.commandLine.hasSwitch('no-sandbox')
+        && !(smoke && process.env.GITHUB_ACTIONS === 'true')) {
+        console.error('JITSI_PLUS_SANDBOX_REQUIRED');
+        if (!app.commandLine.hasSwitch('headless')) dialog.showErrorBox('无法安全启动',
+            '请在支持 Chromium 沙箱的环境中运行，不要禁用沙箱。');
+        return app.exit(1);
+    }
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
     panel = new BrowserWindow({
@@ -448,6 +458,7 @@ app.whenReady().then(async () => {
     });
     bind('layout', next => controls?.layout(next));
     bind('join', (url, name, options) => {
+        if (smoke) return;
         if (primary) return panel.focus();
         try {
             meeting = room(url, name);
@@ -591,7 +602,10 @@ app.whenReady().then(async () => {
         catch (err) { console.error(err.stack); app.exit(1); }
         return;
     }
-    if (process.argv.includes('--smoke')) {
+    if (smoke) {
+        if (process.env.JITSI_PLUS_EXPECTED_VERSION && app.getVersion() !== process.env.JITSI_PLUS_EXPECTED_VERSION) {
+            throw Error('Unexpected packaged application version');
+        }
         const passed = await require('./smoke.cjs')(panel, installProbe, { conference, setRoom: value => { meeting = value; } });
         if (passed) {
             const marker = 'JITSI_PLUS_SMOKE_OK';

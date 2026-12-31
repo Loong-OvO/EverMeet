@@ -19,3 +19,5 @@ linux:
   target: AppImage
   category: Network
   executableName: jitsi-plus
+  # Override the builder's default --no-sandbox in the desktop entry.
+  executableArgs: []
