@@ -107,6 +107,14 @@ export function ChatPanel(){
     }
     return <aside id="chatPanel" aria-label={t('聊天','Chat')} onCopy={guard} onCut={guard}
         onDragStart={e=>e.preventDefault()} onKeyDown={e=>{
+            if(narrow && e.key==='Tab'){
+                const targets=e.currentTarget.querySelectorAll<HTMLElement>('button:enabled, select:enabled, [tabindex="0"], [contenteditable="true"]');
+                const first=targets[0],last=targets[targets.length-1];
+                if(e.shiftKey?document.activeElement===first:document.activeElement===last){
+                    e.preventDefault();
+                    (e.shiftKey?last:first)?.focus();
+                }
+            }
             if(e.key==='Escape'&&!e.nativeEvent.isComposing){e.stopPropagation();close();}
         }}>
         <div className="chatTop">

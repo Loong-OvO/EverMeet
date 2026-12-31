@@ -5,9 +5,9 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import {useText,useUI,dialog,el,update} from './state';
 
 const categories=[
-    ['devices','音频与视频','Audio & video','麦克风 扬声器 摄像头 镜像 降噪 回声 microphone camera speaker mirror'],
-    ['general','常规','General','语言 昵称 显示名 中文 英文 language name english'],
-    ['share','共享','Sharing','画质 音质 预设 共享音频 quality video sound'],
+    ['devices','音频与视频','Audio & video','麦克风 扬声器 摄像头 镜像 降噪 回声 microphone camera speaker mirror noise suppression echo cancellation audio processing 人声 消回声 视频 设备'],
+    ['general','常规','General','语言 昵称 显示名 中文 英文 language name english 复位 重置 恢复默认 reset defaults'],
+    ['share','共享','Sharing','画质 音质 预设 共享音频 共享声音 立体声 码率 stereo bitrate shared audio quality video sound'],
     ['layout','会议与布局','Meeting layout','网格 演讲者 单人 speaker grid single'],
     ['notifications','通知','Notifications','提醒 系统 notification'],
     ['keys','快捷键','Keyboard shortcuts','热键 按键 hotkey'],
@@ -32,9 +32,10 @@ export function Settings({meeting=false,onName,version}:{meeting?:boolean;onName
     const [list,setList]=useState(false);
     const [query,setQuery]=useState('');
     const [changed,setChanged]=useState(false);
+    const [reset,setReset]=useState(false);
     const heading=useRef<HTMLHeadingElement>(null);
     const choose=(entry:Category)=>{
-        setTab(entry);setQuery('');setList(false);
+        setReset(false);setTab(entry);setQuery('');setList(false);
         requestAnimationFrame(()=>heading.current?.focus());
     };
     const title=(entry:Category)=>t(entry[1],entry[2]);
@@ -43,14 +44,14 @@ export function Settings({meeting=false,onName,version}:{meeting?:boolean;onName
         onInputChange:(_,q,why)=>{if(why==='input')setQuery(q);},
         open:!narrow || list,disableCloseOnSelect:true,blurOnSelect:true,
         onChange:(_,v)=>{if(v)choose(v);},
-        value:null,filterOptions:(options,{inputValue})=>options.filter(c=>c.some(part=>part.split(' ').some(word=>fuzzy(word,inputValue))))
+        value:null,filterOptions:(options,{inputValue})=>options.filter(c=>c.some(part=>fuzzy(part,inputValue)))
     });
     const key=tab[0];
     const panel=meeting?'devices':'homeDevices';
     const close=()=>dialog(panel).close();
     const name=useRef<HTMLInputElement>(null);
     const soundReady=useSound(s=>s.ready);
-    return <><dialog id={panel} className="preferencesPanel" aria-labelledby="devicesTitle" onClose={()=>{setChanged(false);setQuery('');setList(false);}}>
+    return <><dialog id={panel} className="preferencesPanel" aria-labelledby="devicesTitle" onClose={()=>{setReset(false);setChanged(false);setQuery('');setList(false);}}>
         <div className="row"><h2 id="devicesTitle">{t('设置','Settings')}</h2>
             <button className="plain" id={meeting?"dismiss":"settingsDone"} onClick={close}>{t('完成','Done')}</button></div>
         <div className="settingsBody">
@@ -87,6 +88,10 @@ export function Settings({meeting=false,onName,version}:{meeting?:boolean;onName
                         if(text&&!/[\\?#\x00-\x1f]/.test(text)){onName(text);setChanged(true);}
                         else name.current?.focus();
                     }}>{changed?t('已应用','Applied'):t('应用','Apply')}</button>
+                    {reset?<><p>{t('重置本地镜像、布局与画质目标？','Reset preview mirroring, layout and video quality?')}</p>
+                        <div className="row"><button onClick={()=>setReset(false)}>{t('取消','Cancel')}</button>
+                            <button id="confirmViewReset" onClick={()=>{void update('resetView');setReset(false);}}>{t('重置','Reset')}</button></div></>:
+                        <button id="resetView" className="plain route" onClick={()=>setReset(true)}>{t('重置显示偏好','Reset display preferences')}</button>}
                 </>}
                 {key==='share'&&<label>{t('下次共享画质','Next share quality')}<select id="defaultQuality" value={prefs.quality} onChange={e=>update('quality',e.target.value as typeof prefs.quality)}>
                     <option value="document">{t('文档','Document')}</option><option value="balanced">{t('均衡','Balanced')}</option>
@@ -98,7 +103,7 @@ export function Settings({meeting=false,onName,version}:{meeting?:boolean;onName
                 {key==='notifications'&&<label className="check"><input type="checkbox" checked={prefs.notify} onChange={e=>update('notify',e.target.checked)}/>{t('失焦时发送匿名系统提醒','Send anonymous notifications when unfocused')}</label>}
                 {key==='keys'&&<>
                     <label className="check"><input type="checkbox" checked={prefs.keys} onChange={e=>update('keys',e.target.checked)}/>{t('启用会中单键操作','Enable in-call shortcuts')}</label>
-                    <p>{t('M 麦克风，V 摄像头，P 成员，S 全屏，W 布局，D 共享面板，Shift+D 停止共享，F6 聚焦会控。','M microphone, V camera, P people, S full screen, W layout, D share panel, Shift+D stop sharing, F6 controls.')}</p>
+                    <p>{t('M 麦克风，V 摄像头，P 成员，C 聊天，S 全屏，W 布局，D 共享面板，Shift+D 停止共享，F6 聚焦会控。','M microphone, V camera, P people, C chat, S full screen, W layout, D share panel, Shift+D stop sharing, F6 controls.')}</p>
                 </>}
                 {key==='privacy'&&(meeting?<p>{t('站点信任和登录状态可在离会后从首页管理。','Manage site trust and sign-in on the home screen after leaving.')}</p>:
                     <button onClick={()=>el('privacy').click()}>{t('管理站点与登录','Manage sites and sign-in')}</button>)}

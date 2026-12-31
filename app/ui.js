@@ -2,6 +2,7 @@
 
 const $ = id => document.getElementById(id);
 const api = window.meeting;
+const wording=(zh,en)=>document.documentElement.lang==='en'?en:zh;
 const labels = { audioinput: '麦克风', videoinput: '摄像头', audiooutput: '扬声器' };
 let roomDetails = {};
 let active = false, joined = false, wasOnline = false;
@@ -35,17 +36,17 @@ for (const el of document.querySelectorAll('[data-icon]')) icon(el, el.dataset.i
 const streams = {}, generation = { audio: 0, video: 0 };
 let context, animation, speaker, enumeration = 0;
 const errorText = err => ({
-    NotAllowedError: '权限已拒绝，请检查系统授权后重试。',
-    NotReadableError: '设备忙，请关闭占用设备的应用再试。',
-    NotFoundError: '找不到设备，请连接后重试。',
-    OverconstrainedError: '设备已更换，请重新选择。'
-}[err.name] || '设备不可用，请刷新设备或检查驱动。');
+    NotAllowedError: wording('权限已拒绝，请检查系统授权后重试。','Access denied. Check system permissions and retry.'),
+    NotReadableError: wording('设备忙，请关闭占用设备的应用再试。','Device busy. Close other apps and retry.'),
+    NotFoundError: wording('找不到设备，请连接后重试。','Device missing. Reconnect and retry.'),
+    OverconstrainedError: wording('设备已更换，请重新选择。','Device changed. Choose it again.')
+}[err.name] || wording('设备不可用，请刷新设备或检查驱动。','Device unavailable. Refresh devices or check drivers.'));
 
 function deviceNotice(text, error = false) {
     $('check').classList.toggle('invalid', error);
     $('check').textContent = text || (streams.audio || streams.video
-        ? '仅在本机预览，加入会议时停止测试。'
-        : '入会时停止预览，默认关闭麦克风和摄像头。');
+        ? wording('仅在本机预览，加入会议时停止测试。','Local preview only. Testing stops when you join.')
+        : wording('入会时停止预览，默认关闭麦克风和摄像头。','Preview stops when you join. Your mic and camera start off.'));
 }
 
 async function enumerate() {
@@ -68,9 +69,9 @@ function previewState(kind, enabled) {
     const mic = kind === 'audio';
     const button = $(mic ? 'micTest' : 'camTest');
     button.setAttribute('aria-pressed', String(enabled));
-    if (mic) icon(button, enabled ? 'mic' : 'mic-slash', enabled ? '停止测试麦克风' : '测试麦克风');
+    if (mic) icon(button, enabled ? 'mic' : 'mic-slash', enabled ? wording('停止测试麦克风','Stop mic test') : wording('测试麦克风','Test microphone'));
     else {
-        icon(button, enabled ? 'video' : 'video-off', enabled ? '关闭预览' : '预览摄像头');
+        icon(button, enabled ? 'video' : 'video-off', enabled ? wording('关闭预览','Stop preview') : wording('预览摄像头','Preview camera'));
         $('initial').hidden = enabled;
         $('preview').hidden = !enabled;
     }
@@ -197,11 +198,11 @@ window.resetJoinError = () => message();
 api.onSites((list,message)=>{
     $('siteResult').textContent = message || '';
     $('trusted').replaceChildren();
-    if (!list.length) $('trusted').append(element('p','暂无已信任的站点'));
+    if (!list.length) $('trusted').append(element('p',wording('暂无已信任的站点','No trusted sites')));
     for (const origin of list) {
         const row = element('div','','row');
-        const revoke = element('button','撤销信任');
-        const clear = element('button','清除登录状态','plain');
+        const revoke = element('button',wording('撤销信任','Revoke trust'));
+        const clear = element('button',wording('清除登录状态','Clear sign-in'),'plain');
         clear.onclick = ()=>api.sites(origin,'clear');
         revoke.onclick = ()=>api.sites(origin);
         row.append(element('p',origin),revoke,clear);
@@ -215,7 +216,7 @@ api.onTrust(origin=>{
 $('trust').onclose = ()=>{
     const allow = $('trust').returnValue === 'trust';
     api.trust(allow);
-    if (!allow) message('未连接到此站点',true);
+    if (!allow) message(wording('未连接到此站点','No connection made'),true);
 };
 $('trustNow').onclick = ()=>$('trust').close('trust');
 $('trustClose').onclick = $('deny').onclick = ()=>$('trust').close('deny');
@@ -227,7 +228,7 @@ api.onSdk(({origin,login,notice,code,waiting})=>{
         $('lobby').hidden = $('prepare').hidden = true;
     } else if (origin) {
         $('connectSite').textContent = origin;
-        $('connectTitle').textContent = login ? '正在等待主持人登录' : '正在连接会议';
+        $('connectTitle').textContent = login ? wording('正在等待主持人登录','Waiting for host sign-in') : wording('正在连接会议','Connecting');
         $('connecting').showModal();
     } else {
         $('connecting').close();
@@ -265,16 +266,23 @@ function message(text, notice = false) {
     $('problem').classList.toggle('notice', notice);
     $('problem').textContent = text || '';
 }
-function validateLink(required = false) {
+function validateLink(required = false,refresh = false) {
     const url = destination();
     const invalid = !url && (required || Boolean($('url').value));
     $('url').setAttribute('aria-invalid', String(invalid));
     $('origin').classList.toggle('invalid', invalid);
-    $('origin').textContent = url ? '即将访问 ' + url.origin : invalid
-        ? '请输入 HTTPS 房间链接，去掉凭据、参数和片段。' : '请使用你信任的 HTTPS 会议链接';
-    message();
+    $('origin').textContent = url ? wording('即将访问 ','Joining ') + url.origin : invalid
+        ? wording('请输入 HTTPS 房间链接，去掉凭据、参数和片段。','Enter an HTTPS meeting link without credentials, query or fragment.') : wording('请使用你信任的 HTTPS 会议链接','Use an HTTPS meeting link you trust');
+    if(!refresh)message();
     return url;
 }
+new MutationObserver(()=>{
+    $('prepare').querySelector('span').textContent=wording('检查设备','Check devices');
+    $('back').querySelector('span').textContent=wording('返回首页','Home');
+    $('lobby').ariaLabel=wording('会前准备','Before joining');
+    validateLink($('url').getAttribute('aria-invalid')==='true',true);
+    if(!$('check').classList.contains('invalid'))deviceNotice();
+}).observe(document.documentElement,{attributeFilter:['lang']});
 $('url').oninput = () => validateLink();
 $('name').oninput = () => {
     $('name').removeAttribute('aria-invalid');

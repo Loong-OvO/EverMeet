@@ -122,6 +122,12 @@ module.exports = async (win,view) => {
     await key(host,'Enter');
     await wait(()=>js("document.documentElement.lang==='en'"),'english');
     await shot('settings-language');
+    assert.ok(await js("$('origin').textContent.startsWith('Joining ') && $('privacyInfo').textContent.includes('Trusted sites')"));
+    await js("meeting.preference('layout','single')");
+    await click('resetView');
+    await click('confirmViewReset');
+    await wait(()=>js("meeting.preference().then(p=>p.language==='en' && p.layout==='grid')"),'display-only reset');
+    await js("$('language').focus()");
     await key(host,'Home');
     await key(host,'Enter');
     await wait(()=>js("document.documentElement.lang==='zh-CN'"),'chinese');

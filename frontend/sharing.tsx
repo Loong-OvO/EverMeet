@@ -82,7 +82,7 @@ export function Share(){
     },[picture,system]);
     return <>
 <dialog id="sharing" aria-labelledby="shareTitle">
-    <div className="row"><h2 id="shareTitle">{t('共享屏幕','Share screen')}</h2><button className="icon plain" id="shareClose" onClick={()=>dialog("sharing").close()} aria-label="关闭"><img src="/assets/jitsi/close-large.svg" alt=""/></button></div>
+    <div className="row"><h2 id="shareTitle">{t('共享屏幕','Share screen')}</h2><button className="icon plain" id="shareClose" onClick={()=>dialog("sharing").close()} aria-label={t('关闭','Close')}><img src="/assets/jitsi/close-large.svg" alt=""/></button></div>
     <p id="shareError" role="alert"></p>
     <form id="shareForm" onSubmit={e=>{e.preventDefault();window.controls.begin();}}>
         <div className="pair">

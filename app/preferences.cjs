@@ -35,8 +35,12 @@ function install(wc,trusted,{home=false}={}) {
         try { data=JSON.parse(fs.readFileSync(file,'utf8')); } catch {}
         const prefs=clean(data);
         if (key===undefined) return prefs;
-        if (typeof key!=='string' || !Object.hasOwn(schema,key) || !schema[key].includes(value)) return null;
-        prefs[key]=value;
+        if (key==='resetView' && value===undefined) {
+            for (const name of ['mirror','quality','layout']) prefs[name]=schema[name][0];
+        } else {
+            if (typeof key!=='string' || !Object.hasOwn(schema,key) || !schema[key].includes(value)) return null;
+            prefs[key]=value;
+        }
         const tmp=file+'.'+randomUUID();
         try {
             fs.writeFileSync(tmp,JSON.stringify(prefs),{mode:0o600,flag:'wx'});

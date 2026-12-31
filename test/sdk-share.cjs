@@ -142,19 +142,22 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     const strip=await members.scene(api);
     await tap('chatButton');
     await tap('chatEdit');
-    await wc.insertText('先看右侧画面，再一起讨论。');
+    await wc.insertText('先看画面，再一起讨论。');
+    await tap('chatSend');
+    await wait(()=>page("!!document.querySelector('.ownMessage')"),'message in meeting');
     await shot('meeting-chat',wc);
     await tap('mixButton');
     assert.ok(await page("!!$('chatPanel') && $('mixer').open && $('mixRows').querySelectorAll('input').length===2"));
     assert.ok(await strip.ready());
     for(const target of [strip.wc,floating.webContents]){
         assert.ok(target.isAudioMuted());
-        assert.ok(await target.executeJavaScript("!document.querySelector('audio,video')&&!document.body.textContent.includes('先看右侧画面')"));
+        assert.ok(await target.executeJavaScript("!document.querySelector('audio,video')&&!document.body.textContent.includes('先看画面')"));
     }
     await shot('meeting-mix',wc);
     await tap('mixClose');
     await tap('chatClose');
     console.log('MEMBER_CHAT_MIX_OK');
+    members.sample('concurrent',strip.win);
     await page('window.viewerReady=true');
     await wait(()=>page('!!window.viewerOnly'),'viewer remains subscribed');
     await click('close',floating.webContents);

@@ -7,6 +7,8 @@ let media, setup, connection, conference, joined = false, closed = false, clock;
 let waiting = false, retry, watchdog, hostMode = false;
 let staged = false, attempting = false, resultTimer;
 const preferences = {};
+const wording=(zh,en)=>document.documentElement.lang==='en'?en:zh;
+const phaseLabel=room=>room.isModerator()?wording('主持人','Host'):wording('已入会','Joined');
 function eligible() {
     if (closed || staged || interrupted) return false;
     if (waiting) return true;
@@ -19,7 +21,7 @@ function refreshLogin() {
     $('tryHost').hidden = !joined || !offer;
     for (const id of ['tryHost','waitLogin']) {
         $(id).disabled = attempting || !offer || !!busy.size || !!media?.active;
-        $(id).textContent = attempting ? '正在登录' : '尝试主持人登录';
+        $(id).textContent = attempting ? wording('正在登录','Signing in') : wording('尝试主持人登录','Try host sign-in');
     }
     if (attempting && !offer) client.state('withdraw');
     if (joined) for (const kind of ['audio','video']) render(kind);
@@ -55,8 +57,8 @@ client.handoff(async (action,code)=>{
             return scheduleRecovery(4000);
         }
         $('retryCall').disabled = false;
-        $('retryCall').textContent = hostMode?'重新登录':'重试连接';
-        $('phase').textContent='等待连接';
+        $('retryCall').textContent = hostMode?wording('重新登录','Sign in again'):wording('重试连接','Retry');
+        $('phase').textContent=wording('等待连接','Waiting for connection');
         return;
     }
     if (action === 'retire') return finish('left',true);
@@ -70,10 +72,10 @@ client.handoff(async (action,code)=>{
         for (const participant of conference.getParticipants()) {
             for (const track of participant.getTracks()) addRemote(track);
         }
-        if (hostMode && !conference.isModerator()) loginResult('已重新入会，主持人权限由会议服务决定');
+        if (hostMode && !conference.isModerator()) loginResult(wording('已重新入会，主持人权限由会议服务决定','Rejoined. The server assigns the host role.'));
     } else if (action === 'result') {
         attempting = false;
-        if (code) loginResult('登录未完成，可重试  '+code);
+        if (code) loginResult(wording('登录未完成，可重试  ','Sign-in incomplete. Retry  ')+code);
         if (waiting) {
             if (watchdog) watchdog = setTimeout(()=>finish('JOIN_TIMEOUT'),45000);
             else waitForHost();
@@ -194,7 +196,8 @@ function render(kind) {
     button.disabled = (kind==='video' && media?.regular && !live) || !joined || Boolean(interrupted) || busy.has(kind) || (attempting && !live);
     $(kind+'input').disabled = attempting || busy.has(kind) || (kind==='video' && !!media?.regular);
     button.setAttribute('aria-pressed',String(live));
-    button.title = button.ariaLabel = (live ? '关闭' : '开启')+(mic ? '麦克风' : '摄像头');
+    button.title = button.ariaLabel = wording((live ? '关闭' : '开启')+(mic ? '麦克风' : '摄像头'),
+        mic ? live?'Mute':'Unmute' : live?'Stop camera':'Start camera');
     button.firstChild.src = '/assets/jitsi/'+(mic ? live ? 'mic' : 'mic-slash' : live ? 'video' : 'video-off')+'.svg';
 }
 async function devices() {
@@ -288,7 +291,7 @@ async function toggle(kind,replace=false) {
     } catch (error) {
         if (stale()) return;
         const denied = ['NotAllowedError','gum.permission_denied'].includes(error?.name);
-        report((kind === 'audio' ? '麦克风' : '摄像头')+(denied ? '未获授权，请检查系统权限。' : '不可用，请检查设备后重试。'),kind,denied);
+        report((kind === 'audio' ? wording('麦克风','Microphone') : wording('摄像头','Camera'))+(denied ? wording('未获授权，请检查系统权限。',' access denied. Check system permissions.') : wording('不可用，请检查设备后重试。',' unavailable. Check the device and retry.')),kind,denied);
     } finally {
         if (track) { graph?.close(); await discard(track); }
         busy.delete(kind);
@@ -334,7 +337,7 @@ function waitForHost() {
         waiting = true;
         client.state('wait');
         document.body.classList.add('waiting');
-        $('phase').textContent = '等待中';
+        $('phase').textContent = wording('等待中','Waiting');
         $('pending').hidden = false;
         $('cancelWait').focus();
     }
@@ -359,7 +362,7 @@ function restore() {
     client.state('RESTORED');
     notices.emit('online');
     refreshLogin();
-    $('phase').textContent = conference.isModerator() ? '主持人' : '已入会';
+    $('phase').textContent = phaseLabel(conference);
     for (const kind of ['audio','video']) render(kind);
 }
 function scheduleRecovery(ms) {
@@ -390,7 +393,7 @@ function retryCall(manual) {
     attemptsMade++;
     client.trace('recovery',manual?'MANUAL':'AUTO');
     $('retryCall').disabled=true;
-    $('phase').textContent=hostMode?'正在登录':'重新连接中';
+    $('phase').textContent=hostMode?wording('正在登录','Signing in'):wording('重新连接中','Reconnecting');
     client.state(manual?'manualRetry':'rejoin');
 }
 $('retryCall').onclick = ()=>retryCall(true);
@@ -407,10 +410,10 @@ function disconnect(hard=false) {
         mediaEpoch++;
         refreshLogin();
         document.body.classList.add('interrupted');
-        $('phase').textContent = '等待连接';
+        $('phase').textContent = wording('等待连接','Waiting for connection');
         $('recovery').hidden = false;
         $('tryHost').hidden = true;
-        $('retryCall').textContent=hostMode?'重新登录':'重试连接';
+        $('retryCall').textContent=hostMode?wording('重新登录','Sign in again'):wording('重试连接','Retry');
         notices.emit('offline');
         for (const kind of ['audio','video']) {
             stop(kind);
@@ -514,7 +517,7 @@ function enter(room) {
         tiles.get(id)?.remove();
         tiles.delete(id);
     });
-    const role = () => { if (joined && !interrupted) $('phase').textContent = room.isModerator() ? '主持人' : '已入会'; };
+    const role = () => { if (joined && !interrupted) $('phase').textContent = phaseLabel(room); };
     room.on(ev.USER_ROLE_CHANGED,()=>media?.roster());
     for (const event of [ev.USER_JOINED,ev.USER_LEFT,ev.USER_ROLE_CHANGED]) {
         room.on(event,()=>{ role(); refreshLogin(); });
@@ -542,7 +545,7 @@ function enter(room) {
         const start = performance.now();
         clock = setInterval(()=>{
             const sec = Math.floor((performance.now()-start)/1000);
-            $('clock').textContent = '本机 '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');
+            $('clock').textContent = wording('本机 ','You ')+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');
         },1000);
     });
 }
@@ -573,6 +576,11 @@ function reveal() {
 }
 for (const id of ['settings','mixButton','shareButton']) $(id).disabled=true;
 window.controls = {
+    refreshLabels(){
+        if (!joined || closed || staged || interrupted) return;
+        $('phase').textContent=phaseLabel(conference);
+        refreshLogin();
+    },
     gain:(shared,value)=>media?.gain(shared,value),
     connection:()=>joined&&!interrupted&&!closed&&!staged?conference.getActivePeerConnection()?.peerconnection:undefined,
     source:identifier=>{

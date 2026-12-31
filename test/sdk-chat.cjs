@@ -124,6 +124,13 @@ module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
     await tap('clearAll');
     await check("!document.querySelector('article') && !$('chatButton').textContent",'clear');
     await tap('chatClose');
+    await size(748,600);
+    await key(wc,'C');
+    await until("!!$('chatPanel')",'chat shortcut');
+    await check("['exit','mixButton','audio','video'].every(id=>$(id).getBoundingClientRect().right<=$('chatPanel').getBoundingClientRect().left)",'toolbar inside meeting');
+    await shot('chat-compact',wc);
+    await key(wc,'Escape');
+    await until("!$('chatPanel')",'chat dismissed');
     await tap('exit');
     await wait(()=>!view(),'exit');
     await click('debug');

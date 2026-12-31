@@ -65,19 +65,22 @@ async function basic(api){
 }
 module.exports={basic,open,sample};
 
-function sample(stage){
+function sample(stage,window){
     const metrics=require('electron').app.getAppMetrics();
     // Per-process RSS includes shared pages. Only report private pages if all
     // of our processes exposed smaps, never substitute the working set.
-    let privateMiB;
+    const member=metrics.findIndex(p=>p.pid===window?.webContents.getOSProcessId());
+    const memberWorking=member>=0?Math.round(metrics[member].memory.workingSetSize/1024):undefined;
+    let privateMiB,memberPrivate;
     if(process.platform==='linux')try{
         const sizes=metrics.map(p=>{
             const text=require('node:fs').readFileSync('/proc/'+p.pid+'/smaps_rollup','utf8');
             return ['Dirty','Clean'].reduce((sum,k)=>sum+Number(text.match(new RegExp('Private_'+k+': +([0-9]+)'))[1]),0);
         });
+        if(member>=0)memberPrivate=Math.round(sizes[member]/1024);
         privateMiB=Math.round(sizes.reduce((a,b)=>a+b,0)/1024);
     }catch{}
-    console.log('MEMBER_RESOURCE',stage,JSON.stringify({privateMiB,
+    console.log('MEMBER_RESOURCE',stage,JSON.stringify({privateMiB,memberWorking,memberPrivate,
         renderers:metrics.filter(p=>p.type==='Tab').length,
         workingMiB:Math.round(metrics.reduce((sum,p)=>sum+p.memory.workingSetSize,0)/1024)
     }));
@@ -88,7 +91,7 @@ module.exports.scene=async api=>{
     const v=await open(api);
     await wait(v.ready,'member shared frame');
     await v.hover();
-    sample('both');
+    sample('both',v.win);
     assert.equal(await v.read('document.querySelectorAll(".tile").length'),1);
     await v.dbl();
     await wait(()=>v.read("!!document.getElementById('unpin')"),'pinned');

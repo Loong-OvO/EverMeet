@@ -32,6 +32,12 @@
     body:has(#chatPanel) .meeting-notices {right:340px}
     body:has(#chatPanel) nav {max-width:100%;flex-wrap:wrap;justify-content:center}
 }
+@media(min-width:681px) and (max-width:920px){
+    body:has(#chatPanel) header {flex-wrap:wrap;gap:6px;padding:6px 10px}
+    body:has(#chatPanel) #tryHost {order:1;flex-basis:100%}
+    body.joined:not(.fixed):has(#chatPanel) nav {max-width:calc(100% - 324px);gap:4px;padding:4px}
+    body:has(#chatPanel) nav button {min-width:32px;padding:5px;height:38px}
+}
 @media(max-width:680px){
     #chatPanel {width:100%;gap:6px;padding:8px}
     body:has(#chatPanel) nav {visibility:hidden}

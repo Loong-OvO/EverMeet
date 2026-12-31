@@ -8,7 +8,8 @@ export interface Prefs {
     notify:boolean;
     keys:boolean;
 }
-export type Preference = <K extends keyof Prefs>(key?:K,value?:Prefs[K])=>Promise<Prefs|null>;
+type Command=Prefs & {resetView:undefined};
+export type Preference = <K extends keyof Command>(key?:K,value?:Command[K])=>Promise<Prefs|null>;
 export const useUI=create<Prefs & {fault:boolean}>(()=>({
     language:'zh',mirror:true,keys:true,notify:true,quality:'balanced',layout:'grid',fault:false
 }));
@@ -18,7 +19,7 @@ export function init(api:Preference) {
     request=api;
     return update();
 }
-export async function update<K extends keyof Prefs>(key?:K,value?:Prefs[K]){
+export async function update<K extends keyof Command>(key?:K,value?:Command[K]){
     const id=++revision;
     const data=await request(key,value).catch(()=>null);
     if (id!==revision) return;

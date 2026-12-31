@@ -15,7 +15,7 @@ type Action='audio'|'video'|'settings'|'exit'|'shareButton'|'mixButton'|'fullscr
 declare global {
     interface Window {
         client:{preference:Preference;share(action:'quality',value:Sound):Promise<boolean>};
-        controls:Record<Action|'stop'|'begin',()=>void> & {rename(value:string):void;
+        controls:Record<Action|'stop'|'begin',()=>void> & {rename(value:string):void;refreshLabels():void;
             gain(shared:boolean,value:number):void;
             connection():RTCPeerConnection|undefined;
             source(id:string):{box:HTMLElement;desktop:boolean}|undefined};
@@ -31,6 +31,8 @@ declare global {
 
 function Toolbar(){
     const t=useText();
+    const language=useUI(s=>s.language);
+    useEffect(()=>window.controls?.refreshLabels(),[language]);
     const [fixed,pin]=useState(false);
     const layout=layoutName();
     const waiting=useHost(s=>s.waiting.length);
@@ -45,7 +47,7 @@ function Toolbar(){
                 document.querySelector('dialog[open]')||!document.body.classList.contains('joined')||
                 document.body.classList.contains('interrupted')||
                 (e.target instanceof HTMLElement && (e.target.isContentEditable||e.target.matches('input,textarea,select'))))return;
-            const id=({m:'audio',v:'video',p:'mixButton',d:'shareButton',w:'layout'} as Record<string,string>)[e.key.toLowerCase()];
+            const id=({m:'audio',v:'video',p:'mixButton',c:'chatButton',d:'shareButton',w:'layout'} as Record<string,string>)[e.key.toLowerCase()];
             if(e.key==='?')dialog('keyHelp').showModal();
             else if(e.shiftKey&&id==='shareButton'&&!el('liveStop').hidden)window.controls.stop();
             else if(e.shiftKey)return;
@@ -75,14 +77,14 @@ function Toolbar(){
             <button id="exit" aria-label={t('离开','Leave')} className="danger" onClick={()=>window.controls.exit()}><img alt="" src="/assets/jitsi/hangup.svg"/>{t('离开','Leave')}</button>
         </nav>
         <dialog id="keyHelp"><h2>{t('快捷键','Shortcuts')}</h2>
-            <p>{t('M 麦克风，V 摄像头，P 成员，W 布局，D 共享，Shift+D 停止共享，S 全屏，F6 聚焦会控。','M microphone, V camera, P people, W layout, D share, Shift+D stop sharing, S full screen, F6 controls.')}</p>
+            <p>{t('M 麦克风，V 摄像头，P 成员，C 聊天，W 布局，D 共享，Shift+D 停止共享，S 全屏，F6 聚焦会控。','M microphone, V camera, P people, C chat, W layout, D share, Shift+D stop sharing, S full screen, F6 controls.')}</p>
             <button onClick={()=>dialog('keyHelp').close()}>{t('完成','Done')}</button></dialog>
     </>;
 }
 function Conference(){
     const t=useText();
     return <>
-<header><button id="overview" className="plain" onClick={()=>dialog("overviewPanel").showModal()}><strong id="room"/></button><span id="phase" className="tag">连接中</span><span id="example" className="tag" hidden>离线模拟</span><button className="plain" id="tryHost" hidden>{t('尝试主持人登录','Try host sign-in')}</button><button id="liveStop" onClick={()=>window.controls.stop()} className="danger" hidden>{t('停止共享','Stop sharing')}</button><time id="clock"></time><ChatButton/></header>
+<header><button id="overview" className="plain" onClick={()=>dialog("overviewPanel").showModal()}><strong id="room"/></button><span id="phase" className="tag">{t('连接中','Connecting')}</span><span id="example" className="tag" hidden>离线模拟</span><button className="plain" id="tryHost" hidden>{t('尝试主持人登录','Try host sign-in')}</button><button id="liveStop" onClick={()=>window.controls.stop()} className="danger" hidden>{t('停止共享','Stop sharing')}</button><time id="clock"></time><ChatButton/></header>
 <div id="pending" hidden>
     <div className="avatar" aria-hidden="true"><img src="/assets/jitsi/video.svg" alt=""/></div>
     <h2 role="status">{t('等待主持人入会','Waiting for a host')}</h2>

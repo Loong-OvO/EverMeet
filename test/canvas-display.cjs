@@ -34,8 +34,19 @@ module.exports = function canvasDisplay(granted = () => {}, choose = () => 1, fa
                     setInterval(()=>{
                         ctx.fillStyle='#152030';
                         ctx.fillRect(0,0,960,540);
+                        // Synthetic slide with motion and fine detail for viewer and zoom checks.
+                        ctx.fillStyle='#ecf4ff';
+                        ctx.font='bold 46px sans-serif';
+                        ctx.fillText('Ocean palette',68,97);
+                        ctx.font='24px monospace';
+                        ['#3259BC','#5285EC','#55BCCD','#74DFBF','#FFD195'].forEach((color,i)=>{
+                            const left=68+168*i;
+                            ctx.fillStyle=color;
+                            ctx.fillRect(left,160,148,215);
+                            ctx.fillText(color,left,421);
+                        });
                         ctx.fillStyle='#77aaff';
-                        ctx.fillRect((x+=8)%880,80,80,180);
+                        ctx.fillRect((x+=8)%880,488,80,14);
                     },40);
                     const stream = canvas.captureStream(20);
                     const t = stream.getVideoTracks()[0];
