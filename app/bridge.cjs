@@ -1,5 +1,6 @@
 // Runs inside the unprivileged conference page. No Electron bindings.
-function attach(preferred = {}) {
+function attach(preferred, createMedia) {
+    const media = createMedia();
     const devices = navigator.mediaDevices;
     if (preferred.audioinput || preferred.videoinput) {
         const acquire = devices.getUserMedia.bind(devices);
@@ -40,10 +41,19 @@ function attach(preferred = {}) {
                     if (el.sinkId !== sink) el.setSinkId(sink).catch(() => { sink = undefined; });
                 }
             }
+            const participants = room.getParticipants();
+            if (!room.myUserId()) return { joined:false };
+            const tracks = participants.flatMap(p => p.getTracks().map(track => ({ id:p.getId(), track })));
+            const stats = await media.stats(room,tracks).catch(() => []);
             return {
+                stats, desktop:room.getLocalTracks().some(t => t.getVideoType() === 'desktop' && !t.isMuted()),
                 joined: true, id: room.myUserId(),
                 mic: !client.isLocalAudioMuted(), camera: !client.isLocalVideoMuted(),
-                members: room.getParticipants().map(p => ({ id: p.getId(), name: p.getDisplayName() || '未命名' }))
+                members: participants.map(p => ({
+                    id:p.getId(), name:p.getDisplayName() || '未命名', link:p.getProperty('plusShare'),
+                    screen:p.getTracks().some(t => t.getVideoType() === 'desktop' && !t.isMuted()),
+                    audio:p.getTracks().some(t => t.isAudioTrack() && !t.isMuted())
+                }))
             };
         }
         if (!room?.isJoined()) throw Error();
@@ -67,7 +77,8 @@ function attach(preferred = {}) {
             }
             break;
         }
-        default: throw Error();
+        case 'mix': return media.tick(room, room.getParticipants(), data.owners, data.self);
+        default: return media.handle(room,command,data);
         }
     };
 }

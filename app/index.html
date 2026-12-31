@@ -13,7 +13,7 @@
 <small id="origin">仅访问你信任的 HTTPS 会议站点</small>
 <label>你的昵称<input required maxlength="48" id="name" autocomplete="off" placeholder="参会时显示"></label>
 <label class="check"><input type="checkbox" id="remember">在本机记住普通房间路径及昵称</label>
-<button class="accent wide">进入等候与登录页 →</button>
+<button id="joinNow" class="accent wide">进入等候与登录页 →</button>
 <p>默认关闭麦克风与摄像头。主持人可在会议页登录，访客按房间规则入会。</p>
 <div class="row"><strong>最近房间</strong><button type="button" id="clear">清除</button></div>
 <div id="recent"></div>
@@ -42,7 +42,31 @@
 <p id="connection"></p>
 <button id="retry">重新连接</button>
 <details><summary>切换会议设备</summary><button id="refresh">读取会议设备</button><div id="devices"></div></details>
+<details open><summary>共享整屏</summary>
+<label>画质目标<select id="quality">
+<option value="document">文档 · 1440p / 8 帧</option>
+<option value="balanced" selected>均衡 · 1080p / 20 帧</option>
+<option value="cinema">影院 · 1080p / 24 帧</option>
+<option value="game">游戏 · 720p / 60 帧</option>
+<option value="custom">自定义</option></select></label>
+<div id="custom" hidden><label>宽<input type="number" id="width" min="640" max="3840" value="1920"></label>
+<label>高<input type="number" id="height" min="360" max="2160" value="1080"></label>
+<label>帧率<input type="number" id="fps" min="1" max="60" value="20"></label></div>
+<p>仅画面 · 当前无法保证排除会议回放，系统声已关闭。</p>
+<details><summary>声音诊断</summary>
+<label><input type="checkbox" id="tone"> 下次共享附带左右声道测试音</label></details>
+<button class="accent" id="launch">打开共享访客</button>
+<small>访客入会后在其窗口点击共享屏幕。停止时关闭访客。</small>
+</details>
+<details open><summary>混音与观看</summary>
+<label>我的麦克风发送 <output id="gainValue">100%</output><input type="range" min="0" max="200" value="100" id="gain"></label>
+<label id="shareLevel" hidden>我的共享发送 <output id="shareGainValue">100%</output><input type="range" min="0" max="200" value="100" id="shareGain"></label>
+<label><input type="checkbox" id="duck"> 有人说话时压低共享声音</label>
 <div id="mix"></div>
+</details>
+<details><summary>接收统计</summary><div id="stats"></div></details>
+<p>Ctrl + Shift + M 切换麦克风<br>Ctrl + Shift + X 停止共享访客</p>
+<small id="shortcuts"></small>
 </div>
 </section>
 <p id="status" role="status"></p>

@@ -133,17 +133,42 @@ $('tools').onclick = () => {
     layout();
 };
 for (const key of ['mic','camera','people','chat','invite','retry']) $(key).onclick = () => api.action(key);
-$('share').onclick = () => api.share({});
+$('quality').onchange = () => { $('custom').hidden = $('quality').value !== 'custom'; };
+$('share').onclick = () => {
+    if ($('drawer').hidden) $('tools').click();
+    $('quality').closest('details').open = true;
+    $('quality').focus();
+};
+$('launch').onclick = () => {
+    api.share({mode:$('quality').value,width:$('width').value,height:$('height').value,
+        fps:$('fps').value,tone:$('tone').checked});
+    $('tone').checked = false;
+};
+for (const key of ['gain','shareGain']) {
+    $(key).oninput = () => { $(key+'Value').value = $(key).value+'%'; };
+    $(key).onchange = () => api.action(key, Number($(key).value)/100);
+}
+$('duck').checked = localStorage.duck === 'true';
+$('duck').onchange = () => {
+    localStorage.duck = String($('duck').checked);
+    api.action('duck',$('duck').checked);
+};
 $('stop').onclick = api.stop;
 $('leave').onclick = api.leave;
 api.onState((inCall, message) => {
     active = inCall;
+    window.scrollTo(0,0);
     $('lobby').hidden = active;
     $('call').hidden = !active;
     document.body.classList.toggle('active', active);
     $('status').textContent = message;
     if (!active) {
         joined = false;
+        signature = '';
+        $('devices').replaceChildren();
+        $('tone').checked = false;
+        $('gain').value = $('shareGain').value = 100;
+        $('gain').oninput(); $('shareGain').oninput();
         $('mix').replaceChildren();
         $('drawer').hidden = true;
         $('tools').setAttribute('aria-expanded','false');
@@ -170,12 +195,66 @@ api.onMedia(data => {
     joined = data.joined;
     renderMedia(data);
 });
+let signature = '';
 function renderMedia(data) {
-    $('mix').replaceChildren(...data.members.map(person => {
+    $('launch').textContent = data.sharing ? '返回共享访客' : '打开共享访客';
+    $('launch').disabled = !data.joined;
+    $('shareLevel').hidden = !data.shareAudio;
+    $('gain').disabled = !data.mic;
+    $('shortcuts').textContent = data.keys || '';
+    if (data.joined && $('duck').checked) api.action('duck',true);
+    const members = data.members.filter(p => p.id !== data.self);
+    const owners = data.owners || {};
+    function title(id) {
+        const person = members.find(m => m.id === id);
+        return (person?.name || '未命名') + ' · ' + String(id).slice(-6);
+    }
+    const next = JSON.stringify([members,owners,data.id]);
+    if (signature !== next) {
+        signature = next;
+        const saved = new Map([...$('mix').querySelectorAll('input')].map(el => [el.dataset.source,el.value]));
+        $('mix').replaceChildren();
+        for (const member of members) {
+            const owner = Object.hasOwn(owners,member.id) ? owners[member.id] : '';
+            const item = document.createElement('article');
+            item.textContent = title(owner || member.id) + (owner ? ' 的共享' : '');
+            const label = document.createElement('label');
+            label.textContent = owner ? '共享声' : member.screen ? '未绑定 · 合并音频' : '人声';
+            const input = document.createElement('input');
+            input.type = 'range'; input.min = '0'; input.max = '100';
+            input.dataset.source = member.id;
+            input.value = saved.get(member.id) ?? '100';
+            const value = document.createElement('output');
+            value.value = input.value+'%';
+            input.oninput = () => {
+                value.value = input.value+'%';
+                api.action('receive',{id:member.id,value:Number(input.value)/100});
+            };
+            label.append(' ',value,input);
+            item.append(label);
+            if (member.screen) {
+                for (const [key,text] of [['watch','查看与缩放'],['pop','画中画']]) {
+                    const button = document.createElement('button');
+                    button.textContent = text;
+                    button.onclick = () => api.action(key,member.id);
+                    item.append(button);
+                }
+            }
+            $('mix').append(item);
+        }
+    }
+    const format = (n,unit) => Number.isFinite(n) ? n+unit : '—';
+    $('stats').replaceChildren(...(data.stats || []).map(s => {
         const line = document.createElement('article');
-        line.textContent = person.name;
+        const kind = {desktop:'屏幕',audio:'声音',camera:'摄像头',video:'视频'}[s.type] || '媒体';
+        line.textContent = title(s.id)+' / '+kind;
+        const info = document.createElement('small');
+        info.textContent = [s.width && s.height ? s.width+' × '+s.height : '',format(s.fps,' fps'),
+            format(s.kbps,' kbps'),'累计丢包 '+format(s.lost,''),'连接往返 '+format(s.rtt,' ms')].filter(Boolean).join(' · ');
+        line.append(info);
         return line;
     }));
+    if (!$('stats').childElementCount) $('stats').textContent = '等待接收数据';
 }
 $('refresh').onclick = () => api.action('devices');
 api.onDevices(devices => {

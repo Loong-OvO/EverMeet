@@ -42,3 +42,14 @@ nav button {font-size:14px;padding:8px 11px}
 #drawer article {border-top:1px solid #344261;margin-top:12px;padding-top:10px;overflow-wrap:anywhere}
 #drawer input[type=range] {padding:0}
 @media(max-width:730px){ #lobby{grid-template-columns:1fr;gap:10px}main{padding:16px}header{margin-bottom:10px} }
+
+details {margin:14px 0;border-top:1px solid #384262;padding-top:10px}
+summary {cursor:pointer;color:#b2f1e2;font-weight:600}
+#drawer button {margin:5px 5px 5px 0;padding:7px 10px;font-size:14px}
+.active #status {position:fixed;bottom:0;left:0;right:0;line-height:36px;padding:0 14px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;background:#131935}
+#drawer article small {display:block}
+#drawer article label {margin-top:5px}
+#drawer label input[type=range] {accent-color:#84f0d3}
+#drawer {scrollbar-width:thin}
+html:has(.active),body.active {height:100vh;overflow:hidden}
+body.active main {height:100%}

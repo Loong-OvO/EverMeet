@@ -1,17 +1,32 @@
 // Executed in the guest's page world, without any Electron or Node bindings.
-function installProbe() {
+function installProbe(profile = { tone:true, width:1280, height:720, fps:10 }) {
+    let gain, active, audio;
+    window.plusShare = (command, value) => {
+        if (command === 'gain' && gain) gain.gain.setTargetAtTime(value, gain.context.currentTime, .025);
+        if (command === 'stop') active?.getTracks().forEach(t => t.stop());
+        return { capturing: active?.getVideoTracks()[0]?.readyState === 'live',
+            sound: audio?.readyState === 'live', settings:active?.getVideoTracks()[0]?.getSettings() };
+    };
     const devices = navigator.mediaDevices;
     if (!devices?.getDisplayMedia) return false;
     const capture = devices.getDisplayMedia.bind(devices);
     devices.getDisplayMedia = async options => {
-        const stream = await capture({ ...options, audio: false });
+        if (active?.active) throw Error('already sharing');
+        const stream = active = await capture({ ...options, audio: false });
         const video = stream.getVideoTracks()[0];
         let context;
         try {
+            if (video.applyConstraints) await video.applyConstraints({
+                width:{ideal:profile.width,max:profile.width}, height:{ideal:profile.height,max:profile.height},
+                frameRate:{ideal:profile.fps,max:profile.fps}
+            });
+            video.contentHint = profile.fps < 15 ? 'detail' : 'motion';
+            if (!profile.tone) return stream;
             context = new AudioContext();
             const output = context.createMediaStreamDestination();
             const stereo = context.createChannelMerger(2);
-            stereo.connect(output);
+            gain = context.createGain();
+            stereo.connect(gain).connect(output);
             // Alternate quiet tones so that the receiving browser can identify each channel.
             [440, 880].forEach((frequency, index) => {
                 const oscillator = context.createOscillator();
@@ -31,7 +46,7 @@ function installProbe() {
                 }, 2500);
             });
             await context.resume();
-            const audio = output.stream.getAudioTracks()[0];
+            audio = output.stream.getAudioTracks()[0];
             stream.addTrack(audio);
             const timer = setInterval(() => {
                 if (video.readyState === 'ended' || audio.readyState === 'ended') {
