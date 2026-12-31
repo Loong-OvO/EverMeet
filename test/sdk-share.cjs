@@ -224,9 +224,9 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     // Let Strophe issue and retry a real XHR in the admitted room.
     const stale = view();
     const before = scenario.states.length;
-    scenario.networkError = true;
+    scenario.dropNextPost = true;
     await wait(()=>scenario.states.slice(before).some(e=>e.stage==='bosh' && e.code==='TRANSIENT'),'transient BOSH');
-    scenario.networkError = false;
+    assert.ok(scenario.failedRid);
     try { await wait(()=>scenario.recoveredPost,'next BOSH request'); }
     catch {
         console.log('RECOVERY_FLAGS',scenario.states.slice(before).slice(-12).map(e=>e.code).join(' '));

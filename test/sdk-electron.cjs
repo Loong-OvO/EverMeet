@@ -297,16 +297,20 @@ module.exports.fixture = {
     config:"anonymousdomain: 'guest.meet.invalid',\ndomain: 'meet.invalid',\nmuc: 'conference.meet.invalid',",
     post:async (url,signal,body)=>{
         posts++;
-        if (scenario.networkError) {
-            scenario.failedPost = true;
+        // A room can have two concurrent BOSH requests. Fail just one,
+        // then require a successful reply for that request's own RID.
+        const rid = body.toString().match(/\brid=['"](\d+)['"]/)?.[1];
+        if (scenario.dropNextPost) {
+            scenario.dropNextPost = false;
+            scenario.failedRid = rid;
             throw Error('private-test-marker');
         }
-        if (scenario.failedPost) scenario.recoveredPost = true;
+        if (scenario.networkError) throw Error('private-test-marker');
         const token = url.searchParams.get('token');
         const expected = token ? 'meet.invalid' : 'guest.meet.invalid';
         const xml = body.toString();
         if (!xml.includes(' sid=') && !xml.includes('to="'+expected+'"')) scenario.wrongDomain = true;
-        return require('./sdk-bosh.cjs')(body,signal,{
+        const reply = await require('./sdk-bosh.cjs')(body,signal,{
             route:scenario.route,authRejected:scenario.authRejected, moderator:token && scenario.moderator,
             block(iq) {
                 scenario.attempts.push(Date.now());
@@ -319,5 +323,7 @@ module.exports.fixture = {
             },
             presence() { scenario.joined++; }
         });
+        if (rid && rid===scenario.failedRid && !signal.aborted) scenario.recoveredPost = true;
+        return reply;
     }
 };
