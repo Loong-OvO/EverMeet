@@ -46,10 +46,11 @@ export function Settings({meeting=false,onName,version}:{meeting?:boolean;onName
         value:null,filterOptions:(options,{inputValue})=>options.filter(c=>c.some(part=>part.split(' ').some(word=>fuzzy(word,inputValue))))
     });
     const key=tab[0];
-    const close=()=>dialog('devices').close();
+    const panel=meeting?'devices':'homeDevices';
+    const close=()=>dialog(panel).close();
     const name=useRef<HTMLInputElement>(null);
     const soundReady=useSound(s=>s.ready);
-    return <><dialog id="devices" aria-labelledby="devicesTitle" onClose={()=>{setChanged(false);setQuery('');setList(false);}}>
+    return <><dialog id={panel} className="preferencesPanel" aria-labelledby="devicesTitle" onClose={()=>{setChanged(false);setQuery('');setList(false);}}>
         <div className="row"><h2 id="devicesTitle">{t('设置','Settings')}</h2>
             <button className="plain" id={meeting?"dismiss":"settingsDone"} onClick={close}>{t('完成','Done')}</button></div>
         <div className="settingsBody">

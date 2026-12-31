@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}) {
+module.exports = async function({win,key,view,js,page,wait,click,shot,size,scenario}) {
     const inbox = ['',''];
     const sent = ['',''];
     scenario.route = (xml,jid,index)=>{
@@ -126,6 +126,9 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
         await shot(id,window.webContents);
         return window;
     };
+    await key(wc,'W');
+    assert.equal(await page("$('tiles').dataset.layout"),'speaker');
+    await shot('speaker-share');
     const large = await watch('detach');
     if (portal) await require('./viewer-pan.cjs')({large,click,shot,wait});
     await click('close',large.webContents);
@@ -137,6 +140,8 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     await wait(()=>page('!!window.viewerOnly'),'viewer remains subscribed');
     await click('close',floating.webContents);
     await wait(()=>floating.isDestroyed(),'floating close');
+    await key(wc,'W');
+    await key(wc,'W');
     console.log('SDK_TWO_VIEWS_OK');
     await shot('rtp');
     await size(400,490);

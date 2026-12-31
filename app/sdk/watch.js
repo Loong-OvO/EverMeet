@@ -28,7 +28,7 @@ function watchWindow(changed) {
         controls.set(el,group);
         for (const floating of [false,true]) {
             const button = document.createElement('button');
-            button.textContent = floating?'悬浮观看':'独立窗口';
+            button.title = button.ariaLabel = button.textContent = floating?'悬浮观看':'独立窗口';
             button.onclick = async()=>{
                 if (pending || el.hidden || remote.get(track)!==el) return;
                 const id = crypto.randomUUID();

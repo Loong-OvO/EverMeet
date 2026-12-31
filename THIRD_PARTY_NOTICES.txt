@@ -11,6 +11,9 @@ Electron 45.8.3 (MIT), Chromium and bundled libraries
 https://github.com/electron/electron/tree/v45.8.3
 See LICENSE.electron.txt and LICENSES.chromium.html beside the executable.
 
+React, React DOM, MUI, Zustand and bundled UI dependencies (MIT, BSD-3-Clause)
+See frontend/NOTICES.txt for each bundled module's version and full license.
+
 @xmldom/xmldom 0.8.15 (MIT)
 https://github.com/xmldom/xmldom
 See xmldom/LICENSE.

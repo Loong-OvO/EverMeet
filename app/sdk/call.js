@@ -528,6 +528,7 @@ function reveal() {
 }
 for (const id of ['settings','mixButton','shareButton']) $(id).disabled=true;
 window.controls = {
+    gain:(shared,value)=>media?.gain(shared,value),
     connection:()=>joined&&!interrupted&&!closed&&!staged?conference.getActivePeerConnection()?.peerconnection:undefined,
     source:identifier=>{
         for (const [track,element] of remote) {

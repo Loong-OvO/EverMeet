@@ -1,23 +1,23 @@
 .uiRoot {display:contents}
-#devices {width:min(670px,calc(100vw - 24px));padding:18px;max-height:calc(100dvh - 24px);margin:auto}
-#devices[open] {display:flex;flex-direction:column;gap:12px}
-#devices .settingsBody {display:grid;grid-template-columns:190px 1fr;gap:20px;min-height:0;height:min(460px,calc(100dvh - 128px))}
-#devices :is(.categories,.settingsPage){overflow:auto;padding:5px}
-#devices .categories ul {list-style:none;padding:0;margin:10px 0}
-#devices .categories li {padding:10px;border-radius:6px;cursor:pointer}
-#devices .categories li:hover,#devices .categories .Mui-focused {background:#383838}
-#devices .categories li[aria-selected=true]{background:#20457a}
-#devices .settingsPage h3 {margin:4px 0 14px}
-#devices .settingsPage :is(button,label,p) {margin:9px 0}
-#devices .route {color:var(--focus);padding-inline:4px}
-#devices .settingsPage select {width:100%}
-#devices input[type=checkbox]{width:17px}
+:is(#devices,#homeDevices).preferencesPanel {width:min(670px,calc(100vw - 24px));padding:18px;max-height:calc(100dvh - 24px);margin:auto}
+:is(#devices,#homeDevices).preferencesPanel[open] {display:flex;flex-direction:column;gap:12px}
+:is(#devices,#homeDevices).preferencesPanel .settingsBody {display:grid;grid-template-columns:190px 1fr;gap:20px;min-height:0;height:min(460px,calc(100dvh - 128px))}
+:is(#devices,#homeDevices).preferencesPanel :is(.categories,.settingsPage){overflow:auto;padding:5px}
+:is(#devices,#homeDevices).preferencesPanel .categories ul {list-style:none;padding:0;margin:10px 0}
+:is(#devices,#homeDevices).preferencesPanel .categories li {padding:10px;border-radius:6px;cursor:pointer}
+:is(#devices,#homeDevices).preferencesPanel .categories li:hover,:is(#devices,#homeDevices).preferencesPanel .categories .Mui-focused {background:#383838}
+:is(#devices,#homeDevices).preferencesPanel .categories li[aria-selected=true]{background:#20457a}
+:is(#devices,#homeDevices).preferencesPanel .settingsPage h3 {margin:4px 0 14px}
+:is(#devices,#homeDevices).preferencesPanel .settingsPage :is(button,label,p) {margin:9px 0}
+:is(#devices,#homeDevices).preferencesPanel .route {color:var(--focus);padding-inline:4px}
+:is(#devices,#homeDevices).preferencesPanel .settingsPage select {width:100%}
+:is(#devices,#homeDevices).preferencesPanel input[type=checkbox]{width:17px}
 .natural #preview,.natural #self video.selfCamera {transform:none}
 #about #homeSettings {color:#0056c7;padding:4px 8px;min-height:32px}
 #about #homeSettings:hover {background:#e5efff}
 #about {flex-wrap:wrap}
-@media(max-width:620px){#devices .settingsBody{grid-template-columns:1fr;gap:0}#devices{padding:12px}}
-@media(prefers-reduced-motion:no-preference){#devices[open],.settingsPage h3{animation:appear .15s ease-out}}
+@media(max-width:620px){:is(#devices,#homeDevices).preferencesPanel .settingsBody{grid-template-columns:1fr;gap:0}:is(#devices,#homeDevices).preferencesPanel{padding:12px}}
+@media(prefers-reduced-motion:no-preference){:is(#devices,#homeDevices).preferencesPanel[open],.settingsPage h3{animation:appear .15s ease-out}}
 #soundPage {width:min(420px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
 #soundPage :is(label,p) {margin:10px 0}
 #soundPage :is(select,input) {width:100%;margin-top:4px}

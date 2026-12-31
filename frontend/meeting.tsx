@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {useState,useEffect} from 'react';
 import {useSound,type Sound} from './sound';
 import {Settings} from './settings';
-import {Share} from './sharing';
+import {Share,prepareShare,shareOptions} from './sharing';
 import {Members,people,changeLayout,focusPerson,layoutName,Overview} from './people';
 import {dialog,el,init,type Preference,useText,useUI} from './state';
 
@@ -12,10 +12,12 @@ declare global {
     interface Window {
         client:{preference:Preference;share(action:'quality',value:Sound):Promise<boolean>};
         controls:Record<Action|'stop'|'begin',()=>void> & {rename(value:string):void;
+            gain(shared:boolean,value:number):void;
             connection():RTCPeerConnection|undefined;
             source(id:string):{box:HTMLElement;desktop:boolean}|undefined};
         meetingUI:{
             ready():void; loadSound(value:Sound):void; sound():Sound; prefs:typeof useUI.getState;
+            prepareShare:typeof prepareShare; shareOptions:typeof shareOptions;
             people:typeof people; focus:typeof focusPerson;
         };
     }
@@ -94,6 +96,7 @@ function Conference(){
     </>;
 }
 window.meetingUI={
+    prepareShare,shareOptions,
     loadSound:value=>useSound.setState({value,ready:true}),
     sound:()=>useSound.getState().value,
     ready:()=>{void init(window.client.preference);},prefs:useUI.getState,people,focus:focusPerson};

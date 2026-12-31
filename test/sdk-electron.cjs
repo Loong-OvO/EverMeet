@@ -101,11 +101,16 @@ module.exports = async (win,view) => {
     await shot('settings-wide');
     await click('qualityPage');
     await shot('sound-home');
+    await js("$('audioPreset').focus()");
+    await key(host,'End');
+    await wait(()=>js("!$('customAudio').hidden"),'home sound preset');
+    await click('homeResetSound');
+    assert.equal(await js("$('audioPreset').value"),'auto');
     await click('soundBack');
     await click('category');
     await host.insertText('lnguage');
     await shot('settings-search');
-    await wait(()=>js("document.querySelectorAll('#devices li').length===1"),'search');
+    await wait(()=>js("document.querySelectorAll('#homeDevices li').length===1"),'search');
     await key(host,'Down');
     await key(host,'Enter');
     await wait(()=>js("!!$('language')"),'language');
@@ -118,7 +123,7 @@ module.exports = async (win,view) => {
     await key(host,'Enter');
     await wait(()=>js("document.documentElement.lang==='zh-CN'"),'chinese');
     await click('settingsDone');
-    assert.ok(await js("!$('devices').open && !streams.audio && !streams.video"));
+    assert.ok(await js("!$('homeDevices').open && !streams.audio && !streams.video"));
     console.log('HOME_SETTINGS_OK');
     assert.ok(await js("navigator.mediaDevices.getUserMedia({video:true}).then(s=>{s.getTracks().forEach(t=>t.stop());return false},()=>true)"));
     await click('prepare');
@@ -187,8 +192,22 @@ module.exports = async (win,view) => {
         assert.equal(await page("$('tiles').dataset.layout"),layout);
         await shot('layout-'+layout);
     }
+    const focusTile=async()=>{
+        const [x,y]=await page("(()=>{const r=tiles.get('remote').getBoundingClientRect();return [Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)]})()");
+        for(const clickCount of [1,2])for(const type of ['mouseDown','mouseUp'])view().sendInputEvent({type,x,y,button:'left',clickCount});
+        await delay(200);
+    };
+    await focusTile();
+    assert.ok(await page("$('tiles').dataset.layout==='speaker' && tiles.get('remote').classList.contains('lead')"));
+    await focusTile();
+    assert.equal(await page("$('tiles').dataset.layout"),'grid');
     await key(view(),'P');
     assert.ok(await page("$('mixer').open"));
+    await page("document.querySelector('#sendVoice button').id='muteSend'");
+    await click('muteSend',view());
+    assert.equal(await page("$('sendVoice').querySelector('input').value"),'0');
+    await click('muteSend',view());
+    assert.equal(await page("$('sendVoice').querySelector('input').value"),'100');
     await wait(()=>page("!!document.querySelector('.trackDetails')"),'mapped incoming samples');
     await page("document.querySelector('.trackDetails').id='incoming'");
     await click('incoming',view());

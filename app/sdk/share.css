@@ -30,12 +30,20 @@
 #videoOptions { padding:0; border:none; margin:0 }
 #shareError:empty { display:none }
 #tiles:not(:has(section:not([hidden]) ~ section:not([hidden]))) { grid-template-columns:1fr }
-.watchControls { display:flex; position:absolute; right:8px; bottom:8px; gap:6px; transition:opacity .16s }
+.watchControls { display:flex; position:absolute; right:8px; top:46px; z-index:1; gap:6px; transition:opacity .16s }
 .watchControls button { padding:5px 9px; background:#141414df; min-height:32px; font-size:13px }
 .watchControls button:hover { background:#333 }
-section:not(:hover,:focus-within) .watchControls { opacity:0 }
+@media(hover:hover){section:not(:hover,:focus-within) .watchControls { opacity:0 }}
 @media(prefers-reduced-motion:reduce) { .watchControls { transition:none } }
-@media(max-width:480px) { .watchControls { flex-direction:column } }
+#tiles section {container-type:inline-size}
+@container(max-width:200px){
+    .watchControls {gap:2px;right:4px}
+    .watchControls button {font-size:0;min-width:30px;padding:3px}
+    .watchControls button::after {content:"↗";font-size:18px}
+    .watchControls button+button::after {content:"▣";font-size:18px}
+}
+.trackDetails {margin-top:8px;color:var(--focus)}
+#mixRows .trackRow {font-size:13px;color:var(--muted)}
 #overview {min-width:0;padding:2px 4px;min-height:28px;font-size:16px}
 #overviewPanel,#keyHelp {width:min(400px,90vw);overflow-wrap:anywhere}
 #overviewPanel p,#keyHelp p {margin:14px 0}

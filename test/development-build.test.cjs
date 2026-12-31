@@ -28,7 +28,8 @@ test('nested SDK and artwork must be present and byte-identical in the ASAR',asy
     const root = path.join(dir,'source');
     const home = path.join(root,'app/ui-dist/home.js');
     fs.mkdirSync(path.dirname(home),{recursive:true});
-    fs.writeFileSync(home,'home');
+    const ui=['home.js','meeting.js','viewer.js','common.css'].map(file=>path.join(path.dirname(home),file));
+    for (const file of ui) fs.writeFileSync(file,'built');
     const sdk = path.join(root,'app/sdk/vendor/dist/umd/lib-jitsi-meet.min.js');
     const art = path.join(root,'app/assets/jitsi/welcome-background.png');
     for (const file of [sdk,art]) fs.mkdirSync(path.dirname(file),{recursive:true});
@@ -40,9 +41,9 @@ test('nested SDK and artwork must be present and byte-identical in the ASAR',asy
         asar.uncache(complete);
         fs.rmSync(dir,{recursive:true,force:true});
     });
-    await asar.createPackageFromFiles(root,missing,[home,sdk]);
+    await asar.createPackageFromFiles(root,missing,[...ui,sdk]);
     fs.writeFileSync(art,Buffer.from([0,255,1]));
-    await asar.createPackageFromFiles(root,complete,[home,sdk,art]);
+    await asar.createPackageFromFiles(root,complete,[...ui,sdk,art]);
     verifyAssets(complete,root);
     assert.throws(()=>verifyAssets(missing,root),/welcome-background.*not found/);
     fs.writeFileSync(sdk,'bad');
@@ -60,7 +61,7 @@ test('the new product keeps the original Windows install key and ships license n
     const files = config.extraResources.map(r=>r.to);
     for (const file of ['LICENSE','NOTICE','THIRD_PARTY_NOTICES.txt','jitsi-meet/LICENSE.txt',
         'jitsi-meet/NOTICE.txt','lib-jitsi-meet/LICENSE','lib-jitsi-meet/lib-jitsi-meet.min.js.LICENSE.txt',
-        'xmldom/LICENSE']) assert.ok(files.includes('licenses/'+file),file);
+        'xmldom/LICENSE','frontend/NOTICES.txt']) assert.ok(files.includes('licenses/'+file),file);
 });
 
 test('branch stays opaque and malformed build inputs fail closed',()=>{

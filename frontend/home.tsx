@@ -71,7 +71,7 @@ function Home(){
         </div>
         <div id="recent"></div>
     </section>
-    <footer id="about"><span id="buildLabel" hidden></span><button className="plain" id="homeSettings" onClick={()=>dialog('devices').showModal()}>{t('设置','Settings')}</button><button className="plain" id="privacy"  aria-haspopup="dialog">{t('隐私与许可','Privacy & licenses')}</button>
+    <footer id="about"><span id="buildLabel" hidden></span><button className="plain" id="homeSettings" onClick={()=>dialog('homeDevices').showModal()}>{t('设置','Settings')}</button><button className="plain" id="privacy"  aria-haspopup="dialog">{t('隐私与许可','Privacy & licenses')}</button>
         <button className="plain" id="debug" aria-haspopup="dialog">{t('本地诊断','Diagnostics')}</button>
     </footer>
     <dialog id="trust" aria-labelledby="trustTitle">

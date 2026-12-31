@@ -3,7 +3,6 @@
 // Local SDK renderer only. The guest never loads a document or an auth URL.
 function mediaControls(config) {
     const ev = sdk.events.conference;
-    const inputs = ['width','height','fps','hint'];
     const levels = new Map();
     let current, support, voice = 1, sound = 1;
     let minimized = false, disposed = false;
@@ -94,13 +93,6 @@ function mediaControls(config) {
         if (current?.guestId === id) stop('共享成员已离开。');
         queueMicrotask(regroup);
     });
-    function slider(label,value,apply) {
-        const range = label.querySelector('input');
-        const out = label.querySelector('output');
-        range.value = value*100;
-        out.value = range.value+'%';
-        range.oninput = ()=>{ out.value = range.value+'%'; apply(Number(range.value)/100); };
-    }
     function adjust(node,value) {
         const now = node.context.currentTime;
         node.gain.cancelScheduledValues(now);
@@ -125,19 +117,15 @@ function mediaControls(config) {
         graph.context.createMediaStreamSource(new MediaStream([raw])).connect(graph.gain);
         return graph;
     }
-    function volume(value) {
-        sound = value;
-        if (current?.graph) adjust(current.graph.gain,value);
-        slider($('sendSound'),value,volume);
+    function gain(shared,value) {
+        if (!Number.isFinite(value)||value<0||value>2||disposed) return;
+        const node=shared?current?.graph?.gain:local.get('audio')?.graph?.gain;
+        if (shared) sound=value;
+        else voice=value;
+        if (node) adjust(node,value);
     }
     function mix() {
-        slider($('sendVoice'),voice,value=>{
-            voice = value;
-            const node = local.get('audio')?.graph?.gain;
-            if (node) adjust(node,voice);
-        });
         $('mixShare').hidden = !current?.graph;
-        slider($('mixShare'),sound,volume);
         roster();
     }
     let speaker;
@@ -158,7 +146,7 @@ function mediaControls(config) {
             const live=type=>tracks.some(t=>!t.isMuted() && (type==='audio'?t.getType()==='audio'&&t.getParticipantId()===id:
                 t.getType()==='video' && (t.getVideoType?.()||'camera')===type));
             const channels=self?[]:[id,child].filter(Boolean).map(endpoint=>({
-                shared:endpoint!==id,value:levels.get(endpoint)??1,
+                identity:endpoint,shared:endpoint!==id,value:levels.get(endpoint)??1,
                 set(value){
                     if (disposed || tiles.get(id)!==box || (endpoint!==id && owners()[endpoint]!==id)) return;
                     levels.set(endpoint,value);
@@ -170,64 +158,23 @@ function mediaControls(config) {
             list.push({box,self,channels,name:box.querySelector('.name').textContent,
                 host:!!p?.isModerator?.(),connection:self?undefined:p?.getConnectionStatus?.(),
                 mic:self?local.has('audio'):live('audio'),camera:self?local.has('video'):live('camera'),
-                sharing:self?!!current:!!child||live('desktop'),
+                sharing:self?!!current?.published:!!child||live('desktop'),
                 speaking:!!speaker && speaker===(self?conference.myUserId():id)});
         }
         window.meetingUI.people(list);
     }
     function mixOpen(){ mix(); $('mixer').showModal(); }
-    function preset() {
-        const mode = $('preset').value;
-        if (mode==='custom') { $('advanced').open = true; return; }
-        inputs.forEach((id,i)=>$(id).value = sharePresets[mode][i]);
-    }
-    $('preset').onchange = preset;
-    for (const id of inputs) $(id).oninput = ()=>{
-        const values = sharePresets[$('preset').value];
-        if (values && String(values[inputs.indexOf(id)]) !== $(id).value) $('preset').value='custom';
-    };
-    function update() {
-        const independent = $('independent').checked;
-        const withSound = independent && support.available;
-        $('sound').disabled = !withSound;
-        if (!withSound) $('sound').value = '';
-        if (!$('sound').value) $('picture').value = 'yes';
-        $('picture').disabled = !withSound;
-        const picker = support.portal && $('picture').value;
-        const hint = picker ? '点击“开启共享”，在系统窗口中选择要共享的内容。' : '';
-        const scope = !independent ? (picker ? '' : '常规共享仅发送画面。') : !support.available
-            ? support.reason : $('sound').value ? support.scope : '';
-        $('scope').textContent = hint + scope;
-        $('extra').hidden = !independent;
-        $('soundLink').hidden = !$('sound').value;
-        $('videoOptions').hidden = $('videoOptions').disabled = !$('picture').value;
-    }
-    $('independent').onchange = ()=>{
-        if ($('independent').checked && support.available) $('sound').value = 'yes';
-        update();
-    };
-    $('picture').onchange = ()=>{ if (!$('picture').value) $('sound').value='yes'; update(); };
-    $('sound').onchange = update;
     function state() {
         const live = !!current;
         $('liveStop').hidden = $('shareLive').hidden = !live;
         $('shareForm').hidden = live;
         $('shareButton').ariaPressed = String(live);
         $('sendSound').hidden = !current?.graph;
-        if (live) slider($('sendSound'),sound,volume);
         if ($('mixer').open) mix(); else roster();
     }
     function openShare(){
-        if (!current) {
-            $('independent').checked = true;
-            $('picture').value = 'yes';
-            $('sound').value = support.available?'yes':'';
-            $('preset').value = window.meetingUI.prefs().quality;
-            $('advanced').open = false;
-            $('shareError').textContent = '';
-            preset();
-            update();
-        }
+        if (!support) return;
+        if (!current) window.meetingUI.prepareShare(support);
         state();
         $('sharing').showModal();
     };
@@ -262,7 +209,6 @@ function mediaControls(config) {
     client.share('info').then(info=>{
         if (!info || disposed) return;
         support = info;
-        if (info.portal) $('picture').options[0].textContent = '由系统选择';
         window.meetingUI.loadSound(info.sound);
         $('shareButton').disabled = false;
         $('mixButton').disabled = false;
@@ -529,14 +475,12 @@ function mediaControls(config) {
     }
     async function begin() {
         if (current || closed || !joined || interrupted || staged || attempting) return;
-        if (busy.has('video') && !$('independent').checked) {
+        const options={...window.meetingUI.shareOptions(),sound:window.meetingUI.sound()};
+        if (busy.has('video') && !options.independent) {
             $('shareError').textContent = '请等待摄像头切换完成。';
             return;
         }
-        const s = current = {guest:$('independent').checked,tracks:[]};
-        const options = {mode:$('preset').value,independent:s.guest,video:!!$('picture').value,
-            systemAudio:!!$('sound').value,sound:window.meetingUI.sound()};
-        for (const id of inputs) options[id] = $(id).value;
+        const s = current = {guest:options.independent,tracks:[]};
         $('shareError').textContent = $('screenStats').textContent = $('soundStats').textContent = '';
         $('progress').textContent = '等待授权';
         state();
@@ -586,6 +530,7 @@ function mediaControls(config) {
             }
             guard(s);
             clearTimeout(s.timeout);
+            s.published=true;
             state();
             client.trace('share','SHARE_ON');
             $('progress').textContent = '正在采集，以下为本机发送状态';
@@ -602,6 +547,6 @@ function mediaControls(config) {
     }
     function ready() { subscriptions(); roster(); }
     function dispose() { disposed=true; observer.disconnect(); viewer.close(); stop(); }
-    return {openShare,begin,mixOpen,roster,ready,regroup,watch,unwatch,own,microphone,stop,dispose,
+    return {gain,openShare,begin,mixOpen,roster,ready,regroup,watch,unwatch,own,microphone,stop,dispose,
         get active(){return !!current;},get regular(){return current && !current.guest;}};
 }
