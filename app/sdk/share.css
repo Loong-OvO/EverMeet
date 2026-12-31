@@ -1,0 +1,25 @@
+#sharing,#soundPage,#mixer { width:min(420px,calc(100vw - 24px)); padding:20px; max-height:calc(100dvh - 24px); overflow:auto }
+#sharing label,#soundPage label,#mixer label { margin:10px 0 }
+#sharing summary { padding:8px 0; color:#99bbf3 }
+#sharing .pair { display:grid; grid-template-columns:1fr 1fr; gap:12px }
+#sharing .check { color:white; margin:16px 0 4px }
+#sharing .row button,#soundPage .row button,#mixer .row button { margin:0 }
+#soundLink { display:flex; width:100%; justify-content:space-between; padding-inline:0 }
+#shareError { color:#ffcb92; margin-top:8px }
+#shareStart,#stopShare { width:100%; margin-top:16px }
+#shareLive p { margin:12px 0 }
+#qualityPage,#mixOpen { width:100%; margin-top:10px; justify-content:space-between }
+#sharing input[type=number],#sharing select,#soundPage input[type=number],#soundPage select { width:100%; margin-top:4px }
+:is(#sharing,#soundPage,#mixer) input[type=range] { width:100%; padding:0 }
+#shareButton[aria-pressed=true] { background:var(--action) }
+#liveStop { padding:4px 10px; min-height:30px; flex:none }
+#mixRows p { margin-top:12px; color:white }
+#tiles section video:not([hidden]) ~ video:not([hidden]) { background:#040404 }
+#tiles section:has(video:not([hidden])) .avatar { visibility:hidden }
+@media(max-width:480px) {
+    nav { gap:5px; padding:5px }
+    nav button { min-width:36px; height:38px; padding:7px }
+    #exit { font-size:0; gap:0 }
+    #sharing,#soundPage,#mixer { padding:14px }
+}
+#videoOptions { padding:0; border:none; margin:0 }

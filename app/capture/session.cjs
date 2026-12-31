@@ -59,7 +59,7 @@ function guestMedia(remote, live, video, audio) {
     return result;
 }
 
-function systemSession({ wc, win, origin, valid, failed }, electron = require('electron'), open = capture) {
+function systemSession({ wc, win, origin, site=origin, channelId, valid, failed }, electron = require('electron'), open = capture) {
     const { app, dialog, MessageChannelMain } = electron;
     const frame = wc.mainFrame;
     const abort = new AbortController();
@@ -83,14 +83,14 @@ function systemSession({ wc, win, origin, valid, failed }, electron = require('e
         const info = capability();
         if (!info.available) return fail(info.reason);
         const { response } = await dialog.showMessageBox(win, {
-            message:origin + ' 请求共享系统声音',
+            message:site + ' 请求共享系统声音',
             detail:info.scope + '\n麦克风和摄像头不受影响。取消后，共享成员将退出会议。',
             buttons:['取消','允许本次共享'],defaultId:0,cancelId:0,signal
         });
         if (response !== 1 || !current()) return fail('已取消系统声音共享。');
         deadline = setTimeout(() => fail('系统声音初始化超时，已停止共享。'),15000);
-        const id = randomUUID();
-        if (!await frame.executeJavaScript("window.plusShare('system'," + JSON.stringify(id) + ")",true)
+        const id = channelId || randomUUID();
+        if (!channelId && !await frame.executeJavaScript("window.plusShare('system'," + JSON.stringify(id) + ")",true)
             || !current()) return fail('会议无法发送共享声音，已停止共享。');
         const channel = new MessageChannelMain();
         port = channel.port1;

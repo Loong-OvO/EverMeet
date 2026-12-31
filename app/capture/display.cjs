@@ -18,7 +18,7 @@ function screens(sources, displays) {
 
 // Electron 45 groups getDisplayMedia and legacy chromeMediaSource requests
 // under the same permission. Never grant that permission in a remote session.
-function broker({ wc, win, origin, profile, allowed, report, ended, platform = process.platform }, electron = require('electron')) {
+function broker({ wc, win, origin, site=origin, profile, allowed, report, ended, platform = process.platform }, electron = require('electron')) {
     const { BrowserWindow, desktopCapturer, dialog, MessageChannelMain, screen } = electron;
     const permissionError = '屏幕录制权限不可用，请检查 macOS 隐私与安全性设置。';
     function permitted(initial = false) {
@@ -103,8 +103,8 @@ function broker({ wc, win, origin, profile, allowed, report, ended, platform = p
                 return false;
             }
             const { response } = await dialog.showMessageBox(win, {
-                message: origin + ' 将看到所选整屏，包括通知和其他窗口',
-                detail: profile?.systemAudio ? '系统声音需要另外确认。'
+                message: site + ' 将看到所选整屏，包括通知和其他窗口',
+                detail: target?.systemAudio ? '系统声音需要另外确认。'
                     : profile?.tone ? '将附带立体声诊断音，请先征得参会者同意。' : '仅共享画面，不采集系统声音。',
                 buttons:['取消', ...list.map(s => s.label)], defaultId:0, cancelId:0, signal:request.abort.signal
             });

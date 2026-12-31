@@ -24,7 +24,13 @@ module.exports = function canvasDisplay(granted = () => {}, choose = () => 1) {
                     canvas.width = 960;
                     canvas.height = 540;
                     const ctx = canvas.getContext('2d');
-                    setInterval(()=>ctx.fillRect(0,0,10,10),40);
+                    let x=0;
+                    setInterval(()=>{
+                        ctx.fillStyle='#152030';
+                        ctx.fillRect(0,0,960,540);
+                        ctx.fillStyle='#77aaff';
+                        ctx.fillRect((x+=8)%880,80,80,180);
+                    },40);
                     const stream = canvas.captureStream(20);
                     const t = stream.getVideoTracks()[0];
                     const settings = t.getSettings.bind(t);

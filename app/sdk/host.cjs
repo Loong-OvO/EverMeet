@@ -7,6 +7,7 @@ const { canCapture } = require('../policy.cjs');
 const { roomName, hosts } = require('./policy.cjs');
 const { errors,lifecycle } = require('./status.cjs');
 const {bindNotifications} = require('./notify/native.cjs');
+const shareHost = require('./share-host.cjs');
 const login = require('./login.cjs');
 
 // The renderer sees only bundled resources and a relative BOSH endpoint.
@@ -14,7 +15,7 @@ const login = require('./login.cjs');
 const local = 'https://sdk.invalid';
 const entry = local+'/sdk/index.html';
 const files = new Set(['/style.css','/sdk/index.html','/sdk/call.css','/sdk/call.js',
-    '/sdk/notify/notices.css','/sdk/notify/notices.js',
+    '/sdk/share.js','/sdk/share.css','/quality.js','/share-audio.js','/sdk/notify/notices.css','/sdk/notify/notices.js',
     '/sdk/vendor/dist/umd/lib-jitsi-meet.min.js']);
 const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};
 
@@ -178,9 +179,20 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         wc.on('render-process-gone',failed);
         wc.on('unresponsive',failed);
         wc.once('destroyed',failed);
+        const share = shareHost.install({wc,panel,local,target,name,trusted,fixture,signal,
+            enabled:()=>ready && !staged && current()});
+        panel.on('minimize',visibility);
+        panel.on('restore',visibility);
+        function visibility() {
+            if (current() && !wc.isDestroyed()) wc.send('sdk-hidden',panel.isMinimized());
+        }
+        signal.addEventListener('abort',()=>{
+            panel.off('minimize',visibility);
+            panel.off('restore',visibility);
+        },{once:true});
         session.webRequest.onBeforeRequest((details,cb) => {
             const url = new URL(details.url);
-            if (url.origin === local && url.pathname === '/http-bind') {
+            if (url.origin === local && (url.pathname === '/http-bind' || url.pathname.startsWith('/share-bind/'))) {
                 return cb({cancel:!initialized || details.webContentsId !== wc.id || !trusted(details.frame)
                     || details.method !== 'POST' || Boolean(url.username || url.password)});
             }
@@ -192,6 +204,10 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
             try {
                 const u = new URL(req.url);
                 if (current() && u.origin === local) {
+                    if (u.pathname.startsWith('/share-bind/') && req.method === 'POST') return share.post(req);
+                    if (u.pathname === '/sdk/helpers.js' && req.method === 'GET') {
+                        return new Response(shareHost.library,{headers:{'Content-Type':'text/javascript'}});
+                    }
                     if (u.pathname === '/http-bind' && req.method === 'POST') {
                         try {
                             const body = Buffer.from(await req.arrayBuffer());
@@ -239,6 +255,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         wc.ipc.on('sdk-state',(event,value)=>{
             if (!trusted(event.senderFrame)) return;
             if (ready && ['MIC_ON','MIC_OFF','CAM_ON','CAM_OFF','DEVICE','PERMISSION','NETWORK','RESTORED'].includes(value)) {
+                if (value === 'NETWORK') share.stop('连接中断，共享已停止。');
                 status.media(value);
             } else if (!ready && ['connect','room','wait'].includes(value)) {
                 if (value === 'wait' && reference) return fail('FOCUS_AUTH');

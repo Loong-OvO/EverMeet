@@ -1,0 +1,465 @@
+'use strict';
+
+// Local SDK renderer only. The guest never loads a document or an auth URL.
+function mediaControls(config) {
+    const ev = sdk.events.conference;
+    const inputs = ['width','height','fps','hint'];
+    const levels = new Map();
+    let current, support, from, audio, voice = 1, sound = 1;
+    let minimized = false, disposed = false;
+    const videoViews = new Map();
+    const owners = ()=>bindings(conference.getParticipants().map(p=>({
+        id:p.getId?.(),link:p.getProperty?.('plusShare')
+    })));
+    const own = id=>current?.guestId === id;
+    function subscriptions() {
+        if (!joined || disposed) return;
+        const constraints = Object.create(null);
+        for (const [source,views] of videoViews) {
+            const visible = [...views].some(([el,on])=>on && el.isConnected && !el.hidden
+                && (!minimized || el.ownerDocument !== document));
+            constraints[source] = {maxHeight:visible ? 2160 : 0};
+        }
+        conference.setReceiverConstraints({constraints,defaultConstraints:{maxHeight:0},lastN:-1});
+    }
+    const observer = new IntersectionObserver(entries=>{
+        for (const {target,isIntersecting} of entries) {
+            const views = videoViews.get(target.dataset.source);
+            if (views?.has(target)) views.set(target,isIntersecting);
+        }
+        subscriptions();
+    });
+    function watch(source,el) {
+        if (!source) return;
+        el.dataset.source = source;
+        if (!videoViews.has(source)) videoViews.set(source,new Map());
+        videoViews.get(source).set(el,false);
+        observer.observe(el);
+    }
+    function unwatch(el) {
+        if (!el?.dataset.source) return;
+        observer.unobserve(el);
+        const views = videoViews.get(el.dataset.source);
+        views?.delete(el);
+        if (!views?.size) videoViews.delete(el.dataset.source);
+        subscriptions();
+    }
+    client.hidden(value=>{ minimized = value; subscriptions(); });
+    function regroup() {
+        if (disposed) return;
+        const links = owners();
+        for (const [id,box] of tiles) {
+            if (id === null) continue;
+            box.hidden = own(id) || Object.hasOwn(links,id);
+        }
+        for (const [track,el] of remote) {
+            const id = track.getParticipantId();
+            const owner = Object.hasOwn(links,id) ? links[id] : id;
+            const box = tiles.get(owner);
+            if (box && box !== el.parentElement) box.insertBefore(el,box.lastChild);
+            if (track.getType() === 'audio') el.volume = levels.get(id) ?? 1;
+        }
+        for (const box of tiles.values()) {
+            const videos = [...remote].filter(([track,el])=>el.parentElement===box && track.getType()==='video');
+            const top = videos.find(([track])=>!track.isMuted() && track.getVideoType?.()==='desktop')
+                || videos.find(([track])=>!track.isMuted());
+            for (const pair of videos) pair[1].hidden = pair !== top;
+        }
+        subscriptions();
+        if ($('mixer').open) mix();
+    }
+    for (const event of [ev.PARTICIPANT_PROPERTY_CHANGED,ev.USER_JOINED,ev.DISPLAY_NAME_CHANGED,
+        ev.P2P_STATUS,ev.DATA_CHANNEL_OPENED,ev.CONNECTION_RESTORED]) conference.on(event,()=>queueMicrotask(regroup));
+    conference.on(ev.USER_LEFT,id=>{
+        levels.delete(id);
+        if (own(id)) stop('共享成员已离开。');
+        queueMicrotask(regroup);
+    });
+    function slider(label,value,apply) {
+        const range = label.querySelector('input');
+        const out = label.querySelector('output');
+        range.value = value*100;
+        out.value = range.value+'%';
+        range.oninput = ()=>{ out.value = range.value+'%'; apply(Number(range.value)/100); };
+    }
+    function adjust(node,value) {
+        node.gain.setTargetAtTime(value,node.context.currentTime,.015);
+    }
+    function bus(stereo,value) {
+        const context = new AudioContext({sampleRate:48000});
+        const gain = context.createGain(), destination = context.createMediaStreamDestination();
+        destination.channelCount = stereo ? 2 : 1;
+        gain.gain.value = value;
+        gain.connect(destination);
+        const stream = destination.stream;
+        return {context,gain,stream,close(){
+            stream.getTracks().forEach(t=>t.stop());
+            if (this.original) discard(this.original);
+            context.close().catch(()=>{});
+        }};
+    }
+    function microphone(raw) {
+        const graph = bus(false,voice);
+        graph.context.createMediaStreamSource(new MediaStream([raw])).connect(graph.gain);
+        return graph;
+    }
+    function volume(value) {
+        sound = value;
+        if (current?.graph) adjust(current.graph.gain,value);
+        slider($('sendSound'),value,volume);
+    }
+    function mix() {
+        slider($('sendVoice'),voice,value=>{
+            voice = value;
+            const node = local.get('audio')?.graph?.gain;
+            if (node) adjust(node,voice);
+        });
+        $('mixShare').hidden = !current?.graph;
+        slider($('mixShare'),sound,volume);
+        const links = owners();
+        $('mixRows').replaceChildren();
+        for (const p of conference.getParticipants()) {
+            const id = p.getId();
+            if (p.isHidden?.() || own(id) || Object.hasOwn(links,id)) continue;
+            const title = document.createElement('p');
+            title.textContent = p.getDisplayName() || '参会者';
+            $('mixRows').append(title);
+            const child = Object.keys(links).find(k=>links[k]===id);
+            for (const endpoint of [id,child].filter(Boolean)) {
+                const label = document.createElement('label');
+                label.textContent = endpoint===id ? '人声 ' : '共享声音 ';
+                const range = document.createElement('input');
+                range.type = 'range';
+                label.append(document.createElement('output'),range);
+                slider(label,levels.get(endpoint) ?? 1,value=>{
+                    levels.set(endpoint,value);
+                    for (const [track,el] of remote) {
+                        if (track.getParticipantId()===endpoint && track.getType()==='audio') el.volume = value;
+                    }
+                });
+                $('mixRows').append(label);
+            }
+        }
+    }
+    $('mixButton').onclick = ()=>{ mix(); $('mixer').showModal(); };
+    $('mixClose').onclick = ()=>$('mixer').close();
+    function describeAudio() {
+        const goal = shareAudio.target(audio);
+        $('audioPreset').value = goal.preset;
+        $('soundLabel').textContent = $('audioPreset').selectedOptions[0].text+'  ›';
+        $('customAudio').hidden = goal.preset !== 'custom';
+        $('channels').value = audio.custom.stereo ? '2' : '1';
+        $('audioRate').value = audio.custom.kbps;
+        $('soundDescription').textContent = goal.preset==='custom' ? '' :
+            (goal.stereo?'立体声':'单声道')+'  '+(goal.kbps ? goal.kbps+' kbps 上限' : '自适应');
+    }
+    function save() {
+        describeAudio();
+        client.share('quality',audio);
+    }
+    $('audioPreset').onchange = ()=>{ audio.preset = $('audioPreset').value; save(); };
+    $('channels').onchange = ()=>{ audio.custom.stereo = $('channels').value==='2'; save(); };
+    $('audioRate').onchange = ()=>{
+        if (!$('audioRate').reportValidity()) return;
+        audio.custom.kbps = Number($('audioRate').value);
+        save();
+    };
+    $('resetSound').onclick = ()=>{ audio = shareAudio.preferences(); save(); };
+    $('qualityPage').onclick = $('soundLink').onclick = event=>{
+        from = event.currentTarget.closest('dialog');
+        from.close();
+        describeAudio();
+        $('soundPage').showModal();
+    };
+    $('soundBack').onclick = ()=>{
+        if (audio.preset==='custom' && !$('audioRate').reportValidity()) return;
+        $('soundPage').close();
+    };
+    $('soundPage').onclose = ()=>{ if (!closed) from.showModal(); };
+    function preset() {
+        const mode = $('preset').value;
+        if (mode==='custom') { $('advanced').open = true; return; }
+        inputs.forEach((id,i)=>$(id).value = sharePresets[mode][i]);
+    }
+    $('preset').onchange = preset;
+    for (const id of inputs) $(id).oninput = ()=>{
+        const values = sharePresets[$('preset').value];
+        if (values && String(values[inputs.indexOf(id)]) !== $(id).value) $('preset').value='custom';
+    };
+    function update() {
+        const independent = $('independent').checked;
+        const withSound = independent && support.available;
+        $('sound').disabled = !withSound;
+        if (!withSound) $('sound').value = '';
+        if (!$('sound').value) $('picture').value = 'yes';
+        $('picture').disabled = !withSound;
+        $('scope').textContent = !independent ? '常规共享仅发送画面。' : !support.available
+            ? support.reason : $('sound').value ? support.scope : '';
+        $('extra').hidden = !independent;
+        $('soundLink').hidden = !$('sound').value;
+        $('videoOptions').hidden = $('videoOptions').disabled = !$('picture').value;
+    }
+    $('independent').onchange = ()=>{
+        if ($('independent').checked && support.available) $('sound').value = 'yes';
+        update();
+    };
+    $('picture').onchange = ()=>{ if (!$('picture').value) $('sound').value='yes'; update(); };
+    $('sound').onchange = update;
+    function state() {
+        const live = !!current;
+        $('liveStop').hidden = $('shareLive').hidden = !live;
+        $('shareForm').hidden = live;
+        $('shareButton').ariaPressed = String(live);
+        $('sendSound').hidden = !current?.graph;
+        if (live) slider($('sendSound'),sound,volume);
+        if ($('mixer').open) mix();
+    }
+    $('shareButton').onclick = ()=>{
+        if (!current) {
+            $('independent').checked = true;
+            $('picture').value = 'yes';
+            $('sound').value = support.available?'yes':'';
+            $('preset').value = 'balanced';
+            $('advanced').open = false;
+            $('shareError').textContent = '';
+            preset();
+            update();
+        }
+        state();
+        $('sharing').showModal();
+    };
+    $('shareClose').onclick = ()=>$('sharing').close();
+    $('liveStop').onclick = $('stopShare').onclick = ()=>stop();
+    $('shareForm').onsubmit = event=>{ event.preventDefault(); begin(); };
+    client.shareEnded((id,message)=>{ if (current?.id===id) stop(message); });
+    client.share('info').then(info=>{
+        if (!info || disposed) return;
+        support = info;
+        audio = shareAudio.preferences(info.sound);
+        describeAudio();
+        $('shareButton').disabled = false;
+        $('mixButton').disabled = false;
+    });
+    function guard(s) {
+        if (current !== s || closed || !joined || interrupted) throw Error();
+    }
+    function stop(message='') {
+        const s = current;
+        if (!s) return;
+        current = undefined;
+        if (!message) $('sharing').close();
+        clearInterval(s.timer);
+        clearTimeout(s.timeout);
+        s.reject?.(Error());
+        s.port?.close();
+        s.graph?.close();
+        s.video?.stop();
+        for (const track of s.tracks) discard(track);
+        if (s.id) client.share('stop',s.id).catch(()=>{});
+        if (s.guest) {
+            try { conference.setLocalParticipantProperty('plusShare',''); } catch {}
+            try { s.room?.leave().catch(()=>{}); } catch {}
+            try { s.connection?.disconnect()?.catch(()=>{}); } catch {}
+        }
+        $('shareError').textContent = message;
+        if (message && !$('sharing').open && !closed) notices.emit('device',message);
+        state();
+        render('video');
+        refreshLogin();
+    }
+    function noReceive(room) {
+        const video = {lastN:0,defaultConstraints:{maxHeight:0},constraints:{}};
+        const audio = {all:false,include:[],exclude:[]};
+        room.setLastN(0);
+        room.setReceiverConstraints(video);
+        room.setAudioSubscriptionMode(audio);
+        // The SDK caches equal requests. Replay explicitly on a new bridge.
+        const channel = room.rtc?._channel;
+        if (channel?.isOpen()) {
+            channel.sendReceiverVideoConstraintsMessage(video);
+            channel.sendReceiverAudioSubscriptionMessage(audio);
+        }
+    }
+    function guest(s) {
+        return new Promise((resolve,reject)=>{
+            s.reject = reject;
+            const fail = ()=>{ if (s===current) stop('共享连接中断，请重新开启。'); };
+            const link = s.connection = new sdk.JitsiConnection(null,null,{
+                hosts:{...config.hosts},serviceUrl:location.origin+'/share-bind/'+s.id,enableWebsocketResume:false
+            });
+            const events = sdk.events.connection;
+            link.addEventListener(events.CONNECTION_FAILED,fail);
+            link.addEventListener(events.CONNECTION_DISCONNECTED,fail);
+            link.addEventListener(events.CONNECTION_ESTABLISHED,()=>{
+                if (s!==current) return;
+                try {
+                    const target = s.options.audio;
+                    const room = s.room = link.initJitsiConference(encodeURIComponent(config.name.toLowerCase()).toLowerCase(),{
+                        p2p:{enabled:false},startLastN:0,channelLastN:0,openBridgeChannel:true,
+                        audioQuality:{stereo:!!target?.stereo,enableOpusDtx:false}
+                    });
+                    for (const key of [ev.CONFERENCE_FAILED,ev.KICKED,ev.CONFERENCE_LEFT,ev.CONNECTION_INTERRUPTED]) room.on(key,fail);
+                    const suppress = ()=>{
+                        if (s!==current) return;
+                        try { noReceive(room); } catch { fail(); }
+                    };
+                    for (const key of [ev.DATA_CHANNEL_OPENED,ev.CONNECTION_RESTORED]) room.on(key,suppress);
+                    room.on(ev.CONFERENCE_JOINED,()=>{
+                        if (s!==current) return;
+                        suppress();
+                        resolve(room);
+                    });
+                    room.setDisplayName(config.nickname+'（共享）');
+                    noReceive(room);
+                    room.join();
+                } catch { fail(); }
+            });
+            link.connect();
+        });
+    }
+    async function bind(s) {
+        const owner = conference.myUserId(), id = s.guestId = s.room.myUserId();
+        if (!id || !owner || id === owner) throw Error();
+        const key = crypto.randomUUID();
+        const a = '1:owner:'+id+':'+key, b = '1:guest:'+owner+':'+key;
+        s.bound = ()=>conference.getParticipantById(id)?.getProperty('plusShare')===b
+            && s.room.getParticipantById(owner)?.getProperty('plusShare')===a;
+        conference.setLocalParticipantProperty('plusShare',a);
+        s.room.setLocalParticipantProperty('plusShare',b);
+        for (let i=0;i<100;i++) {
+            guard(s);
+            if (s.bound()) {
+                regroup();
+                return;
+            }
+            await new Promise(resolve=>setTimeout(resolve,100));
+        }
+        stop('未能确认共享身份，请重新开启。');
+        throw Error();
+    }
+    function system(s) {
+        return new Promise((resolve,reject)=>{
+            s.reject = reject;
+            const graph = s.graph = bus(s.options.audio.stereo,sound);
+            graph.stream.getAudioTracks()[0].contentHint = 'music';
+            let next = 0;
+            s.receive = port=>{
+                s.port = port;
+                const failed = ()=>{ if (current===s) stop('系统声音已停止，请检查音频设备。'); };
+                port.onmessageerror = failed;
+                port.onmessage = ({data})=>{
+                    if (current!==s) return;
+                    const {context,gain} = graph;
+                    if (!(data instanceof Int16Array) || data.length!==1920 || context.state!=='running') return failed();
+                    try {
+                        const samples = context.createBuffer(2,960,48000);
+                        for (let channel=0;channel<2;channel++) {
+                            const out = samples.getChannelData(channel);
+                            for (let i=0;i<out.length;i++) out[i] = data[2*i+channel]/32768;
+                        }
+                        const source = context.createBufferSource();
+                        source.buffer = samples;
+                        source.connect(gain);
+                        if (next<context.currentTime || !next) next=context.currentTime+.06;
+                        if (next-context.currentTime>.3) return failed();
+                        source.start(next);
+                        next+=samples.duration;
+                        port.postMessage('ok');
+                        resolve(graph.stream);
+                    } catch { failed(); }
+                };
+            };
+            graph.context.resume().then(()=>client.share('sound',s.id)).then(ok=>{ if (!ok) reject(Error()); },reject);
+        });
+    }
+    window.addEventListener('message',event=>{
+        if (event.source!==window || event.origin!==location.origin || event.data?.type!=='plus-pcm'
+            || !current?.receive || current.id!==event.data.id || !event.ports.length) return;
+        current.receive(event.ports[0]);
+        current.receive = undefined;
+    });
+    async function publish(s,stream,mediaType) {
+        guard(s);
+        const [track] = sdk.createLocalTracksFromMediaStreams([{stream,mediaType,
+            ...(mediaType==='video'?{videoType:'desktop'}:{})}]);
+        s.tracks.push(track);
+        await s.room.addTrack(track);
+        if (s!==current) { await discard(track); return; }
+        if (mediaType==='audio') s.sample = shareSender(()=>s.room,track.getTrack(),s.options.audio);
+    }
+    async function stats(s) {
+        if (s.reading || s!==current) return;
+        s.reading = true;
+        try {
+            const pc = s.room.getActivePeerConnection()?.peerconnection;
+            if (s.guest && (!s.bound() || s.room.isP2PActive())) return stop('共享身份或连接已失效。');
+            const report = pc && await pc.getStats();
+            const output = await s.sample?.();
+            if (s!==current) return;
+            const rows = [...(report?.values() || [])];
+            if (s.guest && rows.some(r=>r.type==='inbound-rtp' && r.bytesReceived>0)) {
+                return stop('会议服务未停止向共享连接转发媒体，已停止共享。');
+            }
+            for (const track of s.tracks) {
+                const raw = track.getTrack();
+                if (!raw || raw.readyState!=='live' || track.isMuted()) return stop('共享轨已关闭。');
+                const sender = pc?.getTransceivers().find(t=>t.sender.track===raw
+                    && ['sendrecv','sendonly'].includes(t.currentDirection));
+                const active = sender && raw.enabled && sender.sender.getParameters().encodings?.some(e=>e.active!==false);
+                const info = [active?'发送通道已启用':'等待发送通道'];
+                if (raw.kind==='audio') {
+                    if (output?.stereo!==undefined) info.push(output.stereo?'协商立体声':'协商单声道');
+                    if (output?.kbps!=null) info.push(output.kbps+' kbps');
+                    $('soundStats').textContent = '系统声音  '+info.join('  ');
+                } else {
+                    const row = rows.find(r=>r.type==='outbound-rtp' && r.kind==='video' && r.mid===sender?.mid && sender);
+                    if (row?.frameWidth) info.push(row.frameWidth+' × '+row.frameHeight);
+                    if (row?.framesPerSecond!=null) info.push(row.framesPerSecond+' fps');
+                    $('screenStats').textContent = '整屏  '+info.join('  ');
+                }
+            }
+        } catch { if (s===current) $('progress').textContent='暂时无法读取发送统计'; }
+        finally { s.reading = false; }
+    }
+    async function begin() {
+        if (current || closed || !joined || interrupted || staged || attempting) return;
+        const s = current = {guest:$('independent').checked,tracks:[]};
+        const options = {mode:$('preset').value,independent:s.guest,video:!!$('picture').value,
+            systemAudio:!!$('sound').value,sound:audio};
+        for (const id of inputs) options[id] = $(id).value;
+        $('shareError').textContent = $('screenStats').textContent = $('soundStats').textContent = '';
+        $('progress').textContent = '等待授权';
+        state();
+        refreshLogin();
+        try {
+            const grant = await client.share('start',options);
+            if (!grant) throw Error();
+            if (current!==s) return client.share('stop',grant.id);
+            Object.assign(s,grant);
+            if (options.video) {
+                s.stream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+                s.video = s.stream.getVideoTracks()[0];
+                if (s!==current) return s.video.stop();
+                s.video.onended = ()=>{ if (current===s) stop(); };
+            }
+            if (options.systemAudio) s.audio = await system(s);
+            guard(s);
+            $('progress').textContent = s.guest?'正在确认共享身份':'正在开启共享';
+            s.timeout = setTimeout(()=>{ if (s===current) stop('共享连接超时，请重试。'); },30000);
+            if (s.guest) { await guest(s); guard(s); await bind(s); }
+            else s.room = conference;
+            if (s.stream) await publish(s,s.stream,'video');
+            if (s.audio) await publish(s,s.audio,'audio');
+            guard(s);
+            clearTimeout(s.timeout);
+            state();
+            $('progress').textContent = '正在采集，以下为本机发送状态';
+            stats(s);
+            s.timer = setInterval(()=>stats(s),1000);
+        } catch { if (s===current) stop('未能开启共享，请检查授权和会议连接。'); }
+    }
+    function ready() { subscriptions(); }
+    function dispose() { disposed=true; observer.disconnect(); stop(); }
+    return {ready,regroup,watch,unwatch,own,microphone,stop,dispose,
+        get active(){return !!current;},get regular(){return current && !current.guest;}};
+}

@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const local = new Map(), remote = new Map(), tiles = new Map();
 const busy = new Set();
-let connection, conference, joined = false, closed = false, clock;
+let media, setup, connection, conference, joined = false, closed = false, clock;
 let waiting = false, retry, watchdog, hostMode = false;
 let staged = false, attempting = false, resultTimer;
 const preferences = {};
@@ -18,7 +18,7 @@ function refreshLogin() {
     const offer = eligible();
     $('tryHost').hidden = !joined || !offer;
     for (const id of ['tryHost','waitLogin']) {
-        $(id).disabled = attempting || !offer || !!busy.size;
+        $(id).disabled = attempting || !offer || !!busy.size || !!media?.active;
         $(id).textContent = attempting ? '正在登录' : '尝试主持人登录';
     }
     if (attempting && !offer) client.state('withdraw');
@@ -31,7 +31,7 @@ function loginResult(text) {
     if (text) resultTimer = setTimeout(()=>loginResult(''),8000);
 }
 $('waitLogin').onclick = $('tryHost').onclick = ()=>{
-    if (attempting || busy.size || !eligible()) return;
+    if (media?.active || attempting || busy.size || !eligible()) return;
     attempting = true;
     loginResult('');
     clearTimeout(retry);
@@ -55,6 +55,7 @@ client.handoff(async (action,code)=>{
         await devices();
         if (closed) return;
         staged = false;
+        media = mediaControls(setup); media.ready();
         for (const participant of conference.getParticipants()) {
             for (const track of participant.getTracks()) addRemote(track);
         }
@@ -130,22 +131,26 @@ async function output(el) {
 function addRemote(track) {
     if (closed || staged || track.isLocal() || remote.has(track)) return;
     const id = track.getParticipantId();
+    if (media?.own(id)) return;
     const container = tile(id,conference.getParticipantById(id)?.getDisplayName());
     const el = mount(track,container);
     remote.set(track,el);
     if (track.getType() === 'audio') output(el);
-    const refresh = () => { el.hidden = track.isMuted(); };
+    else media?.watch(track.getSourceName?.(),el);
+    const refresh = () => { el.hidden = track.isMuted(); media?.regroup(); };
     track.on(sdk.events.track.TRACK_MUTE_CHANGED,refresh);
     refresh();
     el.play().catch(()=>{ if (remote.has(track) && !el.hidden) report('播放失败，请检查设备后重新入会。'); });
 }
 function removeRemote(track) {
+    media?.unwatch(remote.get(track));
     detach(track,remote.get(track));
     remote.delete(track);
+    media?.regroup();
 }
 function render(kind) {
     const button = $(kind), mic = kind === 'audio', live = local.has(kind);
-    button.disabled = !joined || Boolean(interrupted) || busy.has(kind) || (attempting && !live);
+    button.disabled = (kind==='video' && media?.regular && !live) || !joined || Boolean(interrupted) || busy.has(kind) || (attempting && !live);
     $(kind+'input').disabled = attempting || busy.has(kind);
     button.setAttribute('aria-pressed',String(live));
     button.title = button.ariaLabel = (live ? '关闭' : '开启')+(mic ? '麦克风' : '摄像头');
@@ -178,6 +183,8 @@ async function stop(kind) {
     if (!closed) client.state(kind === 'audio' ? 'MIC_OFF' : 'CAM_OFF');
     detach(item.track,item.el);
     render(kind);
+    item.source.stop();
+    item.graph?.close();
     await discard(item.track);
 }
 async function toggle(kind,replace=false) {
@@ -187,7 +194,7 @@ async function toggle(kind,replace=false) {
     busy.add(kind);
     refreshLogin();
     render(kind);
-    let track;
+    let track, graph, source;
     try {
         if (local.has(kind)) {
             await stop(kind);
@@ -205,12 +212,20 @@ async function toggle(kind,replace=false) {
                 [kind === 'audio' ? 'micDeviceId' : 'cameraDeviceId']:selected || undefined });
         } finally { await client.device(kind,false); }
         if (stale()) return;
-        const source = track.getTrack();
+        source = track.getTrack();
         if (selected && source.getSettings().deviceId !== selected) throw Error('device changed');
+        if (kind==='audio') {
+            graph = media.microphone(source);
+            await graph.context.resume();
+            if (stale()) return;
+            const [processed] = sdk.createLocalTracksFromMediaStreams([{stream:graph.stream,mediaType:'audio'}]);
+            graph.original = track;
+            track = processed;
+        }
         await conference.addTrack(track);
         if (stale()) return;
         if (source.readyState !== 'live') throw Error('device stopped');
-        const item = {track,el:kind === 'video' ? mount(track,tiles.get(null)) : null};
+        const item = {track,source,graph,el:kind === 'video' ? mount(track,tiles.get(null)) : null};
         local.set(kind,item);
         recovered(kind);
         client.state(kind === 'audio' ? 'MIC_ON' : 'CAM_ON');
@@ -233,7 +248,7 @@ async function toggle(kind,replace=false) {
         const denied = ['NotAllowedError','gum.permission_denied'].includes(error?.name);
         report((kind === 'audio' ? '麦克风' : '摄像头')+(denied ? '未获授权，请检查系统权限。' : '不可用，请检查设备后重试。'),kind,denied);
     } finally {
-        if (track) await discard(track);
+        if (track) { graph?.close(); await discard(track); }
         busy.delete(kind);
         refreshLogin();
         render(kind);
@@ -242,6 +257,7 @@ async function toggle(kind,replace=false) {
 function finish(state,retiring=false) {
     if (closed) return;
     closed = true;
+    media?.dispose();
     if (!retiring) client.state('leaving');
     clearTimeout(interrupted);
     if (!['left','cancel','LOST'].includes(state)) notices?.emit('error');
@@ -324,6 +340,7 @@ function enter(room) {
     room.on(ev.CONNECTION_INTERRUPTED,()=>{
         if (closed || interrupted) return;
         if (!joined) return finish('LOST');
+        media?.stop('连接中断，共享已停止。');
         client.state('NETWORK');
         interrupted = setTimeout(()=>finish('LOST'),5000);
         mediaEpoch++;
@@ -372,6 +389,7 @@ function enter(room) {
         document.body.classList.add('joined');
         reveal();
         client.state('joined');
+        if (!staged) { media = mediaControls(setup); media.ready(); }
         role();
         refreshLogin();
         for (const kind of ['audio','video']) render(kind);
@@ -432,7 +450,8 @@ window.onkeydown = event=>{
     if (event.key === 'F11') { event.preventDefault(); client.state('fullscreen'); }
 };
 async function start() {
-    const config = await client.start();
+    const config = setup = await client.start();
+    installDisplay();
     const module = await import('./notify/notices.js');
     if (closed) return;
     notices = module.mountNotices(client.notice);

@@ -41,6 +41,10 @@ module.exports = async (win,view) => {
     };
     const click = async (id,wc=host) => {
         wc.focus();
+        if (wc!==host && await wc.executeJavaScript("!!document.querySelector('nav.idle')")) {
+            wc.sendInputEvent({type:'mouseMove',x:10,y:10});
+            await delay(220);
+        }
         const [x,y] = await wc.executeJavaScript(`(async()=>{
             const button = document.getElementById('${id}');
             if (!button || button.disabled) return [-1,-1];
@@ -56,6 +60,10 @@ module.exports = async (win,view) => {
     };
     const key = async (wc,value)=>{
         wc.focus();
+        if (wc!==host && await wc.executeJavaScript("!!document.querySelector('nav.idle')")) {
+            wc.sendInputEvent({type:'mouseMove',x:10,y:10});
+            await delay(220);
+        }
         for (const type of ['keyDown','keyUp']) wc.sendInputEvent({type,keyCode:value});
         await delay(250);
     };
@@ -74,6 +82,7 @@ module.exports = async (win,view) => {
     if (process.argv.some(v=>['--step=promote','--step=cookies','--step=cleared'].includes(v))) {
         return require('./sdk-promote.cjs')({win,host,view,js,page,wait,click,key,shot,size,scenario});
     }
+    if (process.argv.includes("--step=media")) return require("./sdk-share.cjs")({win,host,view,js,page,wait,click,key,shot,size,scenario});
     if (process.argv.includes('--step=wait')) {
         return require('./sdk-wait.cjs')({win,view,js,page,click,key,wait,shot,size,scenario});
     }
@@ -133,7 +142,7 @@ module.exports = async (win,view) => {
     await delay(600);
     const awaitPage = expr=>wait(()=>page(expr),expr);
     await awaitPage("local.size===2 && conference.getLocalTracks().length===2");
-    assert.equal(await page("local.get('audio').track.getTrack().label"),selectedMic);
+    assert.equal(await page("local.get('audio').source.label"),selectedMic);
     console.log('SDK_TRACKS_OK');
     await shot('05-tracks');
     await click('settings',view());
@@ -166,7 +175,7 @@ module.exports = async (win,view) => {
         await page("window.previous=local.get('"+kind+"').track.getTrack();$('"+kind+"input').focus()");
         await key(view(),await page("$('"+kind+"input').selectedIndex > 0") ? 'Home' : 'End');
         await awaitPage("previous.readyState==='ended' && local.has('"+kind+"')");
-        assert.ok(await page("!$('"+kind+"input').value || local.get('"+kind+"').track.getTrack().getSettings().deviceId === $('"+kind+"input').value"));
+        assert.ok(await page("!$('"+kind+"input').value || local.get('"+kind+"').source.getSettings().deviceId === $('"+kind+"input').value"));
         console.log('SWITCH_OK',kind);
     }
     await click('dismiss',view());
@@ -185,7 +194,7 @@ module.exports = async (win,view) => {
     await page('navigator.mediaDevices.getUserMedia=window.gum;void 0');
     await click('video',view());
     await awaitPage("local.has('video')");
-    await page("window.lost=local.get('audio').track.getTrack();lost.stop();lost.dispatchEvent(new Event('ended'))");
+    await page("window.lost=local.get('audio').source;lost.stop();lost.dispatchEvent(new Event('ended'))");
     await awaitPage("!local.has('audio') && local.has('video')");
     await click('audio',view());
     await awaitPage("local.size===2");
@@ -248,6 +257,28 @@ module.exports = async (win,view) => {
     console.log('WINDOW_RELEASE_OK');
 };
 module.exports.fixture = {
+    capture:{...require('electron'),...require('./canvas-display.cjs')(()=>{},()=>scenario.cancel ? 0 : 1)},
+    info:()=>({available:true,scope:'离线模拟，已排除会议回放'}),
+    guestPost:async(url,signal,body)=>{
+        if (url.searchParams.has('token') || / token="/.test(body.toString())) {
+            scenario.leaked = true;
+            throw Error('unexpected credential');
+        }
+        return require('./sdk-bosh.cjs')(body,signal,{guest:true,route:scenario.route});
+    },
+    pcm({send,error}) {
+        scenario.lose = error;
+        let n = 0;
+        const timer = setInterval(()=>{
+            const buffer = new Int16Array(1920);
+            for (let i=0;i<960;i++,n++) {
+                buffer[2*i] = 6000*Math.sin(n*2*Math.PI*440/48000);
+                buffer[2*i+1] = 6000*Math.sin(n*2*Math.PI*880/48000);
+            }
+            send(buffer);
+        },20);
+        return ()=>clearInterval(timer);
+    },
     Native:require('./sdk-notices.cjs').Native,
     observe:event=>scenario.states.push(event),
     login:require('./sdk-login.cjs').fixture,
@@ -260,7 +291,7 @@ module.exports.fixture = {
         const xml = body.toString();
         if (!xml.includes(' sid=') && !xml.includes('to="'+expected+'"')) scenario.wrongDomain = true;
         return require('./sdk-bosh.cjs')(body,signal,{
-            authRejected:scenario.authRejected, moderator:token && scenario.moderator,
+            route:scenario.route,authRejected:scenario.authRejected, moderator:token && scenario.moderator,
             block(iq) {
                 scenario.attempts.push(Date.now());
                 const attr = iq.match(/ token="([^"]+)"/)?.[1];

@@ -1,5 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('client',{
+    share:(command,data)=>command === 'start' && !navigator.userActivation.isActive
+        ? Promise.resolve(false) : ipcRenderer.invoke('sdk-share',command,data),
+    shareEnded:fn=>ipcRenderer.on('sdk-share-ended',(_,id,message)=>fn(id,message)),
+    hidden:fn=>ipcRenderer.on('sdk-hidden',(_,value)=>fn(value)),
     notice: kind=>{
         if (['joined','left','host','offline','online','device','permission','error'].includes(kind)) {
             ipcRenderer.send('sdk-notice',kind);
@@ -11,3 +15,19 @@ contextBridge.exposeInMainWorld('client',{
     start:()=>ipcRenderer.invoke('sdk-start'),
     state:value=>ipcRenderer.send('sdk-state',value)
 });
+
+
+if (process.isMainFrame) {
+    window.addEventListener('message', async event => {
+        const { type, id } = event.data || {};
+        if (event.source !== window || event.origin !== location.origin || type !== 'plus-pick'
+            || typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return;
+        const ok = navigator.userActivation.isActive
+            && await ipcRenderer.invoke('plus-pick', id).catch(() => false);
+        if (!ok) window.postMessage({ type:'plus-denied', id }, location.origin);
+    });
+    ipcRenderer.on('plus-port', (event, { origin, type, id, constraints, target }) => {
+        if (origin === location.origin) window.postMessage({ type, id, constraints, target }, origin, event.ports);
+        else event.ports[0]?.close();
+    });
+}
