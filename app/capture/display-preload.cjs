@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('start', async (profile,portal) => {
     if (stream.getTracks().length!==1 || (!portal && track.getSettings().displaySurface!=='monitor')) {
         return fail('surface');
     }
+    console.debug('Display source selected');
     track.onended = stop;
     if (profile) {
         const { width, height, fps } = profile;

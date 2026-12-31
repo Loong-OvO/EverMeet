@@ -3,7 +3,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
 const {errors} = require('../sdk/status.cjs');
-const {detail}=require('./messages.cjs');
+const {detail,literal}=require('./messages.cjs');
 const limit = 300;
 const stages = {
     config:'会议配置', wait:'等待主持人', joined:'已入会', closed:'会话',
@@ -16,7 +16,7 @@ const stages = {
     ending:'结束原因', main:'主进程', helper:'辅助程序'
 };
 const codes = {
-    NATIVE:['进程排除采集'],NATIVE_ERROR:['原生音频异常'],STOP_REASON:['停止共享原因'],INBOUND:['入站统计'],
+    LOG:['控制台'],NATIVE_ERROR:['原生音频异常'],STOP_REASON:['停止共享原因'],INBOUND:['入站统计'],
     INVALID_STATE:['InvalidStateError','检查采集轨是否已停止'], UNSUPPORTED:['NotSupportedError'],
     OPERATION:['OperationError'], SIGNATURE:['TypeError'], TRACK_SCOPE:['InvalidAccessError'],
     STALE:['过期请求已丢弃'], WAIT_CHANNEL:['发送未就绪','检查转发服务和网络'],
@@ -75,7 +75,7 @@ for (const [code,description] of Object.entries(errors)) {
     codes[code] = [label,rest.join('，') || '检查设置后重试'];
 }
 const versionPattern = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:preview|dev|alpha|beta|rc)\.\d{1,6})?$/;
-const kinds = ['main','renderer','sdk','guest','host','visitor','helper','capture','console','panel'];
+const kinds = ['main','renderer','sdk','guest','host','visitor','helper','capture','console','panel','viewer'];
 const shortHash = /^[0-9a-f]{40}$/;
 const sanitizedMeta = (meta={})=>{
     const ci = meta.plusBuild==='ci';
@@ -86,28 +86,36 @@ const sanitizedMeta = (meta={})=>{
     return {build:ci?'ci':'local',sha,channel,time};
 };
 const validVersion = value => typeof value === 'string' && versionPattern.test(value);
-function describe([time,stage,code,version,component,session,role,end,location,message,attempt]) {
+function describe([time,stage,code,version,component,session,role,end,location,message,attempt,priority]) {
     const [status,tip] = codes[code];
-    const level = ['NATIVE_ERROR','UNKNOWN','FAILED','CRASH','JS_ERROR','UNHANDLED','PAGE_ERROR','SDK_ERROR','DENIED','AUTH','EXPIRED','PICKER_FAILED','BOSH_DENIED','NO_TRACK','KICKED'].includes(code)
+    const level = priority || (['NATIVE_ERROR','UNKNOWN','FAILED','CRASH','JS_ERROR','UNHANDLED','PAGE_ERROR','SDK_ERROR','DENIED','AUTH','EXPIRED','PICKER_FAILED','BOSH_DENIED','NO_TRACK','KICKED'].includes(code)
         ? 'error' : ['NETWORK','TRANSIENT','HALTED','INTERRUPTED','PAGE_WARN','HUNG','ISOLATION','NO_SOURCE','PROXY','NO_PROGRESS','AUDIO_LOST'].includes(code)
-            ? 'warn' : ['console','portal','bridge','rtc','helper'].includes(stage)?'debug':'info';
-    return { time, stage:stages[stage], code, status, tip, version, component, session, role,
+            ? 'warn' : ['console','portal','bridge','rtc','helper'].includes(stage)?'debug':'info');
+    return { time, stage:stages[stage], code, status:stage==='helper'&&code==='NATIVE'?'进程排除采集':status, tip, version, component, session, role,
         level, message:message||undefined,attempt:attempt||undefined, endReason:end || undefined, stack:location || undefined };
 }
 
 // Decode a previous installation's file through the same allowlist. Never
 // forward stored labels, advice, extra fields or exception text.
+function safeStack(value) {
+    if(typeof value!=='string'||value.length>96)return null;
+    const frames=value.split(' > ');
+    return frames.length<=3 && frames.every(frame=>
+        /^(?:renderer|share|call|host|rtc|capture|display-preload|main|sdk|pipewire|preload|vendor|viewer|ui|home|audio|meeting|watch):[1-9]\d{0,5}(?::\d{1,7})?$/.test(frame))
+        ? value:null;
+}
 function fields(component,session,role,end,location) {
     return [
         kinds.includes(component)?component:'main',
         Number.isSafeInteger(session) && session>0 && session<=999999?session:0,
         ['guest','host','visitor','app','pending','share'].includes(role)?role:'app',
         typeof end==='string' && Object.hasOwn(codes,end)?end:null,
-        typeof location==='string' && /^(?:renderer|share|call|host|rtc|capture|main|sdk|pipewire|preload|vendor):[1-9]\d{0,5}$/.test(location)?location:null
+        safeStack(location)
     ];
 }
-function extra(stage,message,attempt){
-    return [detail(stage,message),Number.isSafeInteger(attempt)&&attempt>0&&attempt<=999999?attempt:0];
+function extra(stage,message,attempt,priority){
+    return [detail(stage,message)||literal(message),Number.isSafeInteger(attempt)&&attempt>0&&attempt<=999999?attempt:0,
+        ['debug','info','warn','error'].includes(priority)?priority:null];
 }
 function restore(file) {
     const stat = fs.lstatSync(file,{throwIfNoEntry:false});
@@ -122,7 +130,7 @@ function restore(file) {
         if (!Number.isSafeInteger(time) || time < 0 || time > 4102444800000
             || typeof stage !== 'string' || !Object.hasOwn(stages,stage)
             || typeof code !== 'string' || !Object.hasOwn(codes,code)) continue;
-        safe.push([time,stage,code,stage === 'start' && validVersion(version) ? version : null,...fields(...entry.slice(4,9)),...extra(stage,entry[9],entry[10])]);
+        safe.push([time,stage,code,stage === 'start' && validVersion(version) ? version : null,...fields(...entry.slice(4,9)),...extra(stage,entry[9],entry[10],entry[11])]);
     }
     return { preference, events:safe };
 }
@@ -155,24 +163,26 @@ function create(directory,version,platform,build,meta={},write=null) {
             return false;
         }
     }
-    function record(stage,code,component,session,role,end,location,message,attempt) {
+    function record(stage,code,component,session,role,end,location,message,attempt,priority) {
         if (!enabled || writing) return;
         if (typeof stage !== 'string' || !Object.hasOwn(stages,stage)) stage = 'exception';
         if (typeof code !== 'string' || !Object.hasOwn(codes,code) || stage === 'exception') code = 'UNKNOWN';
         const now = Date.now();
-        const key = stage+' '+code;
-        if (['console','renderer','exception','engine','rtc','bridge'].includes(stage)) {
+        const extraFields=extra(stage,message,attempt,priority);
+        const consoleEvent=code==='LOG';
+        const key = stage+' '+code+' '+(kinds.includes(component)?component:'main')+(consoleEvent?' '+(literal(extraFields[0])||'')+' '+(extraFields[2]||''):'');
+        if (consoleEvent||['console','renderer','exception','engine','rtc','bridge','helper'].includes(stage)) {
             const window = bucket.get(key);
             if (window && now-window.time<5000) {
-                if (++window.count>20) return;
+                if (++window.count>(consoleEvent?1:20)) return;
             } else bucket.set(key,{time:now,count:1});
         }
         const entry = [now,stage,code,stage === 'start' && validVersion(version) ? version : null,
-            ...fields(component,session,role,end,location),...extra(stage,message,attempt)];
+            ...fields(component,session,role,end,location),...extraFields];
         writing = true;
         try {
             save({preference:data.preference,events:[...data.events,entry].slice(-limit)});
-            if (write) write({...describe(entry),build:label});
+            if (write) write(describe(entry));
         } catch { /* terminal diagnostics are optional */ }
         finally { writing=false; }
     }
@@ -192,12 +202,15 @@ function create(directory,version,platform,build,meta={},write=null) {
             bucket.clear();
             save({preference:enabled ? data.preference : 'off',events:[]});
         } else if (command !== 'view' && command !== 'export') return null;
-        const rows = enabled ? data.events.map(describe).reverse() : [];
+        const rows = enabled ? data.events.map(describe).sort((a,b)=>a.time-b.time) : [];
         const result = {enabled,fault,rows};
-        if (rows.length && command === 'export') result.report = JSON.stringify(rows.map(row=>({...row,build:info})),null,2);
+        if (rows.length && command === 'export') {
+            const header={build:info,version:validVersion(version)?version:null,format:1};
+            result.report=[header,...rows].map(row=>JSON.stringify(row)).join('\n')+'\n';
+        }
         return result;
     }
-    return {record, action,label};
+    return {record, action,label,get enabled(){return enabled;}};
 }
 
 function trusted(panel,event,home) {

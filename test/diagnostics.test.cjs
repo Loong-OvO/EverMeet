@@ -41,8 +41,8 @@ test('no reflection or implicit conversion, including on reload and export',t=>{
     }
     log.record('xmpp','DENIED',attack);
     const state = open().action('export');
-    assert.equal(state.rows.at(1).code,'DENIED');
-    assert.equal(state.rows.at(2).code,'UNKNOWN');
+    assert.equal(state.rows.at(-2).code,'DENIED');
+    assert.equal(state.rows.at(-3).code,'UNKNOWN');
     assert.doesNotMatch(state.report,/SYNTHETIC|script|Cookie|eyJ/);
     assert.equal(state.rows.length,21);
     assert.doesNotMatch(fs.readFileSync(open.file,'utf8'),/SYNTHETIC|script|Cookie|eyJ/);
@@ -122,10 +122,10 @@ test('all SDK failures and lifecycle stages round-trip through disk and export',
     const status = lifecycle(({stage,code})=>log.record(stage,code));
     for (const stage of stages) status.step(stage,()=>assert.fail());
     status.end('LOST');
-    const rows = JSON.parse(open().action('export').report);
+    const rows = open().action('export').report.trim().split('\n').slice(1).map(line=>JSON.parse(line));
     assert.ok(rows.every(r=>r.code !== 'UNKNOWN'));
     assert.ok(Object.keys(errors).every(code=>rows.some(r=>r.code===code)));
-    assert.deepEqual(rows.slice(1,4).map(r=>r.code),['END','LOST','OK']);
+    assert.deepEqual(rows.slice(-4,-1).map(r=>r.code),['OK','LOST','END']);
 });
 
 test('only an Actions build marks the packaged configuration as CI',t=>{
@@ -158,7 +158,7 @@ test('only canonical build metadata, component ids, session numbers and safe fra
     assert.equal(end.endReason,'EXPIRED');
     assert.equal(end.stack,'call:256');
     assert.equal(end.session,12);
-    assert.equal(JSON.parse(result.report)[0].build.sha,meta.plusCommit);
+    assert.equal(JSON.parse(result.report.split('\n')[0]).build.sha,meta.plusCommit);
     assert.ok(!JSON.stringify(lines).includes(bad) && !result.report.includes(bad));
     const count=lines.length;
     log.action('disable');
@@ -169,4 +169,54 @@ test('only canonical build metadata, component ids, session numbers and safe fra
     assert.equal(log.action('enable').rows.length,1);
     const corrupt=create(dir,'1.2.0','linux','ci',{plusBuild:'ci',plusBranch:bad,plusCommit:bad,plusBuildTime:bad});
     assert.ok(!corrupt.action('export').report.includes(bad));
+});
+
+test('chronological JSONL, live events and terminal agree including native failures across restart',t=>{
+    const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'evermeet-stream-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const lines=[];
+    const log=create(dir,'1.0.0','linux','ci',{},row=>lines.push(row));
+    const native='WASAPI INITIALIZE_48000_S16_STEREO HRESULT=0x88890008';
+    const inbound='JVB verify audio=128 video=0 baseline=0 repair=0';
+    log.record('helper','NATIVE_ERROR','helper',3,'host',null,null,native,2);
+    log.record('bridge','INBOUND','guest',3,'share',null,null,inbound,2);
+    log.record('engine','LOG','sdk',3,'host',null,'vendor:1:123','Conference left',0,'debug');
+    const hostile=new Proxy({},{get(){throw Error('SYNTHETIC');}});
+    for(const value of [hostile,'SYNTHETIC','WASAPI CLIENT https://example.invalid','SYNTHETIC\nWASAPI START',
+        '192.0.2.1','eyJ.fake.fake','cookie=private','v=0','会议成员小满','C:\\Users\\private','WASAPI WAIT\r']){
+        log.record('console','LOG','panel',3,'host',null,'main:123\n',value,2,'info');
+        log.record('helper','NATIVE','helper',3,'share',null,null,value,2);
+    }
+    const {report,rows}=log.action('export');
+    const [header,...events]=report.trim().split('\n').map(line=>JSON.parse(line));
+    assert.equal(header.version,'1.0.0');
+    assert.deepEqual(events,JSON.parse(JSON.stringify(lines)));
+    assert.deepEqual(rows,lines);
+    assert.ok(events.every((r,i)=>!r.build&&(!i||r.time>=events[i-1].time)));
+    assert.equal(events[1].message,native);
+    assert.equal(events[2].message,inbound);
+    assert.equal(events[2].attempt,2);
+    assert.equal(events[3].stack,'vendor:1:123');
+    assert.doesNotMatch(report,/SYNTHETIC|https:|192\.0|eyJ|cookie|小满|private|WASAPI WAIT/);
+    const again=create(dir,'1.0.0','linux','ci');
+    assert.deepEqual(again.action('view').rows.slice(0,-1),rows);
+});
+
+test('only local stack locations and known exception classes survive, per component',t=>{
+    const {exception,detail}=require('../app/diagnostics/messages.cjs');
+    const error=new TypeError('synthetic private');
+    error.stack='TypeError: synthetic private\n    at f (file:///tmp/private/host.cjs:21:33)\n    at unsafe:12\n    at /private/main.cjs:12:4';
+    const [message,frame]=exception(error);
+    assert.equal(message,'TypeError');
+    assert.equal(frame,'host:21:33 > main:12:4');
+    assert.equal(detail('bridge','JVB lastN=0 maxHeight=0 audioXall=false'),null);
+    assert.deepEqual(exception(new Proxy(error,{get(){throw Error();}})),['[redacted]',null]);
+    const log=setup(t)();
+    for (const owner of ['viewer','panel','viewer']) {
+        log.record('console','LOG',owner,0,'app',null,frame,message,0,'error');
+    }
+    const filtered=log.action('export');
+    assert.equal(filtered.rows.length,3);
+    assert.equal(filtered.rows.at(-1).stack,frame);
+    assert.doesNotMatch(filtered.report,/private|unsafe|tmp/);
 });

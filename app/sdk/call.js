@@ -83,8 +83,30 @@ client.handoff(async (action,code)=>{
     refreshLogin();
 });
 const sdk = window.JitsiMeetJS;
-window.addEventListener('error',()=>client.trace('renderer','JS_ERROR'));
-window.addEventListener('unhandledrejection',()=>client.trace('renderer','UNHANDLED'));
+function exceptionEvent(code,err){
+    const [name,frame]=exception(err);
+    client.trace('renderer',code,name,'error',frame);
+}
+window.addEventListener('error',e=>exceptionEvent('JS_ERROR',e.error));
+window.addEventListener('unhandledrejection',e=>exceptionEvent('UNHANDLED',e.reason));
+// Remove the SDK's raw console transport before enabling verbose logging.
+// Never serialize logger parameters or forward room-provided text to IPC.
+let debugging=false;
+const sink={};
+for(const level of ['info','debug','trace','warn','log','error']){
+    sink[level]=(...args)=>{
+        if(!debugging)return;
+        const message=args.find(value=>literal(value));
+        if(message||level==='error'||level==='warn')client.trace('engine','LOG',message||'[redacted]',
+            level==='trace'?'debug':level==='log'?'info':level);
+    };
+}
+sdk.removeGlobalLogTransport(console);
+sdk.addGlobalLogTransport(sink);
+client.debug(enabled=>{
+    debugging=enabled;
+    sdk.setLogLevel(enabled?sdk.logLevels.DEBUG:sdk.logLevels.ERROR);
+});
 
 let notices, watchConference, stopWatching, interrupted, problemSource;
 let mediaEpoch = 0;
@@ -580,7 +602,7 @@ async function start() {
     // This SDK release has no SILENT level. Remove its console transport so
     // protocol errors cannot leak raw stanzas or connection metadata.
     sdk.removeGlobalLogTransport(console);
-    sdk.setLogLevel(sdk.logLevels.ERROR);
+    sdk.setLogLevel(debugging?sdk.logLevels.DEBUG:sdk.logLevels.ERROR);
     await sdk.init({disableAEC:false,disableNS:false,disableAudioLevels:false,enableAnalyticsLogging:false});
     if (!sdk.isWebRtcSupported()) return finish('SDK');
     const name = encodeURIComponent(config.name.toLowerCase()).toLowerCase();

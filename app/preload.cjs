@@ -3,6 +3,7 @@ contextBridge.exposeInMainWorld('meeting', {
     soundPreference:data=>ipcRenderer.invoke('ui-sound',data),
     preference:(key,value)=>ipcRenderer.invoke('ui-preference',key,value),
     onBuild:fn=>ipcRenderer.on('build-label',(_,label)=>fn(label)),
+    onLogChanged:fn=>ipcRenderer.on('diagnostics-updated',()=>fn()),
     onDiagnostics: fn => ipcRenderer.on('show-diagnostics',()=>fn()),
     diagnosticsClosed: () => ipcRenderer.send('diagnostics-closed'),
     diagnostics: command => ipcRenderer.invoke('local-diagnostics',command),

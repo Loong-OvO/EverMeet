@@ -62,7 +62,7 @@ EverMeet is an unofficial Jitsi Meet desktop client for Windows and Linux. Share
 | Zoom at the pointer with Ctrl + wheel and drag the picture, then fit it back to the window | Implemented |
 | Keep audio in the main window when watching separately | Implemented |
 | **Local diagnostics** | |
-| Review recent events and export a redacted report | Implemented |
+| Follow and filter local logs and export redacted JSONL | Implemented |
 | Turn off detailed logging or clear stored events | Implemented |
 | **Platforms and roadmap** | |
 | Windows x64 installer with process exclusion on supported builds | Implemented |

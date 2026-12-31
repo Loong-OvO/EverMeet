@@ -22,6 +22,7 @@ module.exports = function viewer(tell, hotkeys, visibility) {
         });
         win.removeMenu();
         const page = win.webContents;
+        require('./diagnostics/main.cjs').bindViewer(wc,page);
         page.setAudioMuted(true);
         hotkeys?.listen(page);
         if (visibility) {

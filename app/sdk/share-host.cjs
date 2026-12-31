@@ -9,7 +9,8 @@ const {bindings} = require('../control.cjs');
 
 // Only bundled, origin-independent helpers are served to the SDK main frame.
 const {receiveGuard}=require('../capture/receive.cjs');
-const library = [installDisplay,sender,bindings,receiveGuard].map(fn=>fn.toString()).join('\n');
+const {literal,safeFrame,exception}=require('../diagnostics/messages.cjs');
+const library = [installDisplay,sender,bindings,receiveGuard,literal,safeFrame,exception].map(fn=>fn.toString()).join('\n');
 function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,signal,log=()=>{}}) {
     const electron = require('electron');
     const devices = fixture ? fixture.capture : electron;
@@ -52,7 +53,7 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
     }
     const picker = devices && broker({wc,win:panel,origin:local,site:target.origin,
         allowed:()=>Boolean(valid() && current.options.video),
-        trace:code=>log('portal',code),
+        trace:(code,frame,message,level)=>log('portal',code,frame,message,undefined,level),
         report:message=>stop(message),ended:message=>stop(message || '画面采集已停止。')},devices);
     signal.addEventListener('abort',()=>{
         stop();

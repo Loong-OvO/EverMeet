@@ -102,3 +102,4 @@ window.meetingUI={
     ready:()=>{void init(window.client.preference);},prefs:useUI.getState,people,focus:focusPerson};
 flushSync(()=>createRoot(el('conferenceRoot')).render(<Conference/>));
 flushSync(()=>createRoot(el("membersRoot")).render(<Members/>));
+console.debug('Meeting controls mounted');

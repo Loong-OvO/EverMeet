@@ -17,10 +17,11 @@ module.exports = async (win,view) => {
         await shot(restart ? 'diagnostics-restarted' : 'diagnostics-failure');
         await click('diagExport');
         const name = await js("$('diagStatus').textContent.split(' ').at(-1)");
-        assert.ok(/^EverMeet-\d+\.json$/.test(name));
+        assert.ok(/^EverMeet-\d+\.jsonl$/.test(name));
         const report = fs.readFileSync(path.join(output,name),'utf8');
         assert.ok(!/UNKNOWN|private-test-marker|小禾|Study|meet[.]invalid|https?:|fixture|jwt|cookie|eyJ/i.test(report));
-        const rows = JSON.parse(report);
+        const rows = report.trim().split('\n').slice(1).map(line=>JSON.parse(line));
+        assert.ok(rows.some(r=>r.component==='console'&&r.message==='Meeting controls mounted'&&r.level==='debug'));
         for (const [stage,code] of [['认证回调','CALLBACK'],['认证回调','EXPIRED'],['XMPP 认证','AUTH'],['创建会议','FOCUS_AUTH']]) {
             assert.ok(rows.some(r=>r.code===code && r.stage===stage),code);
         }

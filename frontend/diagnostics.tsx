@@ -4,18 +4,19 @@ import {dialog,el,useText} from './state';
 interface Entry {
     time:number; stage:string; component:string; level:string; status:string;
     code:string; tip?:string; role?:string; session?:number; stack?:string;
-    endReason?:string; version?:string;
+    endReason?:string; version?:string; message?:string; attempt?:number;
 }
 type Command='view'|'export'|'disable'|'enable'|'clear';
 interface Snapshot {enabled:boolean;label:string;rows:Entry[];fault?:boolean;saved?:string|false}
 export interface DiagnosticAPI {
     diagnostics(cmd:Command):Promise<Snapshot|null>;
     diagnosticsClosed():void;
+    onLogChanged(handler:()=>void):void;
     onBuild(handler:(label:string)=>void):void;
     onDiagnostics(handler:()=>void):void;
 }
 const clock=new Intl.DateTimeFormat('zh-CN',{
-    month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false
+    hour:'2-digit',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3,hour12:false
 });
 function showBuild(label:string){
     if(!label)return;
@@ -30,16 +31,32 @@ export function Diagnostics(){
     const [confirm,ask]=useState(false);
     const [status,message]=useState('');
     const revision=useRef(0);
+    const following=useRef(true);
+    const pending=useRef(false);
+    const [live,setLive]=useState(true);
+    function follow(value:boolean){following.current=value;setLive(value);}
+    useLayoutEffect(()=>{
+        const list=el('diagRows');
+        if(following.current)list.scrollTop=list.scrollHeight;
+    },[data,query,live,status]);
+    useLayoutEffect(()=>{
+        const list=el('diagRows');
+        const observer=new ResizeObserver(()=>{
+            if(following.current)list.scrollTop=list.scrollHeight;
+        });
+        observer.observe(list);
+        return ()=>observer.disconnect();
+    },[]);
     const api=window.meeting;
     async function run(cmd:Command){
         const id=++revision.current;
-        ask(false);setBusy(true);message('');
+        pending.current=true;ask(false);setBusy(true);message('');
         const state=await api.diagnostics(cmd).catch(()=>null);
         if(id!==revision.current||!dialog('diagnostics').open)return;
-        setData(state);setBusy(false);
+        pending.current=false;setData(state);setBusy(false);
         if(!state)return message(t('无法打开诊断','Diagnostics unavailable'));
         showBuild(state.label);
-        el('diagRows').scrollTop=0;
+        if(cmd==='clear'||cmd==='enable')follow(true);
         if(state.fault)message(t('无法读写本机记录，请检查存储权限','Check local storage permissions'));
         else if(state.saved===false)message(t('导出失败，请检查下载目录','Cannot export to Downloads'));
         else if(state.saved)message(t('已保存到下载目录 ','Saved to Downloads ')+state.saved);
@@ -51,10 +68,16 @@ export function Diagnostics(){
         const show=()=>{dialog('diagnostics').showModal();void run('view');};
         el('debug').onclick=show;
         api.onDiagnostics(show);
+        api.onLogChanged(async()=>{
+            if(pending.current||!dialog('diagnostics').open)return;
+            const id=++revision.current;
+            const next=await api.diagnostics('view').catch(()=>null);
+            if(next&&id===revision.current&&dialog('diagnostics').open)setData(next);
+        });
     },[]);
-    const rows=data?.rows.filter(r=>[r.status,r.stage,r.level,r.component,r.code,r.role].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+    const rows=data?.rows.filter(r=>[r.status,r.stage,r.level,r.component,r.code,r.role,r.message,r.stack,r.session,r.attempt].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
     return <dialog id="diagnostics" aria-labelledby="diagTitle" onClose={()=>{
-        revision.current++;api.diagnosticsClosed();setData(null);message('');filter('');ask(false);
+        revision.current++;pending.current=false;follow(true);api.diagnosticsClosed();setData(null);message('');filter('');ask(false);
     }}>
         <div className="row"><h2 id="diagTitle">{t('本地诊断','Local diagnostics')}</h2>
             <button className="icon plain" id="diagClose" data-icon="close-large" aria-label={t('关闭','Close')} autoFocus onClick={()=>dialog('diagnostics').close()}/></div>
@@ -66,15 +89,26 @@ export function Diagnostics(){
             <button className="primary" id="diagExport" disabled={busy||!data?.rows.length} onClick={()=>run('export')}>{t('导出','Export')}</button>
             <button id="diagClear" className="plain" disabled={busy||!data} onClick={()=>confirm?run('clear'):ask(true)} onBlur={()=>ask(false)}>{confirm?t('确认清空','Confirm'):t('清空','Clear')}</button>
         </div>
-        <input type="search" aria-label={t('筛选记录','Filter events')} placeholder={t('筛选阶段、组件或错误码','Filter stage, component or code')} value={query} onChange={e=>filter(e.target.value)}/>
-        <p id="diagBuild"/><p id="diagStatus" role="status">{status}</p>
-        <ol id="diagRows" tabIndex={0} aria-label={t('最近记录','Recent events')}>
-            {rows?.map((r,i)=><li key={i}>
-                <time dateTime={new Date(r.time).toISOString()}>{clock.format(r.time)}</time>
-                <span title={r.component+' '+r.level}>{r.stage}</span>
-                <div>{[r.status,r.version,r.session?t('会话 ','Session ')+r.session:'',r.endReason].filter(Boolean).join(' ')}
-                    <code>{[r.code,r.level,r.component,r.role,r.stack].filter(Boolean).join('  ')}</code>
-                    {r.tip&&<small>{r.tip}</small>}</div>
+        <input type="search" aria-label={t('筛选记录','Filter events')} placeholder={t('筛选阶段、组件或错误码','Filter stage, component or code')} value={query} onChange={e=>{filter(e.target.value);follow(true);}}/>
+        <div className="logMeta"><span id="diagBuild"/>
+            {!live&&<button className="plain" id="follow" onClick={()=>follow(true)}>{t('跟随最新','Follow latest')}</button>}
+        </div><p id="diagStatus"  role="status">{status}</p>
+        <ol id="diagRows" tabIndex={0} onScroll={e=>{
+            const node=e.currentTarget;
+            follow(node.scrollHeight-node.scrollTop-node.clientHeight<10);
+        }} aria-label={t('最近记录','Recent events')}>
+            {rows?.map((r,i)=><li key={r.time+'-'+r.stage+'-'+r.code+'-'+i}>
+                <div className="logTags">
+                    <time dateTime={new Date(r.time).toISOString()} title={new Date(r.time).toLocaleString()}>{clock.format(r.time)}</time>
+                    <span className={'log-'+r.level}>{r.level.toUpperCase()}</span>
+                    <b>{r.component}</b>
+                    {Boolean(r.session)&&<small>{r.role} #{r.session}</small>}
+                    {Boolean(r.attempt)&&<small>{t('共享','Share')} #{r.attempt}</small>}
+                </div>
+                <div>{r.stage} <code>{r.code}</code> {r.code!=='LOG'&&r.status} {r.endReason}</div>
+                {r.message&&<pre>{r.message}</pre>}
+                {r.stack&&<small>{r.stack}</small>}
+                {r.tip&&<small>{r.tip}</small>}
             </li>)}
         </ol>
     </dialog>;

@@ -224,6 +224,15 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     assert.ok(await page("media.active && !aux.isP2PEnabled()"));
     await page("window.forwarding=true");
     await wait(()=>page("!media.active && $('shareError').textContent.includes('转发')"),'server ignored request');
+    const {saved}=await js("window.meeting.diagnostics('export')");
+    assert.match(saved,/^EverMeet-\d+\.jsonl$/);
+    const report=require('node:fs').readFileSync(require('node:path').join(process.env.EVERMEET_UI_SHOTS,saved),'utf8');
+    assert.doesNotMatch(report,/private-test-marker|小禾|Study|meet[.]invalid|https?:|fixture|jwt|cookie|eyJ/i);
+    const logRows=report.trim().split('\n').slice(1).map(line=>JSON.parse(line));
+    const native=logRows.findLast(r=>r.code==='NATIVE_ERROR'&&r.message?.endsWith('HRESULT=0x88890008'));
+    assert.ok(native?.session && native.attempt && native.component==='helper');
+    assert.ok(logRows.some(r=>r.code==='INBOUND' && r.attempt===native.attempt && r.message?.includes('baseline=512')));
+    assert.ok(logRows.some(r=>r.code==='STOP_REASON' && r.attempt===native.attempt+1 && r.message==='inbound media'));
     console.log('RECEIVE_GUARD_OK');
     await tap('shareStart');
     await wait(()=>page("media.active && !!$('screenStats').textContent"),'guest rejoined');

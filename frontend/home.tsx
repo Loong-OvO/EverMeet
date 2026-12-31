@@ -110,6 +110,7 @@ function Home(){
 }
 flushSync(()=>createRoot(el('lobby')).render(<Home/>));
 flushSync(()=>createRoot(el('diagnosticsRoot')).render(<Diagnostics/>));
+console.debug('Home controls mounted');
 void init(window.meeting.preference);
 window.meeting.soundPreference().then(value=>{
     if(value)useSound.setState({value,ready:true});

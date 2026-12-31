@@ -106,6 +106,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
     let ending = 'WINDOW', closing=false;
     let attempt=0;
     const sink = observe;
+    const {literal,detail,consoleEntry}=require('../diagnostics/messages.cjs');
     observe = event=>{
         const {stage,code} = event;
         const group = ['guest','binding','bridge'].includes(stage) ? 'guest' :
@@ -116,11 +117,11 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
             role:group==='guest'?'share':target.mode==='host'?'host':'visitor',
             end:code==='END'?ending:undefined});
     };
-    function log(stage,code,frame,message,number) {
+    function log(stage,code,frame,message,number,level) {
         if (signal.aborted) return;
         if (stage==='share'&&['COMBINED','AUDIO_ONLY','SCREEN_ONLY'].includes(code))attempt++;
         const related=['guest','binding','bridge','publish','portal','sound','helper','rtc','share'].includes(stage);
-        try { observe({stage,code,frame,message,attempt:related?(number??attempt):0}); } catch { /* diagnostics cannot own the call */ }
+        try { observe({stage,code,frame,message:detail(stage,message)||literal(message),level,attempt:related?(number??attempt):0}); } catch { /* diagnostics cannot own the call */ }
     }
     const status = lifecycle(observe);
     let stage, leaving=false, recovering=false;
@@ -199,20 +200,17 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
             devTools:false, contextIsolation:true,nodeIntegration:false,webSecurity:true,autoplayPolicy:'no-user-gesture-required',backgroundThrottling:false,
             preload:path.join(__dirname,'preload.cjs') }});
         const wc = view.webContents, session = wc.session;
+        require('../diagnostics/main.cjs').bindSDK(panel,wc);
         wc.on('console-message',event=>{
             event.preventDefault();
-            if (!['error','warning'].includes(event.level)) return;
-            const source = new Map([['/sdk/call.js','call'],['/sdk/share.js','share'],
-                ['/sdk/vendor/dist/umd/lib-jitsi-meet.min.js','vendor']]).get(
-                    typeof event.sourceId==='string' && event.sourceId.startsWith(local+'/') ? event.sourceId.slice(local.length) : '');
-            const line = Number.isSafeInteger(event.lineNumber) ? event.lineNumber : 0;
-            log(source==='vendor'?'engine':'console',source==='vendor'?'SDK_ERROR':
-                event.level==='error'?'PAGE_ERROR':'PAGE_WARN',source?source+':'+line:null);
+            if (!trusted(event.frame)) return;
+            const {frame,message,level}=consoleEntry(event);
+            log(frame?.startsWith('vendor:')?'engine':'console','LOG',frame,message,0,level);
         });
-        wc.ipc.on('sdk-trace',(e,stage,code,message)=>{
+        wc.ipc.on('sdk-trace',(e,stage,code,message,level,frame)=>{
             if (trusted(e.senderFrame) && typeof code==='string'
-                && ['xmpp','ice','conference','recovery','share','binding','bridge','publish','guest','rtc','renderer','sound'].includes(stage)
-                && /^([A-Z_]{2,26})$/.test(code)) log(stage,code,null,message);
+                && ['engine','xmpp','ice','conference','recovery','share','binding','bridge','publish','guest','rtc','renderer','sound'].includes(stage)
+                && /^([A-Z_]{2,26})$/.test(code)) log(stage,code,typeof frame==='string'?frame:null,message,undefined,level);
         });
         const requested = new Set();
         const trusted = frame => current() && !wc.isDestroyed() && frame === wc.mainFrame && frame.url === entry;

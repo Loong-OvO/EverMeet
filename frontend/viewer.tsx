@@ -27,4 +27,5 @@ require('../app/viewer-preload.cjs').attach({
 });
 window.addEventListener('DOMContentLoaded',()=>{
     createRoot(document.querySelector('header')!).render(<ViewerBar/>);
+    console.debug('Viewer controls mounted');
 },{once:true});

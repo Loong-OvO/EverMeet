@@ -170,6 +170,12 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
             });
             const page = hidden.webContents;
             const isLocal = () => current() && permitted() && !page.isDestroyed() && page.getURL() === local;
+            page.on('console-message',event=>{
+                event.preventDefault();
+                if (!current() || page.isDestroyed() || page.getURL()!==local || event.frame!==page.mainFrame) return;
+                const {frame,message,level}=require('../diagnostics/messages.cjs').consoleEntry(event);
+                trace('LOG',frame,message,level);
+            });
             let used = false;
             page.setWindowOpenHandler(() => ({ action:'deny' }));
             page.on('will-navigate', e => e.preventDefault());
