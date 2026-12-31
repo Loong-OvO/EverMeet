@@ -27,15 +27,22 @@ app.whenReady().then(async () => {
         { headers:{'Content-Type':'text/html'} }));
     wc.session.setPermissionRequestHandler((_wc, _permission, done) => done(false));
     let choice = 0, stopped = 0, grants = 0;
-    const display = broker({ wc, win, origin, allowed:() => true, ended:() => stopped++,
+    let permission = 'denied';
+    const display = broker({ wc, win, origin, platform:'darwin', allowed:() => true, ended:() => stopped++,
         report:message => console.log(message), profile:{width:640,height:360,fps:12,hint:'detail'}
-    }, { ...electron, ...require('./canvas-display.cjs')(() => grants++, () => choice) });
+    }, { ...electron, systemPreferences:{getMediaAccessStatus:type => {
+        assert.equal(type,'screen');
+        return permission;
+    }}, ...require('./canvas-display.cjs')(() => grants++, () => choice) });
     await wc.loadURL(origin);
     assert.equal(await run('(' + installDisplay.toString() + ')()'),true);
     assert.equal(await run('(' + probe.toString() + ')(' + JSON.stringify(profile({mode:'custom',width:640,height:360,fps:12,hint:'detail',systemAudio:true})) + ')'), true);
     const start = 'navigator.mediaDevices.getDisplayMedia({video:true,audio:true})';
     assert.equal(await run(start + '.then(()=>false,e=>e.name)'), 'NotAllowedError');
     assert.ok(!display.live);
+    permission = 'granted';
+    assert.equal(await run(start + '.then(()=>false,e=>e.name)'), 'NotAllowedError');
+    assert.equal(grants,0);
     choice = 1;
     await run(start + '.then(s=>{window.stream=s},e=>{throw Error(e.name+e.message)})');
     assert.ok(display.live);
@@ -66,12 +73,20 @@ app.whenReady().then(async () => {
     assert.equal(stopped,2);
     assert.ok(!display.live);
     assert.equal(await run('stream.getVideoTracks()[0].readyState'),'ended');
+    await run(start + '.then(s=>{window.stream=s})');
+    assert.ok(display.live);
+    permission = 'denied';
+    await delay(850);
+    assert.equal(stopped,3);
+    assert.ok(!display.busy);
+    assert.equal(await run('stream.getVideoTracks()[0].readyState'),'ended');
+    console.log('MAC_PERMISSION_FIXTURE_REVOKED');
     wc.reload();
     await require('node:events').once(wc,'did-finish-load');
     assert.equal(await run('(' + probe.toString() + ')(' + JSON.stringify(profile({video:false,systemAudio:true})) + ')'),true);
     assert.equal(await run(start+'.then(()=>false,()=>true)'),true);
     await audio(false);
-    assert.equal(grants,2);
+    assert.equal(grants,3);
 
     async function audio(video) {
         await run('(' + fixture.toString() + ')()');

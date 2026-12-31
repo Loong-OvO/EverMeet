@@ -10,6 +10,9 @@ const windowsScope = '共享所有输出设备的系统声音，排除本客户�
 const linuxScope = '仅共享当前可验证的原生 PipeWire 立体声，排除本客户端、代理和混音输出。新增来源需重新授权。';
 
 function capability(platform = process.platform, release = os.release(), exists = fs.existsSync) {
+    if (platform === 'darwin') {
+        return {available:false, reason:'macOS 暂时无法验证本机回声隔离，仅可共享画面。'};
+    }
     if (platform === 'win32') {
         if (!(Number(release.split('.')[2]) >= 20348) || process.arch !== 'x64' || !exists(helper)) {
             return { available:false, reason:'需要 Windows x64 内部版本 20348 以上及配套的声音采集组件。' };

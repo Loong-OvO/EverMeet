@@ -94,6 +94,7 @@ test('no fallback to an endpoint, browser loopback, or missing platform helpers'
         assert.equal(result.available,false);
         assert.ok(result.reason);
     }
+    assert.match(capability('darwin','',()=>true).reason,/macOS/);
     assert.equal(capability('linux','',()=>true).available,true);
     assert.equal(capability('win32','10.0.20348',()=>true).available,process.arch === 'x64');
 });

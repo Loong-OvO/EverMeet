@@ -18,8 +18,16 @@ function screens(sources, displays) {
 
 // Electron 45 groups getDisplayMedia and legacy chromeMediaSource requests
 // under the same permission. Never grant that permission in a remote session.
-function broker({ wc, win, origin, profile, allowed, report, ended }, electron = require('electron')) {
+function broker({ wc, win, origin, profile, allowed, report, ended, platform = process.platform }, electron = require('electron')) {
     const { BrowserWindow, desktopCapturer, dialog, MessageChannelMain, screen } = electron;
+    const permissionError = '屏幕录制权限不可用，请检查 macOS 隐私与安全性设置。';
+    function permitted(initial = false) {
+        if (platform !== 'darwin') return true;
+        try {
+            const access = electron.systemPreferences.getMediaAccessStatus('screen');
+            return access === 'granted' || (initial && access === 'not-determined');
+        } catch { return false; }
+    }
     let pending, active, armed;
     function arm(target) {
         if (pending || active || armed || profile) throw Error('display in use');
@@ -38,6 +46,7 @@ function broker({ wc, win, origin, profile, allowed, report, ended }, electron =
         const old = pending || active;
         if (!old) return;
         pending = active = undefined;
+        clearInterval(old.watch);
         old.abort.abort();
         if (old.window && !old.window.isDestroyed()) old.window.destroy();
         if (old.live) {
@@ -70,8 +79,24 @@ function broker({ wc, win, origin, profile, allowed, report, ended }, electron =
         const request = pending = { id, abort:new AbortController() };
         const current = () => pending === request && valid();
         try {
+            if (!permitted(true)) {
+                report(permissionError);
+                return false;
+            }
             const sources = await desktopCapturer.getSources({ types:['screen'], thumbnailSize:{width:0,height:0} });
             if (!current()) return false;
+            if (!permitted()) {
+                report(permissionError);
+                return false;
+            }
+            if (platform === 'darwin') {
+                request.watch = setInterval(() => {
+                    if (!permitted() && (pending === request || active === request)) {
+                        if (!request.live) report(permissionError);
+                        stop(permissionError);
+                    }
+                },500);
+            }
             const list = screens(sources, screen.getAllDisplays());
             if (!list.length) {
                 report('没有可用的整屏，请检查桌面权限或选屏门户。');
@@ -84,6 +109,10 @@ function broker({ wc, win, origin, profile, allowed, report, ended }, electron =
                 buttons:['取消', ...list.map(s => s.label)], defaultId:0, cancelId:0, signal:request.abort.signal
             });
             if (!current()) return false;
+            if (!permitted()) {
+                report(permissionError);
+                return false;
+            }
             if (!list[response-1]) {
                 report('已取消选屏，可重新选择。');
                 return false;
@@ -95,7 +124,7 @@ function broker({ wc, win, origin, profile, allowed, report, ended }, electron =
                     partition:'display-' + randomUUID() }
             });
             const page = hidden.webContents;
-            const isLocal = () => current() && !page.isDestroyed() && page.getURL() === local;
+            const isLocal = () => current() && permitted() && !page.isDestroyed() && page.getURL() === local;
             let used = false;
             page.setWindowOpenHandler(() => ({ action:'deny' }));
             page.on('will-navigate', e => e.preventDefault());

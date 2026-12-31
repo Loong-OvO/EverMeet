@@ -40,3 +40,9 @@ node_modules/.bin/electron --headless --ozone-platform=headless --disable-gpu --
 2. 戴耳机做双端基线记录，开启独立共享并按大厅规则放行。记录 P2P 切 JVB 的时间、音画间隙和恢复。显式开启诊断音后网页应看到动态画面，同时听到主端语音和左右测试音。逐一静音检查无重复，在第三端核对本地调节的独立性。
 3. Windows 核对进程树排除，Linux 核对 PipeWire 专用路由及 Wayland 门户。仅在隔离实验环境使用合成标定源，桌面源左右同时播放 440 / 880 Hz，会议回放独立播放 1370 Hz。把外部采集端合成的双声道 WAV 导入会前检查。标记幅度高于参考的 −40 dB、串扰高于 −20 dB 或参考音缺失均不能通过。换耳机、改变默认设备及拔插后重测。单次频谱通过不能证明系统声安全，仍须用实际远端复核。
 4. 两个共享者并发，分别切换观看及音量。停止、踢出、掉线、拔屏后确认其他端继续，检查窗口、媒体与绑定释放。五人混合入会按各预设记录接收分辨率、帧率、码率、丢包和弱网恢复。分享记录前移除域名、设备、人员、凭据和原始网络日志。
+
+## macOS 和更新验证边界
+
+本轮仅在 Linux 离线评估，不构建或分发 macOS 包。按 [Electron 屏幕权限接口](https://www.electronjs.org/docs/latest/api/system-preferences#systempreferencesgetmediaaccessstatusmediatype-windows-macos) 检查录屏状态，首次请求可触发系统授权，进入选屏前须确认已允许。拒绝、受限或未知均阻止采集，采集中复查，撤回即释放。用权限夹具验证了拒绝及撤回后画布轨结束，尚需在 macOS 验证系统弹窗、撤回通知时机及重启行为。评估 [ScreenCaptureKit 进程排除](https://developer.apple.com/documentation/screencapturekit/scstreamconfiguration/excludescurrentprocessaudio) 时还需验证 Electron 多进程播放，当前禁用 macOS 系统声。
+
+后续需在授权环境核对 Developer ID、应用及辅助组件签名、[公证](https://www.electronjs.org/docs/latest/tutorial/code-signing)和 [Squirrel.Mac 签名要求](https://www.electronjs.org/docs/latest/api/auto-updater#macos)。本版本无自动更新。运行 npm test 时，test/preview-policy.test.cjs 仅用临时密钥和不可执行样本验证拒绝内容损坏及错误签名者、模拟启动失败后恢复已验证备份、拒绝损坏的备份。未配置证书，未测试系统签名、实际安装升级或回滚。
