@@ -91,11 +91,14 @@ function transport(target,name,signal,send=request) {
     const endpoint = new URL('/http-bind',target.origin);
     endpoint.searchParams.set('room',name.toLowerCase());
     let grant;
+    const session = new AbortController();
+    signal = AbortSignal.any([signal,session.signal]);
     signal.addEventListener('abort',()=>{
         endpoint.searchParams.delete('token');
         grant = undefined;
     },{once:true});
     return {
+        retire() { session.abort(); },
         restrictGuest(domains) {
             if (signal.aborted || grant) throw Error('AUTH');
             grant = {guest:true,ref:randomUUID(),domain:domains.anonymousdomain || domains.domain,

@@ -19,16 +19,25 @@ const files = new Set(['/style.css','/sdk/index.html','/sdk/call.css','/sdk/call
     '/sdk/vendor/dist/umd/lib-jitsi-meet.min.js']);
 const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};
 
+let serial = 0;
 function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
     // The incumbent owns all media until the server admits a replacement.
     // There is no role assumption based on the return from the IdP.
     let active, pending, switching = false, ended = false, deadline;
+    let attempts = 0, host = target.mode==='host', retrying = false;
+    function recover(call,manual) {
+        if (ended || switching || active!==call || pending || !sites.has(target.origin)) return;
+        if (!manual && (host || attempts>=2)) return call.send('retryRequired');
+        attempts++;
+        retrying = true;
+        pending = start({...target,mode:host?'host':'guest',devices:{}},true);
+    }
     function stop(message,code) {
         if (ended) return;
         ended = true;
         clearTimeout(deadline);
-        pending?.close();
-        active?.close();
+        pending?.close(message);
+        active?.close(message,code);
         done(message,code);
     }
     function start(next,staged) {
@@ -40,13 +49,22 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
                 active = pending;
                 pending = undefined;
                 switching = false;
+                host = active.host;
+                retrying = false;
                 active.activate();
             } else if (pending === call) {
                 pending = undefined;
                 if (switching) return stop(message,code);
-                active.send('result',code);
+                if (retrying) {
+                    retrying = false;
+                    if (['DENIED','ENDED','EXPIRED','AUTH','BOSH_DENIED','LOBBY','PASSWORD','FULL'].includes(code)) {
+                        return stop(message,code);
+                    }
+                    active.send('retryFailed',code);
+                } else active.send('result',code);
             }
         },fixture,observe,staged,{
+            recover(manual) { recover(call,manual); },
             begin(devices) {
                 if (ended || call !== active || pending || !sites.has(target.origin)) return;
                 pending = start({...target,mode:'host',devices},true);
@@ -59,7 +77,7 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
             withdraw() {
                 // Once our new presence is sent, the old roster can see our own
                 // moderator. It must not cancel its own handover.
-                if (call === active && !switching && !pending?.admitting) pending?.close();
+                if (call === active && !retrying && !switching && !pending?.admitting) pending?.close();
             },
             admitted() {
                 if (pending !== call || ended || switching) return;
@@ -84,8 +102,25 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
     const { signal } = abort;
     const name = roomName(target);
     const pipe = transport(target,name,signal,fixture?.post);
+    const sessionNumber = ++serial;
+    let ending = 'WINDOW';
+    const sink = observe;
+    observe = event=>{
+        const {stage,code} = event;
+        const group = ['guest','binding','bridge'].includes(stage) ? 'guest' :
+            ['portal','sound','helper'].includes(stage) ? 'capture' :
+            ['renderer','console'].includes(stage) ? stage :
+            ['ice','conference','rtc','engine','xmpp','publish'].includes(stage) ? 'sdk' : 'main';
+        sink?.({...event,component:group,session:sessionNumber,
+            role:group==='guest'?'share':target.mode==='host'?'host':'visitor',
+            end:code==='END'?ending:undefined});
+    };
+    function log(stage,code,frame) {
+        if (signal.aborted) return;
+        try { observe({stage,code,frame}); } catch { /* diagnostics cannot own the call */ }
+    }
     const status = lifecycle(observe);
-    let stage;
+    let stage, leaving=false, recovering=false;
     const step = next => {
         stage = next;
         status.step(next,fail);
@@ -107,8 +142,12 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
     function close(message,code) {
         if (signal.aborted) return;
         unbind?.();
-        abort.abort();
+        if (code) ending=code;
+        else if (message==='已取消登录') ending='CANCELLED';
+        else if (message==='已取消入会') ending='CANCELLED';
+        else if (message==='已撤销站点信任') ending='REVOKED';
         status.end(code);
+        abort.abort();
         panel.off('resize',size);
         if (view) {
             if (!panel.isDestroyed() && !staged) panel.contentView.removeChildView(view);
@@ -156,7 +195,21 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
             devTools:false, contextIsolation:true,nodeIntegration:false,webSecurity:true,autoplayPolicy:'no-user-gesture-required',backgroundThrottling:false,
             preload:path.join(__dirname,'preload.cjs') }});
         const wc = view.webContents, session = wc.session;
-        wc.on('console-message',event=>event.preventDefault());
+        wc.on('console-message',event=>{
+            event.preventDefault();
+            if (!['error','warning'].includes(event.level)) return;
+            const source = new Map([['/sdk/call.js','call'],['/sdk/share.js','share'],
+                ['/sdk/vendor/dist/umd/lib-jitsi-meet.min.js','vendor']]).get(
+                    typeof event.sourceId==='string' && event.sourceId.startsWith(local+'/') ? event.sourceId.slice(local.length) : '');
+            const line = Number.isSafeInteger(event.lineNumber) ? event.lineNumber : 0;
+            log(source==='vendor'?'engine':'console',source==='vendor'?'SDK_ERROR':
+                event.level==='error'?'PAGE_ERROR':'PAGE_WARN',source?source+':'+line:null);
+        });
+        wc.ipc.on('sdk-trace',(e,stage,code)=>{
+            if (trusted(e.senderFrame) && typeof code==='string'
+                && ['xmpp','ice','conference','recovery','share','binding','bridge','publish','guest','rtc','renderer'].includes(stage)
+                && /^([A-Z_]{2,26})$/.test(code)) log(stage,code);
+        });
         const requested = new Set();
         const trusted = frame => current() && !wc.isDestroyed() && frame === wc.mainFrame && frame.url === entry;
         // Chromium checks for media permission to enumerate device labels.
@@ -176,10 +229,10 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
             if (initialized && event.isMainFrame && !event.isSameDocument) failed();
         });
         wc.setWindowOpenHandler(()=>({action:'deny'}));
-        wc.on('render-process-gone',failed);
-        wc.on('unresponsive',failed);
+        wc.on('render-process-gone',()=>{ log('renderer','CRASH'); failed(); });
+        wc.on('unresponsive',()=>{ if (current()) observe?.({stage:'renderer',code:'HUNG'}); });
         wc.once('destroyed',failed);
-        const share = shareHost.install({wc,panel,local,target,name,domains,trusted,fixture,signal,
+        const share = shareHost.install({wc,panel,local,target,name,domains,trusted,fixture,signal,log,
             enabled:()=>ready && !staged && current()});
         panel.on('minimize',visibility);
         panel.on('restore',visibility);
@@ -217,7 +270,14 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
                         } catch (err) {
                             const code = ['BOSH_HTTP','BOSH_DENIED','BOSH_RESPONSE','BOSH_REQUEST','FOCUS_SCOPE'].includes(err.message)
                                 ? err.message : ready ? 'LOST' : 'CONNECT';
-                            setImmediate(()=>fail(code));
+                            if (!current() || leaving || recovering) return new Response(null,{status:410});
+                            // A retryable transport failure belongs to Strophe.
+                            // Never let a queued error destroy an admitted view.
+                            if (ready && ['BOSH_HTTP','LOST'].includes(code)) {
+                                observe?.({stage:'bosh',code:'TRANSIENT'});
+                                return new Response(null,{status:503});
+                            }
+                            setImmediate(()=>{ if (current() && !leaving && !recovering) fail(code); });
                             return new Response(null,{status:403});
                         }
                     }
@@ -254,10 +314,28 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         });
         wc.ipc.on('sdk-state',(event,value)=>{
             if (!trusted(event.senderFrame)) return;
+            if (value==='leaving' || value==='retired') {
+                leaving=true;
+                ending=value==='retired'?'SWITCHED':'USER_EXIT';
+            }
+            if (ready && !staged && ['rejoin','manualRetry'].includes(value)) {
+                if (!recovering || leaving) return;
+                return handoff.recover(value==='manualRetry');
+            }
+            if (ready && value==='retiringTransport') {
+                if (leaving || recovering) return;
+                ending='RETIRED';
+                recovering = true;
+                handoff.withdraw();
+                reference = null;
+                pipe.retire();
+                return;
+            }
             if (ready && ['MIC_ON','MIC_OFF','CAM_ON','CAM_OFF','DEVICE','PERMISSION','NETWORK','RESTORED'].includes(value)) {
                 if (value === 'NETWORK') share.stop('连接中断，共享已停止。');
                 status.media(value);
             } else if (!ready && ['connect','room','wait'].includes(value)) {
+                if (value === 'wait' && staged) return fail('LOBBY');
                 if (value === 'wait' && reference) return fail('FOCUS_AUTH');
                 step(value);
                 if (value === 'wait') panel.webContents.send('sdk',{waiting:true});
@@ -275,8 +353,11 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
                 visibility();
                 panel.webContents.focus();
                 panel.webContents.send('show-diagnostics');
-            } else if (value === 'left') close('你已离开会议');
-            else if (value === 'cancel') close('已取消入会');
+            } else if (value === 'left') {
+                if (!leaving) ending='USER_EXIT';
+                close('你已离开会议');
+            }
+            else if (value === 'cancel') { ending='CANCELLED'; close('已取消入会'); }
             else if (typeof value === 'string' && Object.hasOwn(errors,value)) fail(value);
             else if (value === 'fullscreen' && !staged) panel.setFullScreen(!panel.isFullScreen());
         });
@@ -303,7 +384,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         view.webContents.focus();
         panel.webContents.send('sdk-joined');
     }
-    return {close,resume,send,activate,get ready(){return ready;},get admitting(){return stage === 'join' || ready;},get contents() { return view?.webContents; }};
+    return {close,resume,send,activate,get host(){return target.mode==='host';},get ready(){return ready;},get admitting(){return stage === 'join' || ready;},get contents() { return view?.webContents; }};
 }
 
 module.exports = { open, transport };

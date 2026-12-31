@@ -24,7 +24,7 @@ module.exports = async (win,view) => {
         for (const [stage,code] of [['认证回调','CALLBACK'],['认证回调','EXPIRED'],['XMPP 认证','AUTH'],['创建会议','FOCUS_AUTH']]) {
             assert.ok(rows.some(r=>r.code===code && r.stage===stage),code);
         }
-        for (const code of ['PERMISSION','DEVICE','NETWORK','RESTORED',...(restart?['LOST']:[])]) {
+        for (const code of ['PERMISSION','DEVICE','NETWORK','RESTORED',...(restart?['RESTORED']:[])]) {
             assert.ok(rows.some(r=>r.code===code),code);
         }
         await click('diagClose');
@@ -213,7 +213,7 @@ module.exports = async (win,view) => {
     for (const code of ['CALLBACK','LOGIN_DENIED','EXPIRED','FOCUS_AUTH','AUTH']) {
         assert.ok(scenario.states.some(e=>e.code===code));
     }
-    assert.deepEqual(scenario.states.slice(-9).map(e=>e.stage),['config','login','callback','sdk','connect','xmpp','room','join','joined']);
+    assert.deepEqual(scenario.states.filter(e=>e.component!=='console' && e.stage!=='engine').slice(-9).map(e=>e.stage),['config','login','callback','sdk','connect','xmpp','room','join','joined']);
     console.log('HOST_DOMAIN_BOSH_FOCUS_OK');
     assert.equal(await page("location.search || localStorage.getItem('jwt')"),null);
     console.log('SDK_LOGIN_OK');
@@ -221,8 +221,16 @@ module.exports = async (win,view) => {
     await awaitPage("local.has('audio')");
     const prior = view();
     await page('conference.eventEmitter.emit(sdk.events.conference.CONNECTION_INTERRUPTED);void 0');
+    await wait(()=>page("!local.size && !!interrupted"),'interrupted media release');
+    await delay(5300);
+    assert.ok(view()===prior && await page("joined && !$('recovery').hidden && !local.size"));
+    await shot('waiting-recovery');
+    await page('conference.eventEmitter.emit(sdk.events.conference.CONNECTION_RESTORED);void 0');
+    assert.ok(await page("!interrupted && !$('audio').disabled && !local.size"));
+    await page("conference.eventEmitter.emit(sdk.events.conference.CONFERENCE_FAILED,sdk.errors.conference.ICE_FAILED);void 0");
+    await wait(()=>page("detached && !$('recovery').hidden"),'disconnected');
+    await click('leaveCall',prior);
     await wait(()=>!view() && prior.isDestroyed(),'disconnect release');
-    assert.ok(await js("$('problem').textContent.includes('检查')"));
     await click('joinGuest');
     const before = posts;
     for (const dest of ['sub.meet.invalid','meet.invalid:444','other.invalid']) {

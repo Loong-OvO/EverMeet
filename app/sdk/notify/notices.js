@@ -2,7 +2,7 @@ const kinds = new Map([
     ['joined', ['members','normal','有人入会',2500]],
     ['left', ['departures','normal','有人离会',2500]],
     ['host', ['host','success','主持人已到场',5000]],
-    ['offline', ['connection','warning','会议连接中断',0]],
+    ['offline', ['connection','warning','等待连接',0]],
     ['online', ['connection','success','连接已恢复',2500]],
     ['device', ['media','warning','设备不可用',10000]],
     ['permission', ['media','error','请检查设备权限',0]],
@@ -33,9 +33,11 @@ export function createNotices(render, send) {
         const count = (previous?.count || 0) + 1;
         const text = batch && count > 1
             ? (count > 99 ? '99+' : count) + (kind === 'joined' ? ' 人入会' : ' 人离会')
+            : batch && typeof detail==='string' && detail
+                ? detail+(kind==='joined'?' 已入会':' 已离会')
             : group === 'media' && typeof detail === 'string' ? detail : label;
         if (!previous && items.size >= 3) {
-            if (batch) return;
+            if (batch && !previous) return;
             const temporary = [...items.values()].filter(item=>!item.sticky);
             const candidate = temporary.find(item=>item.type === 'normal') || temporary[0];
             if (!candidate) return;
@@ -101,6 +103,7 @@ export function mountNotices(send = ()=>{}) {
                 const icon = document.createElement('i');
                 icon.ariaHidden = 'true';
                 button.setAttribute('aria-label','关闭通知');
+                button.hidden = group==='connection';
                 button.onclick = ()=>notices.dismiss(group);
                 node.append(icon,label,button);
                 nodes.set(group,node);
@@ -129,19 +132,60 @@ export function watchConference(room, events, notices) {
     let joined = false;
     const hasHost = () => room.isModerator() || room.getParticipants().some(p=>!p.isHidden?.() && p.isModerator());
     const role = () => { if (joined) notices.host(hasHost()); };
+    const roster = new Map();
+    const visibleName = value => typeof value==='string'
+        ? Array.from(value.replace(/[\p{Cc}\p{Cf}]/gu,'').trim()).slice(0,32).join('') : '';
+    function guest(id,p) {
+        const key = p?.getProperty?.('plusShare');
+        if (typeof key!=='string') return false;
+        const [v,kind,owner,nonce,extra] = key.split(':');
+        if (v!=='1' || kind!=='guest' || !/^[A-Za-z0-9_-]{1,64}$/.test(owner) || extra!==undefined
+            || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(nonce)) return false;
+        const expected = '1:owner:'+id+':'+nonce;
+        return (owner===room.myUserId?.() ? room.getLocalParticipantProperty?.('plusShare')
+            : room.getParticipantById?.(owner)?.getProperty?.('plusShare'))===expected;
+    }
+    function participant(id,p,entering) {
+        if (!joined || p?.isHidden?.()) return;
+        const previous = roster.get(id);
+        if ((entering && previous) || (!entering && id && !previous)) return;
+        const name = visibleName(p?.getDisplayName?.());
+        if (!entering) {
+            clearTimeout(previous?.timeout);
+            roster.delete(id);
+            if (!previous?.guest && !guest(id,p)) notices.emit('left',name || previous?.name);
+        } else {
+            const entry = {name};
+            roster.set(id,entry);
+            const announce = ()=>{
+                if (roster.get(id)!==entry || !joined) return;
+                entry.guest = guest(id,p);
+                if (!entry.guest) notices.emit('joined',visibleName(p?.getDisplayName?.()) || name);
+            };
+            if (p) entry.timeout = setTimeout(announce,950);
+            else announce();
+        }
+        role();
+    }
     const listeners = [
-        [events.CONFERENCE_JOINED,()=>{ joined = true; role(); }],
-        [events.USER_JOINED,(_,p)=>{ if (joined && !p?.isHidden?.()) notices.emit('joined'); role(); }],
-        [events.USER_LEFT,(_,p)=>{ if (joined && !p?.isHidden?.()) notices.emit('left'); role(); }],
+        [events.CONFERENCE_JOINED,()=>{
+            for (const p of room.getParticipants()) if (p.getId?.()) roster.set(p.getId(),{name:visibleName(p.getDisplayName?.()),guest:guest(p.getId(),p)});
+            joined = true;
+            role();
+        }],
+        [events.USER_JOINED,(id,p)=>participant(id,p,true)],
+        [events.USER_LEFT,(id,p)=>participant(id,p,false)],
         [events.USER_ROLE_CHANGED,role],
         [events.CONNECTION_INTERRUPTED,()=>{ if (joined) notices.emit('offline'); }],
         [events.CONNECTION_RESTORED,()=>{ if (joined && !room.isConnectionInterrupted?.()) notices.emit('online'); }],
         [events.KICKED,()=>notices.emit('error')],
-        [events.CONFERENCE_FAILED,()=>{ if (joined) notices.emit('error'); }]
+        [events.CONFERENCE_FAILED,()=>{ if (joined && !room.isConnectionInterrupted?.()) notices.emit('error'); }]
     ];
     for (const [event,handler] of listeners) room.on(event,handler);
     return ()=>{
         joined = false;
+        for (const entry of roster.values()) clearTimeout(entry.timeout);
+        roster.clear();
         for (const [event,handler] of listeners) room.off(event,handler);
     };
 }

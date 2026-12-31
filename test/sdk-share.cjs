@@ -196,7 +196,7 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     await wait(()=>page('!media.active && !local.size && !conference.getLocalTracks().length'),'interrupted');
     await page('conference.eventEmitter.emit(sdk.events.conference.CONNECTION_RESTORED);void 0');
     assert.ok(await page('!media.active && !local.size && !interrupted'));
-    await tap('shareClose');
+    assert.ok(await page("!$('sharing').open"));
     await tap('exit');
     await wait(()=>!view(),'exit');
     assert.ok(!scenario.leaked);
@@ -205,6 +205,13 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     await click('joinNow');
     await wait(async()=>view() && !view().isLoading() && await page("typeof joined!=='undefined' && joined"),'new meeting');
     assert.ok(await page("!media.active && !local.size && !$('sharing').open"));
+    const stale = view();
+    await page(`for(let i=0;i<2;i++) connection._connectionEmitter?.emit(sdk.events.connection.CONNECTION_DISCONNECTED);
+        conference.eventEmitter.emit(sdk.events.conference.CONNECTION_INTERRUPTED);void 0`);
+    await click('retryCall',stale);
+    await wait(async()=>view() && view()!==stale && stale.isDestroyed() && await page("typeof joined!=='undefined' && joined && !staged"),'new guest admitted');
+    assert.ok(await page("!local.size && !media.active && !interrupted"));
+    console.log('RETRY_VIEW_OK');
     const last = view();
     await click('shareButton',last);
     await page("$('picture').value='';$('picture').dispatchEvent(new Event('change'))");

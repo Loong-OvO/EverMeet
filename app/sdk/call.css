@@ -58,3 +58,8 @@ time,#phase { flex:none }
     #pending p { margin-bottom:12px }
 }
 @media(max-height:380px) { #pending .avatar { display:none } }
+
+#recovery { position:fixed; right:16px; bottom:144px; z-index:601; display:flex; gap:8px }
+.interrupted #recovery ~ nav { opacity:1; pointer-events:auto; transform:none }
+.interrupted #recovery ~ nav button:not(#exit) { pointer-events:none }
+.interrupted #tiles { opacity:.6 }

@@ -3,7 +3,7 @@
 .meeting-notices {
     position:fixed;
     z-index:600;
-    left:16px;
+    right:16px;
     bottom:84px;
     width:min(320px,calc(100% - 32px));
     display:flex;
@@ -48,8 +48,8 @@
 .meeting-notice button::after { background:#0056e0; mask-image:url(../../assets/jitsi/close-large.svg) }
 .meeting-notice button:focus-visible { outline:2px solid #0056e0 }
 .meeting-notice.leaving { animation:notice-out .2s forwards ease; pointer-events:none }
-@keyframes notice-in { from { opacity:0; transform:translateX(-80%) } to { opacity:1; transform:translateX(0) } }
-@keyframes notice-out { from { opacity:1; transform:translateX(0) } to { opacity:0; transform:translateX(-80%) } }
+@keyframes notice-in { from { opacity:0; transform:translateX(80%) } to { opacity:1; transform:translateX(0) } }
+@keyframes notice-out { from { opacity:1; transform:translateX(0) } to { opacity:0; transform:translateX(80%) } }
 @media(max-height:360px) {
     .meeting-notices { max-height:calc(100dvh - 124px); overflow:auto }
     .meeting-notice { flex:none; padding-block:12px }
@@ -57,3 +57,10 @@
 @media(prefers-reduced-motion:reduce) {
     .meeting-notice, .meeting-notice.leaving { animation:none }
 }
+
+.interrupted .meeting-notices { bottom:194px }
+.interrupted .meeting-notice:not(.warning) { display:none }
+.meeting-notice span { unicode-bidi:plaintext }
+
+.interrupted .meeting-notice.warning { order:1 }
+.interrupted .meeting-notice:not(.warning),.interrupted .meeting-notice.warning:has(button:not([hidden])) { display:none }
