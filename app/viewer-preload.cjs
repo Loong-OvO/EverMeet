@@ -1,12 +1,11 @@
 const { ipcRenderer } = require('electron');
 
-ipcRenderer.once('viewer-port', (event,name) => {
+exports.attach = ui => ipcRenderer.once('viewer-port', (event,name) => {
     const [port] = event.ports;
-    const $ = id => document.getElementById(id);
     const canvas = document.querySelector('canvas');
     const ctx = canvas.getContext('2d',{alpha:false});
     const status = document.querySelector('p');
-    $('name').textContent = $('name').title = name;
+    ui.start(name,amount => amount ? step(amount) : scale(0));
     let zoom = 0, stopped = false;
     const viewport = canvas.parentElement;
     // At fit the canvas is letterboxed. At an explicit zoom it has the
@@ -46,9 +45,7 @@ ipcRenderer.once('viewer-port', (event,name) => {
     window.addEventListener('blur',release);
     function scale(value, anchor) {
         zoom = value === 0 ? 0 : Math.max(25,Math.min(400,value));
-        $('fit').textContent = zoom ? Math.round(zoom) + '%' : '适应';
-        $('minus').disabled = zoom === 25;
-        $('plus').disabled = zoom === 400;
+        ui.zoom(zoom);
         canvas.style.width = zoom ? canvas.width * zoom / 100 + 'px' : '';
         canvas.style.height = zoom ? canvas.height * zoom / 100 + 'px' : '';
         bounds(!anchor);
@@ -82,10 +79,6 @@ ipcRenderer.once('viewer-port', (event,name) => {
         const current = zoom || Math.min(canvas.clientWidth/canvas.width,canvas.clientHeight/canvas.height)*100;
         scale(Math.max(25, Math.round(current/25)*25 + amount));
     }
-    $('minus').onclick = () => step(-25);
-    $('plus').onclick = () => step(25);
-    $('fit').onclick = () => scale(0);
-    $('close').onclick = () => window.close();
     document.addEventListener('keydown', event => {
         if (event.key === 'Escape') window.close();
     });

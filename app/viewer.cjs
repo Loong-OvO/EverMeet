@@ -17,7 +17,7 @@ module.exports = function viewer(tell, hotkeys, visibility) {
             width:960, height:610, minWidth:380, minHeight:280, show:false, autoHideMenuBar:true,
             backgroundColor:'#141414', webPreferences:{
                 partition:'viewer-' + nonce, sandbox:true, contextIsolation:true, nodeIntegration:false,
-                webSecurity:true, preload:path.join(__dirname,'viewer-preload.cjs')
+                webSecurity:true, preload:path.join(__dirname,'ui-dist/viewer.js')
             }
         });
         win.removeMenu();
