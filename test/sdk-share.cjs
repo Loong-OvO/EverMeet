@@ -146,8 +146,18 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     await wait(()=>floating.isDestroyed(),'floating close');
     await page('window.watchMembers=true');
     await wait(()=>page('!!window.stripOnly'),'member window only');
+    if(!require('electron').app.commandLine.hasSwitch('headless')){
+        strip.win.minimize();
+        await wait(()=>strip.win.isMinimized()&&page('window.memberRequest===0'),'minimize releases request');
+        strip.win.restore();
+        await wait(()=>page('window.memberRequest===2160'),'restore requests frames');
+        await wait(strip.ready,'restored member frames');
+        console.log('MEMBER_MINIMIZE_OK');
+    }
     await strip.hover();
     await strip.touch('layout');
+    await wait(()=>strip.read("document.getElementById('layout').textContent==='姓名条'"),'only speaker bar');
+    await page('window.memberStripDone=true');
     await wait(()=>page('!!window.noneVisible'),'no views');
     await strip.touch('close');
     await wait(()=>strip.win.isDestroyed(),'strip close');
@@ -160,6 +170,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     await tap('shareButton');
     await wait(()=>page("$('screenStats').textContent.includes('发送通道已启用')"),'resumed stats');
     await shot('statistics');
+    await page('window.readStats=true');
     const rows = await streams;
     assert.ok(rows);
     console.log('RTP_DELTAS',JSON.stringify(rows));
@@ -316,11 +327,18 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     assert.ok(await page("!local.size && !media.active && !interrupted"));
     console.log('RETRY_VIEW_OK');
     const last = view();
+    const again={...api,tap:id=>click(id,last)};
+    const crash=await members.open(again);
+    await members.crash(crash,api);
+    const replacement=await members.open(again);
+    await wait(()=>replacement.read("!document.querySelector('canvas') && !!document.querySelector('.tile b')"),'no old frame');
     await click('shareButton',last);
     await page("$('picture').value='';$('picture').dispatchEvent(new Event('change'))");
     await click('shareStart',last);
     await wait(()=>scenario.capturing && page("media.active"),'capture in new room');
     win.close();
     await wait(()=>last.isDestroyed() && !scenario.capturing,'closing while sharing');
+    assert.ok(replacement.win.isDestroyed());
+    console.log('MEMBER_CRASH_REOPEN_OK');
     console.log('MEDIA_RECOVERY_OK');
 };

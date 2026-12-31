@@ -24,7 +24,6 @@ function memberWindow(refresh,subscriptions) {
         pipes.delete(id);
         pipe.reader.cancel().catch(()=>{});
         pipe.track.stop();
-        clearTimeout(pipe.timer);
     }
     function clear(){
         for(const id of pipes.keys())release(id);
@@ -52,7 +51,7 @@ function memberWindow(refresh,subscriptions) {
         queued=setTimeout(()=>{queued=null;sync();},40);
     }
     function sync(){
-        if(!active?.port||!usable())return;
+        if(!active?.port||!active.visible||!usable())return;
         const now=performance.now();
         for(const [id,end] of levels)if(end<now)levels.delete(id);
         const next=new Map();
@@ -70,6 +69,11 @@ function memberWindow(refresh,subscriptions) {
         if(removed)subscriptions();
         const state={people,audio:local.has('audio'),video:local.has('video'),
             lockAudio:$('audio').disabled,lockVideo:$('video').disabled,en:document.documentElement.lang==='en'};
+        for(const person of people){
+            if(people.some(other=>other!==person&&other.name===person.name)){
+                person.duplicate=true;
+            }
+        }
         const json=JSON.stringify(state);
         if(json===last)return;
         last=json;

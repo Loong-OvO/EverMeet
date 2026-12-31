@@ -73,3 +73,6 @@
     #tiles[data-layout=speaker] section.lead {grid-row:1;grid-column:1/-1}
     #tiles[data-layout=speaker] section:not(.lead){grid-column:auto;grid-row:2}
 }
+#memberFloat {display:flex;align-items:center;gap:7px;padding:6px 8px;color:#adceff;background:#24364d}
+#memberFloat::before {content:"";width:17px;height:17px;background:currentColor;mask:url('/assets/jitsi/pip.svg') center/contain no-repeat}
+#memberFloat:hover {background:#314e72}

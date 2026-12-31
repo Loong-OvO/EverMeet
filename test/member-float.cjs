@@ -129,3 +129,11 @@ module.exports.scene=async api=>{
     console.log('MEMBER_LAYOUT_OK');
     return v;
 };
+
+module.exports.crash=async(v,{wait,page})=>{
+    await wait(()=>v.read('!!document.querySelector(".tile")'),'member ready before crash');
+    v.wc.once('render-process-gone',()=>console.log('MEMBER_PROCESS_GONE'));
+    v.wc.forcefullyCrashRenderer();
+    await wait(()=>v.win.isDestroyed(),'crashed window destroyed');
+    await wait(()=>page("!local.size&&joined&&$('memberFloat').getAttribute('aria-pressed')==='false'"),'crash releases frame consumer');
+};

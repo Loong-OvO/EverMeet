@@ -21,6 +21,8 @@ unshare --user --map-current-user --net --keep-caps sh -ec '
     bwrap --unshare-user --ro-bind / / --dev /dev --tmpfs /tmp --tmpfs /run --tmpfs /sys --proc /proc \
     --bind "$profile" "$profile" --bind "$EVERMEET_UI_SHOTS" "$EVERMEET_UI_SHOTS" -- \
 sh -ec '
+    # The member lifecycle test terminates its own isolated renderer.
+    ulimit -c 0
     export XDG_SESSION_TYPE=x11
     for step in first restart wait promote cookies cleared media portal; do
         if [ "$step" = portal ]; then

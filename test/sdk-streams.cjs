@@ -121,6 +121,7 @@ module.exports = async function streams() {
     let desired;
     conference.setReceiverConstraints = function(request) {
         desired = request.constraints['sample-v0']?.maxHeight;
+        window.memberRequest=desired;
         return original.call(this,request);
     };
     async function enforce(expected) {
@@ -161,6 +162,8 @@ module.exports = async function streams() {
         await enforce(2160);
         await delta('member');
         window.stripOnly=true;
+        for(let i=0;i<120&&!window.memberStripDone;i++)await delay(100);
+        if(!window.memberStripDone)throw Error('member strip');
         for (let i=0;i<120 && desired!==0;i++) await delay(100);
         await enforce(0);
         window.noneVisible=true;
@@ -171,6 +174,9 @@ module.exports = async function streams() {
         setGain('sendVoice',100);
         setGain('mixShare',0);
         await delta('restored');
+        // Keep the real sender alive until the UI has sampled it.
+        for(let i=0;i<120&&!window.readStats;i++)await delay(100);
+        if(!window.readStats)throw Error('sender stats');
         rows.cap = senders.get('system').getParameters().encodings[0].maxBitrate;
         return rows;
     } finally {

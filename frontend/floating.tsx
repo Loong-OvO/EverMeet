@@ -7,7 +7,7 @@ declare function require(name:'electron'):{ipcRenderer:{
     send(event:'member-control',token:string,command:string):void;
 }};
 const {ipcRenderer}=require('electron');
-interface Person {id:number;name:string;source:number;speaking:boolean;dominant:boolean}
+interface Person {duplicate?:boolean;id:number;name:string;source:number;speaking:boolean;dominant:boolean}
 interface Snapshot {
     people:Person[];audio:boolean;video:boolean;lockAudio:boolean;lockVideo:boolean;en:boolean;revision:number;
 }
@@ -18,7 +18,7 @@ const id=(n:unknown)=>Number.isSafeInteger(n)&&(n as number)>0;
 function valid(s:Snapshot){
     return s&&id(s.revision)&&Array.isArray(s.people)&&s.people.length<=32&&
         [s.audio,s.video,s.lockAudio,s.lockVideo,s.en].every(x=>typeof x==='boolean')&&
-        s.people.every(p=>p&&id(p.id)&&(p.source===0||id(p.source))&&typeof p.name==='string'&&p.name.length<=64&&
+        s.people.every(p=>p&&id(p.id)&&(p.duplicate===undefined||p.duplicate===true)&&(p.source===0||id(p.source))&&typeof p.name==='string'&&p.name.length<=64&&
             typeof p.speaking==='boolean'&&typeof p.dominant==='boolean');
 }
 
@@ -89,7 +89,8 @@ function mount(port:MessagePort,token:string){
                 <img src={'assets/jitsi/'+icon+'.svg'} alt=""/>{name==='back'&&label}
             </button>;
         const modes={group:t('多人','Group'),strip:t('姓名条','Names'),speaker:t('单视频','Speaker')};
-        const names=active.map(p=>p.name).join(s.en?', ':'、');
+        const name=(p:Person)=>p.duplicate?p.name+' #'+p.id:p.name;
+        const names=active.map(name).join(s.en?', ':'、');
         return <div className="shell" onPointerEnter={e=>{if(e.pointerType!=='touch')expand(true);}}
             onPointerLeave={e=>{if(e.pointerType!=='touch')expand(false);}}>
             <nav hidden={!tools}>
@@ -113,7 +114,7 @@ function mount(port:MessagePort,token:string){
                     onDoubleClick={()=>toggle(p)} onClick={e=>{if(e.detail===0)toggle(p);}}>
                     {p.source?<canvas key={p.source} ref={node=>{if(node)canvases.set(p.source,node);else canvases.delete(p.source);}}/>:
                         <b>{Array.from(p.name)[0]}</b>}
-                    <span dir="auto">{pin===p.id?'◆ ':''}{p.name}</span>
+                    <span dir="auto">{pin===p.id&&<img alt={t('已固定','Pinned')} src="assets/jitsi/pinned.svg"/>}{name(p)}</span>
                 </button>)}
             </section>
         </div>;
