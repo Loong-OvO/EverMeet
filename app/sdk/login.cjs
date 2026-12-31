@@ -1,0 +1,94 @@
+const { BrowserWindow, dialog } = require('electron');
+const { randomUUID } = require('node:crypto');
+const { authorization } = require('./policy.cjs');
+
+module.exports = function login(parent,target,signal,fixture) {
+    const gate = authorization(target);
+    const win = new BrowserWindow({
+        parent, modal:true, show:false, width:520, height:680, title:'主持人登录',
+        webPreferences:{ partition:'login-'+randomUUID(), sandbox:true, contextIsolation:true,
+            nodeIntegration:false, webSecurity:true, devTools:false, disableDialogs:true }
+    });
+    win.removeMenu();
+    const wc = win.webContents, session = wc.session;
+    session.setPermissionCheckHandler(() => false);
+    session.setPermissionRequestHandler((_wc,_type,done) => done(false));
+    session.setDevicePermissionHandler(() => false);
+    session.on('will-download', e => e.preventDefault());
+    wc.setWindowOpenHandler(() => ({ action:'deny' }));
+    wc.on('page-title-updated',e => e.preventDefault());
+    return new Promise((resolve,reject) => {
+        let settled = false;
+        const timer = setTimeout(fail,180000);
+        function finish(token,cancelled) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            signal.removeEventListener('abort',cancel);
+            if (!win.isDestroyed()) win.destroy();
+            session.webRequest.onBeforeRequest(null);
+            session.webRequest.onHeadersReceived(null);
+            session.closeAllConnections().catch(()=>{});
+            session.clearStorageData().catch(()=>{});
+            if (token) resolve(token);
+            else reject(Error(cancelled ? '已取消登录' : '登录未完成，请检查认证服务是否支持独立登录窗口。'));
+        }
+        function cancel() { finish(null,true); }
+        function fail() { finish(); }
+        wc.on('before-input-event',(event,key) => {
+            if (key.key === 'Escape') { event.preventDefault(); cancel(); }
+        });
+        win.on('closed',cancel);
+        wc.on('render-process-gone',fail);
+        wc.on('did-fail-load',(_e,code,_detail,_url,main) => { if (main && code !== -3) fail(); });
+        signal.addEventListener('abort',cancel,{once:true});
+        if (signal.aborted) return cancel();
+
+        function before(details,done) {
+            const main = details.resourceType === 'mainFrame';
+            let allow = false;
+            try {
+                const url = new URL(details.url);
+                allow = !settled && details.webContentsId === wc.id
+                    && (main ? gate.allow(details.url) : gate.phase === 'login'
+                        && ['https:','data:','blob:'].includes(url.protocol)
+                        && !url.searchParams.has('jwt')
+                        && !(url.origin === target.origin && url.pathname.startsWith('/jitsi-openid/')));
+            } catch { /* deny */ }
+            done({cancel:!allow});
+            if (main && !allow) fail();
+        }
+        function headers(details,done) {
+            if (details.resourceType !== 'mainFrame') return done({});
+            try {
+                if (settled || details.webContentsId !== wc.id) throw Error();
+                const location = Object.entries(details.responseHeaders || {}).find(([key]) => key.toLowerCase() === 'location')?.[1];
+                if (gate.phase === 'start' || gate.phase === 'callback') {
+                    if (details.statusCode !== 302 || location?.length !== 1) throw Error();
+                    if (gate.phase === 'start' && details.url === gate.start) {
+                        const origin = gate.begin(location[0]);
+                        if (!fixture && dialog.showMessageBoxSync(parent,{
+                            message:'打开登录服务？',detail:origin+'\n仅在你信任此登录服务时继续。',
+                            buttons:['取消','继续'],defaultId:0,cancelId:0
+                        }) !== 1) {
+                            done({cancel:true});
+                            return cancel();
+                        }
+                        if (settled) return done({cancel:true});
+                        win.setTitle('主持人登录  '+origin);
+                        win.show();
+                    } else {
+                        const token = gate.finish(details.url,location[0]);
+                        done({cancel:true});
+                        return finish(token);
+                    }
+                } else if (details.statusCode >= 400) throw Error();
+                done({});
+            } catch { done({cancel:true}); fail(); }
+        }
+        session.webRequest.onBeforeRequest(before);
+        session.webRequest.onHeadersReceived(headers);
+        if (fixture) return fixture({win,gate,before,headers});
+        wc.loadURL(gate.start).catch(fail);
+    });
+};

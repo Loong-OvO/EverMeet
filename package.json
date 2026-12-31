@@ -10,10 +10,12 @@
     "prestart": "npm run build:wasapi",
     "start": "electron .",
     "test": "node --test test/*.test.cjs",
-    "smoke": "electron . --smoke"
+    "smoke": "electron . --smoke",
+    "postinstall": "node scripts/install-sdk.cjs"
   },
   "devDependencies": {
     "electron": "45.8.3",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "tar": "7.5.24"
   }
 }
