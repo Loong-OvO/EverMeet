@@ -59,7 +59,7 @@ time,#phase { flex:none }
 }
 @media(max-height:380px) { #pending .avatar { display:none } }
 
-#recovery { position:fixed; right:16px; bottom:144px; z-index:601; display:flex; gap:8px }
-.interrupted #recovery ~ nav { opacity:1; pointer-events:auto; transform:none }
-.interrupted #recovery ~ nav button:not(#exit) { pointer-events:none }
+#recovery { position:fixed; right:16px; bottom:14px; z-index:601; display:flex; gap:8px }
+body.interrupted #recovery ~ nav { display:none }
+body.interrupted .meeting-notices { bottom:68px }
 .interrupted #tiles { opacity:.6 }

@@ -225,6 +225,9 @@ module.exports = async (win,view) => {
     await delay(5300);
     assert.ok(view()===prior && await page("joined && !$('recovery').hidden && !local.size"));
     await shot('waiting-recovery');
+    await size(400,490);
+    await shot('waiting-recovery-narrow');
+    await size(1024,720);
     await page('conference.eventEmitter.emit(sdk.events.conference.CONNECTION_RESTORED);void 0');
     assert.ok(await page("!interrupted && !$('audio').disabled && !local.size"));
     await page("conference.eventEmitter.emit(sdk.events.conference.CONFERENCE_FAILED,sdk.errors.conference.ICE_FAILED);void 0");
@@ -265,7 +268,7 @@ module.exports = async (win,view) => {
     console.log('WINDOW_RELEASE_OK');
 };
 module.exports.fixture = {
-    capture:{...require('electron'),...require('./canvas-display.cjs')(()=>{},()=>scenario.cancel ? 0 : 1)},
+    capture:{...require('electron'),...require('./canvas-display.cjs')(()=>{},()=>scenario.cancel ? 0 : 1,()=>scenario.displayError)},
     info:()=>({available:true,scope:'离线模拟，已排除会议回放'}),
     guestPost:async(url,signal,body)=>{
         if (url.searchParams.has('token') || / token="/.test(body.toString())) {
@@ -294,7 +297,11 @@ module.exports.fixture = {
     config:"anonymousdomain: 'guest.meet.invalid',\ndomain: 'meet.invalid',\nmuc: 'conference.meet.invalid',",
     post:async (url,signal,body)=>{
         posts++;
-        if (scenario.networkError) throw Error('private-test-marker');
+        if (scenario.networkError) {
+            scenario.failedPost = true;
+            throw Error('private-test-marker');
+        }
+        if (scenario.failedPost) scenario.recoveredPost = true;
         const token = url.searchParams.get('token');
         const expected = token ? 'meet.invalid' : 'guest.meet.invalid';
         const xml = body.toString();

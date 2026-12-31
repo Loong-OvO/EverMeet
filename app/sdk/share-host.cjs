@@ -122,7 +122,12 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
                 const body = Buffer.from(await req.arrayBuffer());
                 return await share.pipe.post(body,'',share !== current);
             }
-            catch { if (current === share && !share.abort.signal.aborted) stop('共享信令不可用，请重试。'); }
+            catch {
+                if (current===share && !share.abort.signal.aborted) {
+                    log('guest','GUEST_POST');
+                    stop('共享访客信令失败，请检查匿名入会限制后重试。');
+                }
+            }
         }
         return new Response(null,{status:403});
     }

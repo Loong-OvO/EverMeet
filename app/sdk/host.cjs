@@ -57,7 +57,7 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
                 if (switching) return stop(message,code);
                 if (retrying) {
                     retrying = false;
-                    if (['DENIED','ENDED','EXPIRED','AUTH','BOSH_DENIED','LOBBY','PASSWORD','FULL'].includes(code)) {
+                    if (['DENIED','ENDED','EXPIRED','AUTH','BOSH_DENIED','LOBBY','PASSWORD','FULL','KICKED','LOGIN_DENIED','FOCUS_AUTH'].includes(code)) {
                         return stop(message,code);
                     }
                     active.send('retryFailed',code);
@@ -103,7 +103,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
     const name = roomName(target);
     const pipe = transport(target,name,signal,fixture?.post);
     const sessionNumber = ++serial;
-    let ending = 'WINDOW';
+    let ending = 'WINDOW', closing=false;
     const sink = observe;
     observe = event=>{
         const {stage,code} = event;
@@ -140,7 +140,8 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         size();
     }
     function close(message,code) {
-        if (signal.aborted) return;
+        if (signal.aborted || closing) return;
+        closing = true;
         unbind?.();
         if (code) ending=code;
         else if (message==='已取消登录') ending='CANCELLED';
@@ -207,7 +208,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         });
         wc.ipc.on('sdk-trace',(e,stage,code)=>{
             if (trusted(e.senderFrame) && typeof code==='string'
-                && ['xmpp','ice','conference','recovery','share','binding','bridge','publish','guest','rtc','renderer'].includes(stage)
+                && ['xmpp','ice','conference','recovery','share','binding','bridge','publish','guest','rtc','renderer','sound'].includes(stage)
                 && /^([A-Z_]{2,26})$/.test(code)) log(stage,code);
         });
         const requested = new Set();
@@ -230,7 +231,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         });
         wc.setWindowOpenHandler(()=>({action:'deny'}));
         wc.on('render-process-gone',()=>{ log('renderer','CRASH'); failed(); });
-        wc.on('unresponsive',()=>{ if (current()) observe?.({stage:'renderer',code:'HUNG'}); });
+        wc.on('unresponsive',()=>log('renderer','HUNG'));
         wc.once('destroyed',failed);
         const share = shareHost.install({wc,panel,local,target,name,domains,trusted,fixture,signal,log,
             enabled:()=>ready && !staged && current()});
@@ -270,13 +271,17 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
                         } catch (err) {
                             const code = ['BOSH_HTTP','BOSH_DENIED','BOSH_RESPONSE','BOSH_REQUEST','FOCUS_SCOPE'].includes(err.message)
                                 ? err.message : ready ? 'LOST' : 'CONNECT';
-                            if (!current() || leaving || recovering) return new Response(null,{status:410});
+                            if (!current() || leaving || recovering) {
+                                log('bosh','STALE');
+                                return new Response(null,{status:410});
+                            }
                             // A retryable transport failure belongs to Strophe.
                             // Never let a queued error destroy an admitted view.
                             if (ready && ['BOSH_HTTP','LOST'].includes(code)) {
                                 observe?.({stage:'bosh',code:'TRANSIENT'});
                                 return new Response(null,{status:503});
                             }
+                            log('bosh',code);
                             setImmediate(()=>{ if (current() && !leaving && !recovering) fail(code); });
                             return new Response(null,{status:403});
                         }

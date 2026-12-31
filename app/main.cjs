@@ -462,7 +462,11 @@ app.whenReady().then(async () => {
         leave();
         if (!panel.isDestroyed()) panel.destroy();
     });
-    panel.on('unresponsive', () => { sdk?.close(); stopGuest(); primaryDisplay?.stop(); });
+    panel.on('unresponsive', () => {
+        record('main','HUNG','main');
+        stopGuest();
+        primaryDisplay?.stop();
+    });
     panel.on('close', leave);
 
     panel.on('closed', () => { if (!rehearsal) app.quit(); });

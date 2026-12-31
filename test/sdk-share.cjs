@@ -182,7 +182,14 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     await wait(()=>page("media.active && !!$('screenStats').textContent"),'guest rejoined');
     await page("aux.eventEmitter.emit(sdk.events.conference.KICKED);void 0");
     await wait(()=>page("!media.active && !aux.getLocalTracks().length && local.has('audio')"),'guest kicked');
+    assert.ok(await page("$('shareError').textContent.includes('移出')"));
     console.log('KICK_CLEANUP_OK');
+    await tap('shareStart');
+    await wait(()=>page("media.active && !!$('screenStats').textContent"),'guest for policy rejection');
+    await page("aux.eventEmitter.emit(sdk.events.conference.CONFERENCE_FAILED,sdk.errors.conference.MEMBERS_ONLY_ERROR);void 0");
+    await wait(()=>page("!media.active && !aux.getLocalTracks().length && $('shareError').textContent.includes('访客')"),'guest policy');
+    await shot('guest-policy');
+    console.log('GUEST_DENIED_OK');
     await tap('shareClose');
     await tap('shareButton');
     await tap('independent');
@@ -190,6 +197,15 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     await tap('shareStart');
     await wait(()=>page("!media.active && !!$('shareError').textContent"),'picker denial');
     scenario.cancel = false;
+    for (const [mode,label] of [['reader','无法读取'],['window','整屏']]) {
+        scenario.displayError = mode;
+        await tap('shareStart');
+        await wait(()=>page("!media.active && $('shareError').textContent.includes('"+label+"')"),'source after selection');
+        assert.ok(await page("!$('shareError').textContent.includes('private-test-marker') && !conference.getLocalTracks().some(t=>t.getVideoType?.()==='desktop')"));
+        await shot('portal-'+mode);
+    }
+    scenario.displayError = undefined;
+    console.log('POST_PICKER_OK');
     await tap('shareStart');
     await wait(()=>page("media.active && !!$('screenStats').textContent"),'regular restart');
     await page('conference.eventEmitter.emit(sdk.events.conference.CONNECTION_INTERRUPTED);void 0');
@@ -205,7 +221,19 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     await click('joinNow');
     await wait(async()=>view() && !view().isLoading() && await page("typeof joined!=='undefined' && joined"),'new meeting');
     assert.ok(await page("!media.active && !local.size && !$('sharing').open"));
+    // Let Strophe issue and retry a real XHR in the admitted room.
     const stale = view();
+    const before = scenario.states.length;
+    scenario.networkError = true;
+    await wait(()=>scenario.states.slice(before).some(e=>e.stage==='bosh' && e.code==='TRANSIENT'),'transient BOSH');
+    scenario.networkError = false;
+    try { await wait(()=>scenario.recoveredPost,'next BOSH request'); }
+    catch {
+        console.log('RECOVERY_FLAGS',scenario.states.slice(before).slice(-12).map(e=>e.code).join(' '));
+        throw Error('BOSH did not resume');
+    }
+    assert.ok(view()===stale && await page('joined && !closed && !detached'));
+    console.log('BOSH_TRANSIENT_OK');
     await page(`for(let i=0;i<2;i++) connection._connectionEmitter?.emit(sdk.events.connection.CONNECTION_DISCONNECTED);
         conference.eventEmitter.emit(sdk.events.conference.CONNECTION_INTERRUPTED);void 0`);
     await click('retryCall',stale);

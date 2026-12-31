@@ -37,7 +37,7 @@ export function createNotices(render, send) {
                 ? detail+(kind==='joined'?' 已入会':' 已离会')
             : group === 'media' && typeof detail === 'string' ? detail : label;
         if (!previous && items.size >= 3) {
-            if (batch && !previous) return;
+            if (batch) return;
             const temporary = [...items.values()].filter(item=>!item.sticky);
             const candidate = temporary.find(item=>item.type === 'normal') || temporary[0];
             if (!candidate) return;

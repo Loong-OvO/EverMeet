@@ -91,6 +91,7 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
                 return false;
             }
             if (selecting) {
+                trace('RESTART_PICKER');
                 report('上次选屏仍在进行，请先关闭系统选屏窗口。');
                 return false;
             }
@@ -129,6 +130,7 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
                 return false;
             }
             if (!list[response-1]) {
+                trace('CANCEL');
                 report('已取消选屏，可重新选择。');
                 return false;
             }
@@ -164,6 +166,8 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
                 catch { lost(); }
             });
             function lost() {
+                if (pending===request) trace('NO_TRACK');
+                if (active===request) trace('CAPTURE_LOST');
                 if (pending===request) report('已选屏，但系统未建立画面通道，请重新选择。');
                 if (pending===request || active===request) stop('整屏采集已停止。');
             }

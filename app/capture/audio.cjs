@@ -31,7 +31,7 @@ function capability(platform = process.platform, release = os.release(), exists 
     return { available:false, reason:'无法验证播放进程。需要本机 PipeWire、pw-dump 和 pw-cat。' };
 }
 
-function windows({ launch, input, ready, fail }) {
+function windows({ launch, input, ready, fail, trace=()=>{} }) {
     const child = launch(helper, [String(process.pid)], { cwd:path.dirname(helper) });
     const header = Buffer.from('PLUS-S16LE-48000-2\n');
     let pending = Buffer.alloc(0);
@@ -40,7 +40,10 @@ function windows({ launch, input, ready, fail }) {
         if (!pending) return receive(data);
         pending = Buffer.concat([pending,data]);
         if (pending.length < header.length) return;
-        if (!pending.subarray(0,header.length).equals(header)) return fail('Windows 音频格式未确认。');
+        if (!pending.subarray(0,header.length).equals(header)) {
+            trace('PROTOCOL_ERROR');
+            return fail('Windows 音频格式未确认。');
+        }
         ready();
         receive(pending.subarray(header.length));
         pending = undefined;
@@ -71,7 +74,13 @@ function capture({ send, error, excluded, trace=()=>{}, backend = process.platfo
         error(reason);
     }
     function launch(command,args,options = {}) {
-        const child = spawn(command,args,{ ...options, stdio:['pipe','pipe','ignore'], windowsHide:true });
+        // AppRun prepends bundled libraries for Electron. The host's
+        // PipeWire clients must resolve their own ABI and native SPA plug-ins.
+        const env = {...process.env};
+        if (process.platform==='linux' && env.APPIMAGE) {
+            delete env.LD_LIBRARY_PATH;
+        }
+        const child = spawn(command,args,{ ...options,env, stdio:['pipe','pipe','ignore'], windowsHide:true });
         children.push(child);
         const lost = () => fail(process.platform === 'win32'
             ? 'Windows 进程排除不可用或服务已中断，系统声音已停发。'

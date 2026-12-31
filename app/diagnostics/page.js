@@ -33,6 +33,7 @@
         if (row.tip || row.session || row.stack) {
             const code = document.createElement('code');
             code.textContent = [row.code,row.level,row.component,row.role,row.stack].filter(Boolean).join('  ');
+
             const hint = document.createElement('small');
             hint.textContent = row.tip || '';
             result.append(code,hint);

@@ -263,6 +263,7 @@ function mediaControls(config) {
         if (!s.options.video || s.video?.readyState!=='live') return stop(message);
         client.trace('sound','AUDIO_LOST');
         s.silent = true;
+        client.trace('share','DROP_ONLY');
         s.cancelAudio?.(Error());
         s.receive = undefined;
         s.port?.close();
@@ -356,8 +357,22 @@ function mediaControls(config) {
                         p2p:{enabled:false},startLastN:0,channelLastN:0,openBridgeChannel:true,
                         audioQuality:{stereo:!!target?.stereo,enableOpusDtx:false}
                     });
-                    room.on(ev.CONFERENCE_FAILED,()=>{ if (current===s) stop('共享成员入会失败，请检查访客入会限制。'); });
-                    room.on(ev.KICKED,()=>{ if (current===s) stop('共享成员已被移出会议。'); });
+                    room.on(ev.CONFERENCE_FAILED,reason=>{
+                        if (current!==s) return;
+                        const errors = sdk.errors.conference;
+                        if ([errors.AUTHENTICATION_REQUIRED,errors.MEMBERS_ONLY_ERROR,errors.PASSWORD_REQUIRED,
+                            errors.NOT_ALLOWED_ERROR,errors.CONFERENCE_ACCESS_DENIED].includes(reason) && typeof reason==='string') {
+                            client.trace('guest','GUEST_AUTH');
+                            return stop('共享访客入会受限，可改用常规画面共享。');
+                        }
+                        client.trace('guest','GUEST_REJECTED');
+                        stop('共享成员未能入会，请稍后重试。');
+                    });
+                    room.on(ev.KICKED,()=>{
+                        if (current!==s) return;
+                        client.trace('guest','GUEST_KICKED');
+                        stop('共享成员已被移出会议。');
+                    });
                     for (const key of [ev.CONFERENCE_LEFT,ev.CONNECTION_INTERRUPTED]) room.on(key,fail);
                     const suppress = ()=>{
                         if (s!==current) return;
@@ -380,6 +395,7 @@ function mediaControls(config) {
         });
     }
     async function bind(s) {
+        client.trace('binding','BEGIN');
         const owner = conference.myUserId(), id = s.guestId = s.room.myUserId();
         if (!id || !owner || id === owner) throw Error();
         selfShares.add(id);
@@ -471,11 +487,22 @@ function mediaControls(config) {
         s.reading = true;
         try {
             const pc = s.room.getActivePeerConnection()?.peerconnection;
-            if (s.guest && (!s.bound() || s.room.isP2PActive())) return stop('共享身份或连接已失效。');
+            if (s.guest && !s.bound()) {
+                client.trace('binding','BIND_LOST');
+                return stop('共享成员的绑定已失效，请重新开启。');
+            }
+            if (s.guest && s.room.isP2PActive()) {
+                client.trace('bridge','SHARE_P2P');
+                return stop('共享连接意外切换到直连，已停止共享。');
+            }
             const report = pc && await pc.getStats();
             const output = await s.sample?.();
             if (s!==current) return;
             const rows = [...(report?.values() || [])];
+            if (!pc && !s.waitingForBridge) {
+                s.waitingForBridge = true;
+                client.trace('bridge','BRIDGE_WAIT');
+            }
             if (s.guest && pc && !report) throw Error();
             if (s.guest && rows.some(r=>r.type==='inbound-rtp' && r.bytesReceived>0)) {
                 client.trace('bridge','RECEIVING');
@@ -484,6 +511,7 @@ function mediaControls(config) {
             for (const track of s.tracks) {
                 const raw = track.getTrack();
                 if (!raw || raw.readyState!=='live' || track.isMuted()) {
+                    client.trace('publish','RAW_EXPIRED');
                     if (track.getType()==='audio') return dropSound(s,'声音轨已关闭。');
                     return stop('画面轨已关闭。');
                 }
@@ -503,6 +531,8 @@ function mediaControls(config) {
                     }
                     s[raw.kind+'Bytes']=sent;
                 }
+                if (!active && s[raw.kind+'Active']!==false) client.trace('rtc','WAIT_CHANNEL');
+                s[raw.kind+'Active']=!!active;
                 const info = [active?'发送通道已启用':'等待发送通道'];
                 if (raw.kind==='audio') {
                     if (output?.cap) info.push('上限 '+Math.round(output.cap/1000)+' kbps');
@@ -538,7 +568,7 @@ function mediaControls(config) {
         refreshLogin();
         try {
             const grant = await client.share('start',options);
-            if (!grant) throw Error();
+            if (!grant) return stop('无法开始本次共享，请关闭旧请求或检查共享选项。');
             if (current!==s) return client.share('stop',grant.id);
             Object.assign(s,grant);
             if (options.video) {
@@ -560,7 +590,11 @@ function mediaControls(config) {
             }
             guard(s);
             $('progress').textContent = s.guest?'正在确认共享身份':'正在开启共享';
-            s.timeout = setTimeout(()=>{ if (s===current) stop($('progress').textContent+'超时，请重试。'); },30000);
+            s.timeout = setTimeout(()=>{
+                if (s!==current) return;
+                client.trace(s.room?'publish':'guest',s.room?'PUBLISH_TIMEOUT':'TIMEOUT');
+                stop($('progress').textContent+'超时，请重试。');
+            },30000);
             if (s.guest) {
                 $('progress').textContent='正在连接共享成员';
                 await guest(s);
@@ -582,9 +616,11 @@ function mediaControls(config) {
             $('progress').textContent = '正在采集，以下为本机发送状态';
             stats(s);
             s.timer = setInterval(()=>stats(s),1000);
-        } catch {
+        } catch (error) {
             if (s!==current) return;
-            client.trace('publish','FAILED');
+            const code = new Map([['InvalidStateError','INVALID_STATE'],['NotSupportedError','UNSUPPORTED'],
+                ['OperationError','OPERATION'],['TypeError','SIGNATURE'],['InvalidAccessError','TRACK_SCOPE']]).get(error?.name);
+            client.trace('publish',code || 'FAILED');
             stop($('progress').textContent==='正在添加发送轨'
                 ? '无法添加共享轨，请检查当前摄像头及会议发送限制。'
                 : '未能开启共享，请检查当前选项后重试。'); }

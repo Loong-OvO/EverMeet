@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { BrowserWindow } = require('electron');
-module.exports = function canvasDisplay(granted = () => {}, choose = () => 1) {
+module.exports = function canvasDisplay(granted = () => {}, choose = () => 1, failure=()=>false) {
     // Reach the real display permission and picker callbacks but never open
     // an OS screen. Only the local isolated world gets this canvas fallback.
     class CaptureWindow extends BrowserWindow {
@@ -15,11 +15,14 @@ module.exports = function canvasDisplay(granted = () => {}, choose = () => 1) {
                 try { done({}); } catch (err) { assert.match(err.message,/no video stream/); }
             }));
             await super.loadFile(file);
+            const mode = failure();
+            const surface = mode==='window'?'window':'monitor';
             await page.executeJavaScriptInIsolatedWorld(999, [{code:`
                 const devices = navigator.mediaDevices;
                 const request = devices.getDisplayMedia.bind(devices);
                 devices.getDisplayMedia = async options => {
                     await request(options).catch(() => {});
+                    if (${mode==='reader'}) throw new DOMException('private-test-marker','NotReadableError');
                     const canvas = document.createElement('canvas');
                     canvas.width = 960;
                     canvas.height = 540;
@@ -34,7 +37,7 @@ module.exports = function canvasDisplay(granted = () => {}, choose = () => 1) {
                     const stream = canvas.captureStream(20);
                     const t = stream.getVideoTracks()[0];
                     const settings = t.getSettings.bind(t);
-                    t.getSettings = () => ({ ...settings(),displaySurface:'monitor' });
+                    t.getSettings = () => ({ ...settings(),displaySurface:'${surface}' });
                     return stream;
                 };
                 void 0;

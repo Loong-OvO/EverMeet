@@ -58,9 +58,6 @@
     .meeting-notice, .meeting-notice.leaving { animation:none }
 }
 
-.interrupted .meeting-notices { bottom:194px }
-.interrupted .meeting-notice:not(.warning) { display:none }
 .meeting-notice span { unicode-bidi:plaintext }
 
-.interrupted .meeting-notice.warning { order:1 }
-.interrupted .meeting-notice:not(.warning),.interrupted .meeting-notice.warning:has(button:not([hidden])) { display:none }
+.interrupted .meeting-notice:not(.warning:has(button[hidden])) { display:none }

@@ -344,12 +344,17 @@ function retireTransport() {
     client.state('retiringTransport');
     stopWatching?.();
     for (const track of remote.keys()) removeRemote(track);
+    for (const node of document.querySelectorAll('audio,video')) {
+        node.pause();
+        node.srcObject=null;
+    }
     Promise.resolve().then(()=>conference.leave()).catch(()=>{});
     Promise.resolve().then(()=>connection.disconnect()).catch(()=>{});
 }
 function retryCall(manual) {
     if (!interrupted || closed || (!manual && attemptsMade>=2)) return;
     clearTimeout(backoff);
+    if ($('retryCall').disabled) return;
     retireTransport();
     attemptsMade++;
     client.trace('recovery',manual?'MANUAL':'AUTO');
@@ -372,6 +377,7 @@ function disconnect(hard=false) {
         document.body.classList.add('interrupted');
         $('phase').textContent = '等待连接';
         $('recovery').hidden = false;
+        $('tryHost').hidden = true;
         $('retryCall').textContent=hostMode?'重新登录':'重试连接';
         notices.emit('offline');
         for (const kind of ['audio','video']) {
@@ -426,6 +432,11 @@ function enter(room) {
     stopWatching = watchConference(room,ev,notices);
     room.on(ev.CONFERENCE_FAILED,conferenceError);
     room.on(ev.KICKED,()=>{ if (!detached) finish('KICKED'); });
+    if (ev.ICE_CONNECTION_STATE_CHANGED) room.on(ev.ICE_CONNECTION_STATE_CHANGED,state=>{
+        if (closed || detached) return;
+        const phase = new Map([['connected','ACTIVE'],['disconnected','DISCONNECTED'],['failed','ICE_FAIL']]).get(state);
+        if (phase) client.trace('ice',phase);
+    });
     room.on(ev.CONNECTION_INTERRUPTED,()=>disconnect());
     room.on(ev.CONNECTION_RESTORED,()=>{
         restore();
@@ -458,7 +469,7 @@ function enter(room) {
         room.on(event,()=>{ role(); refreshLogin(); });
     }
     room.on(ev.CONFERENCE_JOINED,()=>{
-        if (closed || joined) return;
+        if (closed || joined || detached) return;
         const wasWaiting = waiting;
         waiting = false;
         if (wasWaiting && attempting) client.state('withdraw');
