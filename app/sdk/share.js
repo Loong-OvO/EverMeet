@@ -411,7 +411,7 @@ function mediaControls(config) {
         });
         $(id).replaceChildren(...parts);
     }
-    async function stats(s) {
+    async function stats(s, confirmation=false) {
         if (s.reading || s!==current) return;
         s.reading = true;
         try {
@@ -437,7 +437,7 @@ function mediaControls(config) {
             }
             if (s.guest && pc && !report) throw Error();
             if (s.guest && pc) {
-                const {audio,video,baseline,other,action}=s.inbound(pc,rows);
+                const {audio,video,baseline,other,action}=s.inbound(pc,rows,confirmation);
                 if (action!==s.lastAction || action!=='idle') {
                     client.trace('bridge','INBOUND','JVB '+action+' audio='+audio+' video='+video+' baseline='+baseline+' repair='+other);
                     s.lastAction=action;
@@ -448,7 +448,7 @@ function mediaControls(config) {
                 }
                 if (action==='verify') {
                     clearTimeout(s.confirm);
-                    s.confirm=setTimeout(()=>stats(s),250);
+                    s.confirm=setTimeout(()=>stats(s,true),250);
                 }
             }
             const output = await s.sample?.();

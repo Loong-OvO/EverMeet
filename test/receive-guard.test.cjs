@@ -25,3 +25,15 @@ test('growing silent, rotating and video payload stop sharing, control and repai
     for(const n of [42,78])assert.equal(read(pc,[...control,rtx,{...row(n,'video'),codecId:'repair'}]).action,'idle');
     assert.equal(read(pc,[{type:'inbound-rtp',bytesReceived:42}]).action,'invalid');
 });
+
+test('a quiet confirmation cannot hide payload arriving every regular interval',()=>{
+    const read=receiveGuard(),pc={};
+    assert.equal(read(pc,[row(400)]).action,'verify');
+    assert.equal(read(pc,[row(400)],true).action,'idle');
+    assert.equal(read(pc,[row(410)]).action,'receiving');
+    const next={};
+    assert.equal(read(next,[row(200)]).action,'verify');
+    assert.equal(read(next,[row(200)],true).action,'idle');
+    assert.equal(read(next,[row(200)]).action,'idle');
+    assert.equal(read(next,[row(210)]).action,'verify');
+});

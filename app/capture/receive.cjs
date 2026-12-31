@@ -3,7 +3,7 @@
 // predate the bridge constraint. Confirm growth on the same connection.
 function receiveGuard() {
     let connection, previous = new Map(), suspect = false;
-    function sample(pc, rows) {
+    function sample(pc, rows, confirmation = false) {
         const changed = pc !== connection;
         const next = new Map(), detail = {audio:0,video:0,other:0,baseline:0};
         let candidate = false;
@@ -37,7 +37,10 @@ function receiveGuard() {
         }
         previous=next;
         const action = !candidate ? 'idle' : suspect ? 'receiving' : 'verify';
-        suspect=candidate;
+        // An extra fast check can prove sustained traffic early. A quiet
+        // check alone cannot clear suspicion: low-rate sources may only
+        // send one packet per regular stats interval.
+        if (!confirmation || candidate) suspect=candidate;
         return {...detail,action};
     }
     return sample;
