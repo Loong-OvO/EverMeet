@@ -1,5 +1,5 @@
 body { display: grid; grid-template-rows: auto minmax(0,1fr); height: 100vh }
-header { position: static; padding: 8px 12px; gap: 6px }
+header { display: flex; align-items: center; position: static; padding: 8px 12px; gap: 6px }
 strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 button { min-width: 36px; min-height: 36px; padding: 6px 10px }
 #fit { width: 64px; font-variant-numeric: tabular-nums }

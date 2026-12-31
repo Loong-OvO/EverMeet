@@ -42,6 +42,7 @@
 <script src="vendor/dist/umd/lib-jitsi-meet.min.js"></script>
 <dialog id="sharing" aria-labelledby="shareTitle">
     <div class="row"><h2 id="shareTitle">共享屏幕</h2><button class="icon plain" id="shareClose" aria-label="关闭"><img src="/assets/jitsi/close-large.svg" alt=""></button></div>
+    <p id="shareError" role="alert"></p>
     <form id="shareForm">
         <div class="pair">
             <label>画面来源<select id="picture"><option value="yes">整屏</option><option value="">不共享</option></select></label>
@@ -71,7 +72,6 @@
         <label id="sendSound">共享发送 <output></output><input type="range" min="0" max="200"></label>
         <button id="stopShare" class="danger">停止共享</button>
     </div>
-    <p id="shareError" role="alert"></p>
 </dialog>
 <dialog id="soundPage" aria-labelledby="soundTitle">
     <div class="row"><h2 id="soundTitle">共享音频</h2><button class="plain" id="soundBack">返回</button></div>
@@ -93,6 +93,7 @@
 <script src="/quality.js"></script>
 <script src="/share-audio.js"></script>
 <script src="helpers.js"></script>
+<script src="watch.js"></script>
 <script src="share.js"></script>
 <script src="call.js"></script>
 </body>

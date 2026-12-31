@@ -41,10 +41,16 @@ function envelope(xml,code) {
     return root;
 }
 
-function bindFocus(body,grant) {
+function bindFocus(body,grant,retiring) {
     const invalid = () => { throw Error('FOCUS_SCOPE'); };
     const xml = body.toString();
     const root = envelope(xml,'BOSH_REQUEST');
+    if (retiring) {
+        const leaving = Array.from(root.childNodes).filter(n=>n.nodeType===1);
+        if (!grant.guest || !grant.sid || (!leaving.length && root.getAttribute('type')!=='terminate')
+            || leaving.some(n=>n.nodeName!=='presence' || n.getAttribute('type')!=='unavailable'
+                || n.getElementsByTagNameNS('*','conference').length)) invalid();
+    }
     if (!grant.sid) {
         if (grant.opening || root.hasAttribute('sid') || root.getAttribute('to') !== grant.domain
             || root.firstChild || xml.includes(grant.ref)) throw Error('BOSH_REQUEST');
@@ -103,10 +109,10 @@ function transport(target,name,signal,send=request) {
             endpoint.searchParams.set('token',token);
             return grant.ref;
         },
-        async post(body,query='') {
+        async post(body,query='',retiring=false) {
             if (signal.aborted || !body.length || body.length > 2*1024*1024
                 || query !== (grant?.token ? '?token='+grant.ref : '')) throw Error('BOSH_REQUEST');
-            const xml = await send(endpoint,signal,grant ? bindFocus(body,grant) : body);
+            const xml = await send(endpoint,signal,grant ? bindFocus(body,grant,retiring) : body);
             if (signal.aborted || !/^\s*(?:<\?xml[^>]*>\s*)?<body[\s>]/i.test(xml)) throw Error('BOSH_RESPONSE');
             let response = xml;
             if (grant) {

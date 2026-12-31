@@ -8,13 +8,18 @@
 #shareError { color:#ffcb92; margin-top:8px }
 #shareStart,#stopShare { width:100%; margin-top:16px }
 #shareLive p { margin:12px 0 }
-#qualityPage,#mixOpen { width:100%; margin-top:10px; justify-content:space-between }
+#qualityPage { width:100%; margin-top:10px; justify-content:space-between }
 #sharing input[type=number],#sharing select,#soundPage input[type=number],#soundPage select { width:100%; margin-top:4px }
 :is(#sharing,#soundPage,#mixer) input[type=range] { width:100%; padding:0 }
 #shareButton[aria-pressed=true] { background:var(--action) }
 #liveStop { padding:4px 10px; min-height:30px; flex:none }
 #mixRows p { margin-top:12px; color:white }
-#tiles section video:not([hidden]) ~ video:not([hidden]) { background:#040404 }
+#shareButton[aria-pressed=false] { background:#333 }
+#shareButton[aria-pressed=false] img { filter:invert(1) }
+#screenStats,#soundStats { display:flex; gap:4px 8px; align-items:center; flex-wrap:wrap }
+#screenStats span,#soundStats span { white-space:nowrap }
+#screenStats:empty,#soundStats:empty { display:none }
+#mixRows p { overflow-wrap:anywhere }
 #tiles section:has(video:not([hidden])) .avatar { visibility:hidden }
 @media(max-width:480px) {
     nav { gap:5px; padding:5px }
@@ -23,3 +28,11 @@
     #sharing,#soundPage,#mixer { padding:14px }
 }
 #videoOptions { padding:0; border:none; margin:0 }
+#shareError:empty { display:none }
+#tiles:not(:has(section:not([hidden]) ~ section:not([hidden]))) { grid-template-columns:1fr }
+.watchControls { display:flex; position:absolute; right:8px; bottom:8px; gap:6px; transition:opacity .16s }
+.watchControls button { padding:5px 9px; background:#141414df; min-height:32px; font-size:13px }
+.watchControls button:hover { background:#333 }
+section:not(:hover,:focus-within) .watchControls { opacity:0 }
+@media(prefers-reduced-motion:reduce) { .watchControls { transition:none } }
+@media(max-width:480px) { .watchControls { flex-direction:column } }

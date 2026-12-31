@@ -108,7 +108,10 @@ test('sharing transport only joins anonymously on its own sid and exact room',as
     await assert.rejects(send(request.replace('room=', 'token="invalid" room=')));
     await assert.rejects(send(request.replace('share','original')));
     await send(request);
+    await assert.rejects(pipe.post(Buffer.from(request),'',true));
+    const leave = '<body xmlns="http://jabber.org/protocol/httpbind" sid="share" type="terminate"/>';
+    await pipe.post(Buffer.from(leave),'',true);
     controller.abort();
     await assert.rejects(send(request));
-    assert.equal(count,2);
+    assert.equal(count,3);
 });

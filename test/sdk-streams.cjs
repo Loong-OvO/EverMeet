@@ -5,7 +5,7 @@ module.exports = async function streams() {
     const pcs = [];
     const original = conference.setReceiverConstraints;
     const guestPC = aux.getActivePeerConnection;
-    const elements = [];
+    let video;
     const participants = conference.getParticipants;
     const adapters = [];
     const nonce = crypto.randomUUID();
@@ -41,13 +41,10 @@ module.exports = async function streams() {
                 tile('sample','小满');
                 return;
             }
-            const el = document.createElement(track.kind);
-            elements.push(el);
-            el.autoplay = true;
-            el.muted = track.kind==='video';
-            el.srcObject = new MediaStream([track]);
-            tile('sample','离线回环').prepend(el);
-            if (track.kind==='video') media.watch('sample-v0',el);
+            video = {isLocal:()=>false,getType:()=>track.kind,getParticipantId:()=>'cast',
+                getSourceName:()=>'sample-v0',getVideoType:()=>'desktop',getTrack:()=>track,
+                attach:el=>{el.srcObject=new MediaStream([track]);},detach:()=>{},on:()=>{},isMuted:()=>false};
+            addRemote(video);
         };
         // Both local descriptions must opt into Opus stereo. This peer
         // fixture models a compatible receiver, not an SDP override in Plus.
@@ -137,12 +134,9 @@ module.exports = async function streams() {
     try {
         await link(conference);
         await link(aux);
-        const el = elements.find(e=>e.tagName==='VIDEO');
-        const second = document.createElement('span');
-        elements.push(second);
-        tile('sample').append(second);
-        second.textContent='副视图';
-        media.watch('sample-v0',second);
+        const el = remote.get(video);
+        document.querySelector('.watchControls button').id='detach';
+        document.querySelector('.watchControls button:last-child').id='float';
         await enforce(2160);
         window.loopReady=true;
         const track = remote.get(adapters[1]).srcObject.getAudioTracks()[0];
@@ -156,10 +150,13 @@ module.exports = async function streams() {
         }
         rows.playback=sliders.length===2 && remote.get(adapters[0]).volume===.2
             && remote.get(adapters[1]).volume===.7 && tiles.get('cast').hidden;
+        for (let i=0;i<200 && !window.viewerReady;i++) await delay(100);
+        if (!window.viewerReady) throw Error('missing viewer');
         el.hidden = true;
         await delay(200);
         await enforce(2160);
-        media.unwatch(second);
+        window.viewerOnly=true;
+        for (let i=0;i<120 && desired!==0;i++) await delay(100);
         await enforce(0);
         setGain('sendVoice',0);
         await delta('hidden');
@@ -176,7 +173,7 @@ module.exports = async function streams() {
         adapters.forEach(removeRemote);
         tiles.get('cast')?.remove();
         tiles.delete('cast');
-        for (const el of elements) { media.unwatch(el); el.srcObject=null; el.remove(); }
+        if (video) removeRemote(video);
         tiles.get('sample')?.remove();
         tiles.delete('sample');
         conference.setReceiverConstraints=original;

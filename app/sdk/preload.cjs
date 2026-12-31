@@ -1,7 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('client',{
-    share:(command,data)=>command === 'start' && !navigator.userActivation.isActive
+    share:(command,data)=>['start','watch'].includes(command) && !navigator.userActivation.isActive
         ? Promise.resolve(false) : ipcRenderer.invoke('sdk-share',command,data),
+    view:fn=>ipcRenderer.on('sdk-view',(_,action,data)=>fn(action,data)),
     shareEnded:fn=>ipcRenderer.on('sdk-share-ended',(_,id,message)=>fn(id,message)),
     hidden:fn=>ipcRenderer.on('sdk-hidden',(_,value)=>fn(value)),
     notice: kind=>{

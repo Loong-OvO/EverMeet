@@ -42,6 +42,7 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     console.log('SDK_DUAL_SOURCE_DISTINCT',result);
     assert.ok(result.before);
     const wc = view(), tap = id=>click(id,wc);
+    assert.equal(await page("client.share('start',{independent:false,systemAudio:true})"),false);
     await tap('shareButton');
     await shot('create');
     await tap('independent');
@@ -75,15 +76,9 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
             return original.apply(this,args);
         };void 0`);
     await tap('shareStart');
-    try {
-        await wait(()=>page("$('progress').textContent.includes('正在采集') && media.active"),'combo');
-    } catch(e) {
-        console.log('STATE',JSON.stringify(await page("[media.active, $('progress').textContent,$('shareError').textContent, $('sharing').open, !!window.aux && aux.getLocalTracks().length,local.size]")));
-        await shot('debug');
-        console.log('BIND_STATUS',sent.map(Boolean),await page("[!!window.aux,conference.getParticipants().length]"));
-        throw e;
-    }
+    await wait(()=>page("$('progress').textContent.includes('正在采集') && media.active"),'combo');
     await shot('bound');
+    assert.equal(await page("client.share('start',{independent:true,video:true})"),false);
     assert.ok(!scenario.leaked && sent.every(Boolean));
     assert.ok(await page(`(()=>{
         const video=[],audio=[],rtc=aux.rtc,old=rtc._channel;
@@ -105,16 +100,41 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     await tap('mixButton');
     await shot('mix');
     await tap('mixClose');
-    const streams = page('('+require('./sdk-streams.cjs').toString()+')()');
+    const streams = page('('+require('./sdk-streams.cjs').toString()+')()').catch(error=>{
+        // Only emit failure categories, never serialize an SDK or SDP error.
+        console.log('LOOP_FAILED',error.name==='TypeError'?'type':'measurement');
+        return null;
+    });
     await wait(()=>page("!!window.loopReady"),'loopback');
     await tap('mixButton');
     await shot('remote-mix');
     await tap('mixClose');
-    await new Promise(resolve=>setTimeout(resolve,500));
+    const {BrowserWindow} = require('electron');
+    const watch = async id=>{
+        await tap(id);
+        const find = ()=>BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('/viewer.html'));
+        await wait(()=>find()?.isVisible() && find().webContents.executeJavaScript("!document.querySelector('canvas').hidden"),'viewer');
+        const window = find();
+        assert.ok(window.webContents.isAudioMuted());
+        await shot(id,window.webContents);
+        return window;
+    };
+    const large = await watch('detach');
+    await click('close',large.webContents);
+    await wait(()=>large.isDestroyed(),'viewer close');
+    const floating = await watch('float');
+    await page('window.viewerReady=true');
+    await wait(()=>page('!!window.viewerOnly'),'viewer remains subscribed');
+    await click('close',floating.webContents);
+    await wait(()=>floating.isDestroyed(),'floating close');
+    console.log('SDK_TWO_VIEWS_OK');
     await shot('rtp');
+    await size(400,490);
     await tap('shareButton');
+    await wait(()=>page("$('screenStats').textContent.includes('发送通道已启用')"),'resumed stats');
     await shot('statistics');
     const rows = await streams;
+    assert.ok(rows);
     console.log('RTP_DELTAS',JSON.stringify(rows));
     assert.equal(rows.cap,128000);
     assert.ok(rows.received.cross < -15 && rows.source.cross < -15 && rows.playback);
@@ -128,6 +148,7 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     assert.equal(await page("$('shareError').textContent"),'隔离失效');
     console.log('REVOKED_OK');
     await tap('shareClose');
+    await size(1024,720);
     await tap('settings');
     await tap('qualityPage');
     assert.equal(await page("$('audioPreset').value"),'custom');
@@ -155,6 +176,11 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     await page("aux.getActivePeerConnection=()=>({peerconnection:{getStats:async()=>[{type:'inbound-rtp',bytesReceived:42}]}});void 0");
     await wait(()=>page("!media.active && $('shareError').textContent.includes('转发')"),'server ignored request');
     console.log('RECEIVE_GUARD_OK');
+    await tap('shareStart');
+    await wait(()=>page("media.active && !!$('screenStats').textContent"),'guest rejoined');
+    await page("aux.eventEmitter.emit(sdk.events.conference.KICKED);void 0");
+    await wait(()=>page("!media.active && !aux.getLocalTracks().length && local.has('audio')"),'guest kicked');
+    console.log('KICK_CLEANUP_OK');
     await tap('shareClose');
     await tap('shareButton');
     await tap('independent');
@@ -172,5 +198,17 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     await tap('exit');
     await wait(()=>!view(),'exit');
     assert.ok(!scenario.leaked);
+    await click('joinGuest');
+    await js("$('url').value='https://meet.invalid/NextRoom'");
+    await click('joinNow');
+    await wait(async()=>view() && !view().isLoading() && await page("typeof joined!=='undefined' && joined"),'new meeting');
+    assert.ok(await page("!media.active && !local.size && !$('sharing').open"));
+    const last = view();
+    await click('shareButton',last);
+    await page("$('picture').value='';$('picture').dispatchEvent(new Event('change'))");
+    await click('shareStart',last);
+    await wait(()=>scenario.capturing && page("media.active"),'capture in new room');
+    win.close();
+    await wait(()=>last.isDestroyed() && !scenario.capturing,'closing while sharing');
     console.log('MEDIA_RECOVERY_OK');
 };

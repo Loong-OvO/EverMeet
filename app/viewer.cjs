@@ -3,12 +3,12 @@ const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { sameOrigin } = require('./policy.cjs');
 
-module.exports = function viewer(tell, hotkeys) {
+module.exports = function viewer(tell, hotkeys, visibility) {
     let current;
     function close() {
         if (current && !current.isDestroyed()) current.destroy();
     }
-    async function open(wc, origin, {id,identity,owner,name}) {
+    async function open(wc, origin, {id,identity,owner,name,floating=false}) {
         const frame = wc.mainFrame;
         if (typeof id !== 'string' || !id || typeof name !== 'string' || !sameOrigin(frame.url,origin)) throw Error();
         close();
@@ -23,7 +23,16 @@ module.exports = function viewer(tell, hotkeys) {
         win.removeMenu();
         const page = win.webContents;
         page.setAudioMuted(true);
-        hotkeys.listen(page);
+        hotkeys?.listen(page);
+        if (visibility) {
+            if (floating) {
+                win.setSize(440,320);
+                win.setAlwaysOnTop(true);
+            }
+            for (const event of ['show','hide','minimize','restore']) win.on(event,()=>{
+                if (win===current && !win.isDestroyed()) visibility(nonce,win.isVisible() && !win.isMinimized());
+            });
+        }
         page.session.setPermissionRequestHandler((_wc,_permission,done) => done(false));
         page.session.setPermissionCheckHandler(() => false);
         page.session.on('will-download', e => e.preventDefault());

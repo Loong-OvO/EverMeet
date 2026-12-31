@@ -136,7 +136,7 @@ function addRemote(track) {
     const el = mount(track,container);
     remote.set(track,el);
     if (track.getType() === 'audio') output(el);
-    else media?.watch(track.getSourceName?.(),el);
+    else media?.watch(track.getSourceName?.(),el,track);
     const refresh = () => { el.hidden = track.isMuted(); media?.regroup(); };
     track.on(sdk.events.track.TRACK_MUTE_CHANGED,refresh);
     refresh();

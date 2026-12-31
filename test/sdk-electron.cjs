@@ -268,6 +268,7 @@ module.exports.fixture = {
     },
     pcm({send,error}) {
         scenario.lose = error;
+        scenario.capturing = true;
         let n = 0;
         const timer = setInterval(()=>{
             const buffer = new Int16Array(1920);
@@ -277,7 +278,7 @@ module.exports.fixture = {
             }
             send(buffer);
         },20);
-        return ()=>clearInterval(timer);
+        return ()=>{ scenario.capturing = false; clearInterval(timer); };
     },
     Native:require('./sdk-notices.cjs').Native,
     observe:event=>scenario.states.push(event),

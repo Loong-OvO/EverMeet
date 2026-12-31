@@ -16,6 +16,11 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
     const electron = require('electron');
     const devices = fixture ? fixture.capture : electron;
     let current;
+    const notify = (action,data)=>{
+        if (!signal.aborted && !wc.isDestroyed() && trusted(wc.mainFrame)) wc.send('sdk-view',action,data);
+    };
+    const viewer = require('../viewer.cjs')(async(_,action,data)=>notify(action,data),null,
+        (nonce,visible)=>notify('visible',{nonce,visible}));
     // Release media immediately. Permit only the old BOSH session to send
     // unavailable/terminate while the SDK leaves, never a new allocation.
     const retiring = new Map();
@@ -43,11 +48,16 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
         report:message=>stop(message),ended:message=>stop(message || '整屏采集已停止。')},devices);
     signal.addEventListener('abort',()=>{
         stop();
+        viewer.close();
         for (const share of retiring.values()) release(share);
     },{once:true});
     wc.ipc.handle('sdk-share',(event,command,data)=>{
         if (!trusted(event.senderFrame) || !enabled() || !devices) return false;
         const file = path.join(app.getPath('userData'),'sdk-sound.json');
+        if (command === 'watch') {
+            if (!/^[a-f0-9-]{36}$/.test(data?.id) || typeof data.floating!=='boolean') return false;
+            return viewer.open(wc,local,{id:data.id,name:'共享画面',floating:data.floating}).then(()=>true,()=>false);
+        }
         if (command === 'info') {
             let sound;
             try { sound = preferences(JSON.parse(fs.readFileSync(file,'utf8'))); } catch {}
@@ -93,8 +103,7 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
         if (share?.pipe && !url.search && enabled() && !wc.isDestroyed() && trusted(wc.mainFrame)) {
             try {
                 const body = Buffer.from(await req.arrayBuffer());
-                if (share !== current && !/ type="(unavailable|terminate)"/.test(body.toString())) throw Error();
-                return await share.pipe.post(body);
+                return await share.pipe.post(body,'',share !== current);
             }
             catch { if (current === share) stop('共享连接失败，请重新开启。'); }
         }

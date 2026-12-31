@@ -9,6 +9,7 @@ function mediaControls(config) {
     let minimized = false, disposed = false;
     const selfShares = new Set();
     const videoViews = new Map();
+    const viewer = watchWindow(subscriptions);
     const owners = ()=>bindings(conference.getParticipants().map(p=>({
         id:p.getId?.(),link:p.getProperty?.('plusShare')
     })));
@@ -17,7 +18,7 @@ function mediaControls(config) {
         if (!joined || disposed) return;
         const constraints = Object.create(null);
         for (const [source,views] of videoViews) {
-            const visible = [...views].some(([el,on])=>on && el.isConnected && !el.closest('[hidden]') && !el.ownerDocument.hidden
+            const visible = viewer.shows(source) || [...views].some(([el,on])=>on && el.isConnected && !el.closest('[hidden]') && !el.ownerDocument.hidden
                 && (!minimized || el.ownerDocument !== document));
             constraints[source] = {maxHeight:visible ? 2160 : 0};
         }
@@ -30,15 +31,25 @@ function mediaControls(config) {
         }
         subscriptions();
     });
-    function watch(source,el) {
+    function watch(source,el,track) {
         if (!source) return;
         el.dataset.source = source;
         if (!videoViews.has(source)) videoViews.set(source,new Map());
         videoViews.get(source).set(el,false);
         observer.observe(el);
+        if (track) {
+            viewer.add(track,el);
+            track.on(sdk.events.track.TRACK_VIDEOTYPE_CHANGED,()=>{
+                if (remote.get(track)!==el || disposed) return;
+                viewer.remove(el);
+                viewer.add(track,el);
+                regroup();
+            });
+        }
     }
     function unwatch(el) {
         if (!el?.dataset.source) return;
+        viewer.remove(el);
         observer.unobserve(el);
         const views = videoViews.get(el.dataset.source);
         views?.delete(el);
@@ -65,7 +76,10 @@ function mediaControls(config) {
             const videos = [...remote].filter(([track,el])=>el.parentElement===box && track.getType()==='video');
             const top = videos.find(([track])=>!track.isMuted() && track.getVideoType?.()==='desktop')
                 || videos.find(([track])=>!track.isMuted());
-            for (const pair of videos) pair[1].hidden = pair !== top;
+            for (const pair of videos) {
+                pair[1].hidden = pair !== top;
+                viewer.refresh(pair[1],box);
+            }
         }
         subscriptions();
         if ($('mixer').open) mix();
@@ -88,7 +102,10 @@ function mediaControls(config) {
         range.oninput = ()=>{ out.value = range.value+'%'; apply(Number(range.value)/100); };
     }
     function adjust(node,value) {
-        node.gain.setTargetAtTime(value,node.context.currentTime,.015);
+        const now = node.context.currentTime;
+        node.gain.cancelScheduledValues(now);
+        if (value===0) node.gain.setValueAtTime(0,now);
+        else node.gain.setTargetAtTime(value,now,.015);
     }
     function bus(stereo,value) {
         const context = new AudioContext({sampleRate:48000,sinkId:{type:'none'}});
@@ -161,7 +178,9 @@ function mediaControls(config) {
     }
     function save() {
         describeAudio();
-        client.share('quality',audio);
+        client.share('quality',audio).then(saved=>{
+            if (!saved) $('soundDescription').textContent='无法保存音质设置，请检查本机存储空间。';
+        });
     }
     $('audioPreset').onchange = ()=>{ audio.preset = $('audioPreset').value; save(); };
     $('channels').onchange = ()=>{ audio.custom.stereo = $('channels').value==='2'; save(); };
@@ -270,6 +289,7 @@ function mediaControls(config) {
         $('shareError').textContent = message;
         if (message && !$('sharing').open && !closed) notices.emit('device',message);
         state();
+        if (message && $('sharing').open) $('sharing').scrollTop = 0;
         render('video');
         refreshLogin();
     }
@@ -396,6 +416,15 @@ function mediaControls(config) {
         if (s!==current) { await discard(track); return; }
         if (mediaType==='audio') s.sample = shareSender(()=>s.room,track.getTrack(),s.options.audio);
     }
+    function describeStream(id,title,values) {
+        const parts = [title,...values].map((text,index)=>{
+            const part = document.createElement('span');
+            if (index===1) part.className='tag';
+            part.textContent=text;
+            return part;
+        });
+        $(id).replaceChildren(...parts);
+    }
     async function stats(s) {
         if (s.reading || s!==current) return;
         s.reading = true;
@@ -421,12 +450,12 @@ function mediaControls(config) {
                     if (output?.cap) info.push('上限 '+Math.round(output.cap/1000)+' kbps');
                     if (output?.stereo!==undefined) info.push(output.stereo?'协商立体声':'协商单声道');
                     if (output?.kbps!=null) info.push('发送 '+output.kbps+' kbps');
-                    $('soundStats').textContent = '系统声音  '+info.join('  ');
+                    describeStream('soundStats','系统声音',info);
                 } else {
                     const row = rows.find(r=>r.type==='outbound-rtp' && r.kind==='video' && r.mid===sender?.mid && sender);
-                    if (row?.frameWidth) info.push(row.frameWidth+' × '+row.frameHeight);
-                    if (row?.framesPerSecond!=null) info.push(row.framesPerSecond+' fps');
-                    $('screenStats').textContent = '整屏  '+info.join('  ');
+                    if (active && row?.frameWidth) info.push(row.frameWidth+' × '+row.frameHeight);
+                    if (active && row?.framesPerSecond!=null) info.push(row.framesPerSecond+' fps');
+                    describeStream('screenStats','整屏',info);
                 }
             }
         } catch {
@@ -477,7 +506,7 @@ function mediaControls(config) {
         } catch { if (s===current) stop('未能开启共享，请检查授权和会议连接。'); }
     }
     function ready() { subscriptions(); }
-    function dispose() { disposed=true; observer.disconnect(); stop(); }
+    function dispose() { disposed=true; observer.disconnect(); viewer.close(); stop(); }
     return {ready,regroup,watch,unwatch,own,microphone,stop,dispose,
         get active(){return !!current;},get regular(){return current && !current.guest;}};
 }
