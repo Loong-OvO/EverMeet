@@ -28,7 +28,7 @@ test('nested SDK and artwork must be present and byte-identical in the ASAR',asy
     const root = path.join(dir,'source');
     const home = path.join(root,'app/ui-dist/home.js');
     fs.mkdirSync(path.dirname(home),{recursive:true});
-    const ui=['home.js','meeting.js','viewer.js','common.css'].map(file=>path.join(path.dirname(home),file));
+    const ui=['home.js','meeting.js','viewer.js','floating.js','common.css'].map(file=>path.join(path.dirname(home),file));
     for (const file of ui) fs.writeFileSync(file,'built');
     const sdk = path.join(root,'app/sdk/vendor/dist/umd/lib-jitsi-meet.min.js');
     const art = path.join(root,'app/assets/jitsi/welcome-background.png');
@@ -46,6 +46,10 @@ test('nested SDK and artwork must be present and byte-identical in the ASAR',asy
     await asar.createPackageFromFiles(root,complete,[...ui,sdk,art]);
     verifyAssets(complete,root);
     assert.throws(()=>verifyAssets(missing,root),/welcome-background.*not found/);
+    const floating = path.join(path.dirname(home),'floating.js');
+    fs.writeFileSync(floating,'changed');
+    assert.throws(()=>verifyAssets(complete,root),/Asset mismatch: .*floating/);
+    fs.writeFileSync(floating,'built');
     fs.writeFileSync(sdk,'bad');
     assert.throws(()=>verifyAssets(complete,root),/Asset mismatch: .*lib-jitsi-meet/);
 });
