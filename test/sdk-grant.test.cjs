@@ -10,10 +10,10 @@ function context() {
         state.posts++;
         state.endpoint = endpoint;
         state.match = endpoint.searchParams.get('token') === grant && body.toString().includes(grant);
-        return '<body>'+grant+'</body>';
+        return state.response ?? '<body xmlns="http://jabber.org/protocol/httpbind" sid="first">'+grant+'</body>';
     });
     const ref = pipe.authorize(grant,{domain:'meet.invalid',muc:'conference.meet.invalid'});
-    const xml = '<body xmlns="http://jabber.org/protocol/httpbind"><iq xmlns="jabber:client" type="set" to="focus.meet.invalid"><conference xmlns="http://jitsi.org/protocol/focus" room="study@conference.meet.invalid" token="'+ref+'"/></iq></body>';
+    const xml = '<body sid="first" xmlns="http://jabber.org/protocol/httpbind"><iq xmlns="jabber:client" type="set" to="focus.meet.invalid"><conference xmlns="http://jitsi.org/protocol/focus" room="study@conference.meet.invalid" token="'+ref+'"/></iq></body>';
     const post = text=>pipe.post(Buffer.from(text),'?token='+ref);
     return {controller,state,pipe,ref,xml,post,grant};
 }
@@ -21,20 +21,39 @@ test('only the expected room and focus can use a live connection grant',async()=
     const {controller,state,pipe,ref,xml,post,grant} = context();
     assert.ok(ref && ref !== grant);
     await assert.rejects(pipe.post(Buffer.from(xml),''));
+    const hello = '<body xmlns="http://jabber.org/protocol/httpbind" to="meet.invalid"/>';
+    await assert.rejects(post(hello.replace('meet.invalid','guest.invalid')));
+    await assert.rejects(post(xml));
+    assert.equal(state.posts,0);
+    await post(hello);
+    await assert.rejects(post(hello));
+    await assert.rejects(post(xml.replace('first','other')));
+    await assert.rejects(post(xml.replace(/<iq.*<\/iq>/,'<presence to="other@conference.meet.invalid/user"/>')));
     for (const bad of [xml.replace('study','else'),xml.replace('focus.meet','other.meet'),
         xml.replace(ref,'other'),xml.replace('protocol/focus','protocol/other'),
         xml.replace('type="set"','type="result"'),xml.replace('conference ','message '),
         xml.replace('token=','other='),xml.replace('token="'+ref+'"','')]) {
         await assert.rejects(post(bad));
     }
-    assert.equal(state.posts,0);
+    assert.equal(state.posts,1);
     const result = await post(xml);
     assert.ok(state.match);
     assert.ok(!(await result.text()).includes(grant));
     controller.abort();
     assert.ok(!state.endpoint.searchParams.has('token'));
     await assert.rejects(post(xml));
-    assert.equal(state.posts,1);
+    assert.equal(state.posts,2);
+});
+
+test('host responses may omit but never replace the session or echo an encoded credential',async()=>{
+    const {post,xml,state,grant,ref} = context();
+    const body = '<body xmlns="http://jabber.org/protocol/httpbind"';
+    await post(body+' to="meet.invalid"/>');
+    state.response = body+' sid="other"/>';
+    await assert.rejects(post(xml),/BOSH_RESPONSE/);
+    state.response = body+'><iq token="'+grant.replaceAll('.','&#46;')+'"/></body>';
+    const result = await (await post(xml)).text();
+    assert.ok(result.includes(ref) && !result.includes('fixture'));
 });
 
 const {lifecycle} = require('../app/sdk/status.cjs');

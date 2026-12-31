@@ -8,9 +8,20 @@ let waiting = false, retry, watchdog, hostMode = false;
 const preferences = {};
 const sdk = window.JitsiMeetJS;
 
-function report(message = '') {
-    $('notice').hidden = !message;
-    $('notice').textContent = $('deviceProblem').textContent = message;
+let notices, watchConference, stopWatching, interrupted, problemSource;
+let mediaEpoch = 0;
+function report(message,source='other',permission=false) {
+    if (closed) return;
+    problemSource = source;
+    $('deviceProblem').textContent = message;
+    notices.emit(permission ? 'permission' : 'device',message);
+    client.state(permission ? 'PERMISSION' : 'DEVICE');
+}
+function recovered(source) {
+    if (source !== problemSource) return;
+    problemSource = undefined;
+    $('deviceProblem').textContent = '';
+    notices.dismiss('media');
 }
 function tile(id,name) {
     if (!tiles.has(id)) {
@@ -48,8 +59,8 @@ function detach(track,el) {
 }
 async function output(el) {
     if (el.setSinkId && el.sinkId !== $('audiooutput').value) {
-        try { await el.setSinkId($('audiooutput').value); }
-        catch { report('无法切换扬声器，请检查输出设备。'); }
+        try { await el.setSinkId($('audiooutput').value); recovered('output'); }
+        catch { report('无法切换扬声器，请检查输出设备。','output'); }
     }
 }
 function addRemote(track) {
@@ -70,7 +81,7 @@ function removeRemote(track) {
 }
 function render(kind) {
     const button = $(kind), mic = kind === 'audio', live = local.has(kind);
-    button.disabled = !joined || busy.has(kind);
+    button.disabled = !joined || Boolean(interrupted) || busy.has(kind);
     $(kind+'input').disabled = busy.has(kind);
     button.setAttribute('aria-pressed',String(live));
     button.title = button.ariaLabel = (live ? '关闭' : '开启')+(mic ? '麦克风' : '摄像头');
@@ -89,7 +100,8 @@ async function devices() {
                 if (known.length === 1) select.value = known[0].deviceId;
             }
         }
-    } catch { report('无法读取设备，请检查系统授权后重试。'); }
+        recovered('list');
+    } catch { report('无法读取设备，请检查系统授权后重试。','list'); }
 }
 function discard(track) {
     try { track.getTrack()?.stop(); } catch { /* stopped */ }
@@ -99,56 +111,62 @@ async function stop(kind) {
     const item = local.get(kind);
     if (!item) return;
     local.delete(kind);
+    if (!closed) client.state(kind === 'audio' ? 'MIC_OFF' : 'CAM_OFF');
     detach(item.track,item.el);
     render(kind);
     await discard(item.track);
 }
 async function toggle(kind,replace=false) {
-    if (!joined || closed || busy.has(kind)) return;
+    if (!joined || interrupted || closed || busy.has(kind)) return;
+    const epoch = mediaEpoch;
+    const stale = ()=>closed || mediaEpoch !== epoch;
     busy.add(kind);
     render(kind);
-    report();
     let track;
     try {
         if (local.has(kind)) {
             await stop(kind);
-            if (!replace || closed) return;
+            if (!replace || stale()) return;
         }
         const selected = $(kind+'input').value;
         if (preferences[kind+'input'] && !selected) {
             delete preferences[kind+'input'];
-            return report('未找到会前选择的设备，请重新选择或再次点击使用系统默认设备。');
+            return report('未找到会前选择的设备，请重新选择或再次点击使用系统默认设备。',kind);
         }
-        if (!await client.device(kind,true) || closed) return;
+        if (!await client.device(kind,true)) return;
         try {
+            if (stale()) return;
             [track] = await sdk.createLocalTracks({ devices:[kind],
                 [kind === 'audio' ? 'micDeviceId' : 'cameraDeviceId']:selected || undefined });
         } finally { await client.device(kind,false); }
-        if (closed) return;
+        if (stale()) return;
         const source = track.getTrack();
         if (selected && source.getSettings().deviceId !== selected) throw Error('device changed');
         await conference.addTrack(track);
-        if (closed) return;
+        if (stale()) return;
         if (source.readyState !== 'live') throw Error('device stopped');
         const item = {track,el:kind === 'video' ? mount(track,tiles.get(null)) : null};
         local.set(kind,item);
+        recovered(kind);
+        client.state(kind === 'audio' ? 'MIC_ON' : 'CAM_ON');
         const lost = () => {
             if (local.get(kind) !== item || closed) return;
             stop(kind);
-            report('设备已断开，请检查设备和系统授权后重试。');
+            report('设备已断开，请检查系统授权后重试。',kind);
         };
         source.addEventListener('ended',lost,{once:true});
         track.on(sdk.events.track.LOCAL_TRACK_STOPPED,lost);
         track.on(sdk.events.track.TRACK_MUTE_CHANGED,()=>{
             if (local.get(kind) === item && item.track.isMuted()) {
                 stop(kind);
-                report(kind === 'audio' ? '麦克风已静音。' : '摄像头已关闭。');
             }
         });
         track = undefined;
         await devices();
-    } catch {
-        report((kind === 'audio' ? '麦克风' : '摄像头')+'不可用，请检查设备和系统授权后重试。');
+    } catch (error) {
+        if (stale()) return;
+        const denied = ['NotAllowedError','gum.permission_denied'].includes(error?.name);
+        report((kind === 'audio' ? '麦克风' : '摄像头')+(denied ? '未获授权，请检查系统权限。' : '不可用，请检查设备后重试。'),kind,denied);
     } finally {
         if (track) await discard(track);
         busy.delete(kind);
@@ -158,6 +176,10 @@ async function toggle(kind,replace=false) {
 function finish(state) {
     if (closed) return;
     closed = true;
+    clearTimeout(interrupted);
+    if (!['left','cancel','LOST'].includes(state)) notices?.emit('error');
+    stopWatching?.();
+    notices?.dispose();
     joined = false;
     clearInterval(clock);
     clearTimeout(retry);
@@ -226,20 +248,42 @@ function enter(room) {
     if (closed) return;
     conference = room;
     const ev = sdk.events.conference;
+    stopWatching = watchConference(room,ev,notices);
     room.on(ev.CONFERENCE_FAILED,conferenceError);
     room.on(ev.KICKED,()=>finish('DENIED'));
-    room.on(ev.CONNECTION_INTERRUPTED,()=>finish('LOST'));
+    room.on(ev.CONNECTION_INTERRUPTED,()=>{
+        if (closed || interrupted) return;
+        if (!joined) return finish('LOST');
+        client.state('NETWORK');
+        interrupted = setTimeout(()=>finish('LOST'),5000);
+        mediaEpoch++;
+        document.body.classList.add('interrupted');
+        $('phase').textContent = '连接中断';
+        for (const kind of ['audio','video']) {
+            stop(kind);
+            render(kind);
+        }
+    });
+    room.on(ev.CONNECTION_RESTORED,()=>{
+        if (closed || !joined || !interrupted || room.isConnectionInterrupted()) return;
+        clearTimeout(interrupted);
+        interrupted = undefined;
+        document.body.classList.remove('interrupted');
+        client.state('RESTORED');
+        role();
+        for (const kind of ['audio','video']) render(kind);
+    });
     room.on(ev.CONFERENCE_LEFT,()=>finish('ENDED'));
     room.on(ev.TRACK_ADDED,addRemote);
     room.on(ev.TRACK_REMOVED,removeRemote);
-    room.on(ev.USER_JOINED,(id,p)=>tile(id,p.getDisplayName()));
+    room.on(ev.USER_JOINED,(id,p)=>{ if (!p.isHidden?.()) tile(id,p.getDisplayName()); });
     room.on(ev.DISPLAY_NAME_CHANGED,(id,name)=>{ if (tiles.has(id)) tile(id,name); });
     room.on(ev.USER_LEFT,id=>{
         for (const track of remote.keys()) if (track.getParticipantId() === id) removeRemote(track);
         tiles.get(id)?.remove();
         tiles.delete(id);
     });
-    const role = () => { if (joined) $('phase').textContent = room.isModerator() ? '主持人' : '已入会'; };
+    const role = () => { if (joined && !interrupted) $('phase').textContent = room.isModerator() ? '主持人' : '已入会'; };
     room.on(ev.USER_ROLE_CHANGED,role);
     room.on(ev.CONFERENCE_JOINED,()=>{
         if (closed || joined) return;
@@ -313,6 +357,10 @@ window.onkeydown = event=>{
 };
 async function start() {
     const config = await client.start();
+    const module = await import('./notify/notices.js');
+    if (closed) return;
+    notices = module.mountNotices(client.notice);
+    watchConference = module.watchConference;
     Object.assign(preferences,config.devices);
     $('room').textContent = config.name;
     $('room').title = config.origin;

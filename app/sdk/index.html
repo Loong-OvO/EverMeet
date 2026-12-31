@@ -6,6 +6,7 @@
 <title>会议</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="call.css">
+<link rel="stylesheet" href="notify/notices.css">
 </head>
 <body>
 <header><strong id="room"></strong><span id="phase" class="tag">连接中</span><span id="example" class="tag" hidden>离线模拟</span><time id="clock"></time></header>
@@ -16,7 +17,6 @@
     <button id="cancelWait">取消等待</button>
 </div>
 <main id="tiles"></main>
-<div id="notice" role="alert" hidden></div>
 <nav aria-label="会议控制">
     <button id="audio" disabled aria-label="开启麦克风"><img alt="" src="/assets/jitsi/mic-slash.svg"></button>
     <button id="video" disabled aria-label="开启摄像头"><img alt="" src="/assets/jitsi/video-off.svg"></button>

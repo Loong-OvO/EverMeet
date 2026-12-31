@@ -5,7 +5,7 @@ const { randomUUID } = require('node:crypto');
 const {errors} = require('../sdk/status.cjs');
 const limit = 300;
 const stages = {
-    config:'会议配置', wait:'等待主持人', joined:'已入会', closed:'会话结束',
+    config:'会议配置', wait:'等待主持人', joined:'已入会', closed:'会话',
     start:'启动', login:'登录窗口', callback:'认证回调', sdk:'会议组件', connect:'连接',
     xmpp:'XMPP 认证', room:'创建会议', lobby:'等候室', join:'入会', media:'媒体',
     exception:'异常', release:'释放资源'
@@ -24,6 +24,7 @@ const codes = {
     BLOCKED:['跳转受限','核对认证站点和登录方式'],
     AUTH:['认证失败','重新登录并核对账号权限'],
     DENIED:['拒绝入会','请主持人确认入会权限'],
+    RESTORED:['连接已恢复'], PERMISSION:['设备权限不足','检查系统授权后重试'],
     DEVICE:['设备不可用','检查系统授权和设备占用'],
     FAILED:['失败','查看前一步状态后重试'],
     UNKNOWN:['未知错误','重试并记录发生时间']

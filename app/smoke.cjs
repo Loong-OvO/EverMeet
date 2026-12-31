@@ -87,6 +87,19 @@ module.exports = async (panel, probe, { conference, setRoom }) => {
     const wc = panel.webContents;
     assert.equal(await wc.executeJavaScript("!!window.meeting && !!document.querySelector('form') && !window.require"), true);
     assert.equal(await wc.executeJavaScript("typeof window.process"), "undefined");
+    // Exercise the bundled diagnostics script, preload and main-frame IPC
+    // without changing a preference or exporting any user data.
+    assert.equal(await wc.executeJavaScript(`(async () => {
+        const panel = document.getElementById('diagnostics');
+        document.getElementById('debug').click();
+        const toggle = document.getElementById('diagToggle');
+        for (let i = 0; toggle.disabled && i < 100; i++) {
+            await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        const ready = panel.open && !toggle.disabled && panel.querySelectorAll('[role="switch"]').length === 1;
+        document.getElementById('diagClose').click();
+        return ready && !panel.open;
+    })()`), true);
     const target = room('https://meet.invalid/check', 'Offline');
     setRoom(target);
     const windows = [];

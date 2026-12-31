@@ -54,6 +54,10 @@ function lifecycle(observe=()=>{},schedule=setTimeout,clear=clearTimeout) {
         stage = 'closed';
         emit('END');
     }
-    return {step,end};
+    function media(code) {
+        if (stage !== 'joined' || !['MIC_ON','MIC_OFF','CAM_ON','CAM_OFF','DEVICE','PERMISSION','NETWORK','RESTORED'].includes(code)) return;
+        try { observe({stage:'media',code}); } catch { /* optional diagnostics */ }
+    }
+    return {step,end,media};
 }
 module.exports = { errors,lifecycle };

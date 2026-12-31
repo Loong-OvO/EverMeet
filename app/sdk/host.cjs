@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const { canCapture } = require('../policy.cjs');
 const { roomName, hosts } = require('./policy.cjs');
 const { errors,lifecycle } = require('./status.cjs');
+const {bindNotifications} = require('./notify/native.cjs');
 const login = require('./login.cjs');
 
 // The renderer sees only bundled resources and a relative BOSH endpoint.
@@ -13,6 +14,7 @@ const login = require('./login.cjs');
 const local = 'https://sdk.invalid';
 const entry = local+'/sdk/index.html';
 const files = new Set(['/style.css','/sdk/index.html','/sdk/call.css','/sdk/call.js',
+    '/sdk/notify/notices.css','/sdk/notify/notices.js',
     '/sdk/vendor/dist/umd/lib-jitsi-meet.min.js']);
 const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};
 
@@ -27,7 +29,7 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
         stage = next;
         status.step(next,fail);
     };
-    let view, reference = null, ready = false, initialized = false;
+    let unbind, view, reference = null, ready = false, initialized = false;
     const current = () => !signal.aborted && !panel.isDestroyed() && sites.has(target.origin);
     const size = () => {
         const [width,height] = panel.getContentSize();
@@ -35,6 +37,7 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
     };
     function close(message,code) {
         if (signal.aborted) return;
+        unbind?.();
         abort.abort();
         status.end(code);
         panel.off('resize',size);
@@ -109,6 +112,10 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
         wc.once('destroyed',failed);
         session.webRequest.onBeforeRequest((details,cb) => {
             const url = new URL(details.url);
+            if (url.origin === local && url.pathname === '/http-bind') {
+                return cb({cancel:!initialized || details.webContentsId !== wc.id || !trusted(details.frame)
+                    || details.method !== 'POST' || Boolean(url.username || url.password)});
+            }
             const bridge = url.protocol === 'wss:' && url.host === new URL(target.origin).host
                 && url.pathname.startsWith('/colibri-ws/') && !url.username && !url.password;
             cb({cancel:!current() || !(url.origin === local || bridge || url.protocol === 'blob:')});
@@ -154,7 +161,9 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
         });
         wc.ipc.on('sdk-state',(event,value)=>{
             if (!trusted(event.senderFrame)) return;
-            if (!ready && ['connect','room','wait'].includes(value)) {
+            if (ready && ['MIC_ON','MIC_OFF','CAM_ON','CAM_OFF','DEVICE','PERMISSION','NETWORK','RESTORED'].includes(value)) {
+                status.media(value);
+            } else if (!ready && ['connect','room','wait'].includes(value)) {
                 if (value === 'wait' && reference) return fail('FOCUS_AUTH');
                 step(value);
                 if (value === 'wait') panel.webContents.send('sdk',{waiting:true});
@@ -172,6 +181,7 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
             else if (value === 'fullscreen') panel.setFullScreen(!panel.isFullScreen());
         });
         panel.contentView.addChildView(view);
+        unbind = bindNotifications(panel,view,trusted,fixture?.Native);
         panel.on('resize',size);
         size();
         await wc.loadURL(entry);

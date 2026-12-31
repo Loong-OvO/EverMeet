@@ -33,16 +33,32 @@ function request(url,signal,body) {
 // The pinned SDK puts its token argument both in the BOSH URL and in the
 // allocation IQ. Give it a session-local reference. Only resolve that reference
 // on this side of the private protocol, immediately before the HTTPS POST.
+function envelope(xml,code) {
+    const invalid = () => { throw Error(code); };
+    if (/<!DOCTYPE/i.test(xml)) invalid();
+    const root = new DOMParser({errorHandler:invalid}).parseFromString(xml,'application/xml').documentElement;
+    if (root.nodeName !== 'body' || root.namespaceURI !== 'http://jabber.org/protocol/httpbind') invalid();
+    return root;
+}
+
 function bindFocus(body,grant) {
     const invalid = () => { throw Error('FOCUS_SCOPE'); };
     const xml = body.toString();
-    if (!xml.includes(grant.ref) && !/<conference[\s>]/.test(xml)) return body;
-    if (xml.includes('<!')) invalid();
-    const doc = new DOMParser({errorHandler:invalid}).parseFromString(xml,'application/xml');
-    const root = doc.documentElement;
-    if (root.nodeName !== 'body' || root.namespaceURI !== 'http://jabber.org/protocol/httpbind') invalid();
+    const root = envelope(xml,'BOSH_REQUEST');
+    if (!grant.sid) {
+        if (grant.opening || root.hasAttribute('sid') || root.getAttribute('to') !== grant.domain
+            || root.firstChild || xml.includes(grant.ref)) throw Error('BOSH_REQUEST');
+        grant.opening = true;
+        return body;
+    }
+    if (root.getAttribute('sid') !== grant.sid
+        || (root.hasAttribute('to') && root.getAttribute('to') !== grant.domain)) throw Error('BOSH_REQUEST');
+    for (const presence of Array.from(root.getElementsByTagNameNS('*','presence'))) {
+        if (presence.parentNode === root && presence.hasAttribute('to')
+            && presence.getAttribute('to').split('/')[0] !== grant.room) invalid();
+    }
     let bound = false;
-    for (const element of Array.from(root.getElementsByTagName('conference'))) {
+    for (const element of Array.from(root.getElementsByTagNameNS('*','conference'))) {
         const iq = element.parentNode;
         if (element.namespaceURI !== 'http://jitsi.org/protocol/focus'
             || iq.parentNode !== root || iq.nodeName !== 'iq' || iq.namespaceURI !== 'jabber:client'
@@ -51,8 +67,11 @@ function bindFocus(body,grant) {
         element.setAttribute('token',grant.token);
         bound = true;
     }
-    if (!bound) invalid();
-    const result = new XMLSerializer().serializeToString(doc);
+    if (!bound) {
+        if (xml.includes(grant.ref)) invalid();
+        return body;
+    }
+    const result = new XMLSerializer().serializeToString(root);
     if (result.includes(grant.ref)) invalid();
     return Buffer.from(result);
 }
@@ -68,7 +87,7 @@ function transport(target,name,signal,send=request) {
     return {
         authorize(token,domains) {
             if (signal.aborted || grant) throw Error('AUTH');
-            grant = {token,ref:randomUUID(),focus:domains.focus || 'focus.'+domains.domain,
+            grant = {token,ref:randomUUID(),domain:domains.domain,focus:domains.focus || 'focus.'+domains.domain,
                 room:encodeURIComponent(name.toLowerCase()).toLowerCase()+'@'+domains.muc.toLowerCase()};
             endpoint.searchParams.set('token',token);
             return grant.ref;
@@ -78,8 +97,20 @@ function transport(target,name,signal,send=request) {
                 || query !== (grant ? '?token='+grant.ref : '')) throw Error('BOSH_REQUEST');
             const xml = await send(endpoint,signal,grant ? bindFocus(body,grant) : body);
             if (signal.aborted || !/^\s*(?:<\?xml[^>]*>\s*)?<body[\s>]/i.test(xml)) throw Error('BOSH_RESPONSE');
-            // XMPP errors can echo the rejected IQ, including the token attribute.
-            return new Response(grant ? xml.replaceAll(grant.token,grant.ref) : xml,
+            let response = xml;
+            if (grant) {
+                // Later responses normally omit sid. Never switch sessions.
+                const root = envelope(xml,'BOSH_RESPONSE');
+                const sid = root.getAttribute('sid');
+                if (!grant.sid) {
+                    if (!sid && root.getAttribute('type') !== 'terminate') throw Error('BOSH_RESPONSE');
+                    grant.sid = sid;
+                } else if (root.hasAttribute('sid') && sid !== grant.sid) throw Error('BOSH_RESPONSE');
+                // Rejected IQs can echo token attributes, including XML character references.
+                if (xml.includes('&#')) response = new XMLSerializer().serializeToString(root);
+                response = response.replaceAll(grant.token,grant.ref);
+            }
+            return new Response(response,
                 {headers:{'Content-Type':'text/xml','Cache-Control':'no-store'}});
         }
     };

@@ -24,6 +24,9 @@ module.exports = async (win,view) => {
         for (const [stage,code] of [['认证回调','CALLBACK'],['认证回调','EXPIRED'],['XMPP 认证','AUTH'],['创建会议','FOCUS_AUTH']]) {
             assert.ok(rows.some(r=>r.code===code && r.stage===stage),code);
         }
+        for (const code of ['PERMISSION','DEVICE','NETWORK','RESTORED',...(restart?['LOST']:[])]) {
+            assert.ok(rows.some(r=>r.code===code),code);
+        }
         await click('diagClose');
         console.log(restart ? 'DIAG_RESTART_OK' : 'DIAG_EXPORT_OK');
     }
@@ -168,9 +171,14 @@ module.exports = async (win,view) => {
     await awaitPage("!local.has('video')");
     await page("window.gum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);window.tries=0;navigator.mediaDevices.getUserMedia=async()=>{tries++;throw new DOMException('','NotReadableError')};void 0");
     await click('video',view());
-    await awaitPage("!$('notice').hidden");
+    await awaitPage("document.querySelector('.meeting-notices').textContent.includes('摄像头不可用')");
     await shot('08-unavailable');
     assert.equal(await page("local.has('audio') && !local.has('video') && tries===1"),true);
+    await page("navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('','NotAllowedError')};void 0");
+    await click('video',view());
+    await awaitPage("document.querySelector('.meeting-notices').textContent.includes('未获授权')");
+    await shot('notice-permission');
+    assert.ok(scenario.states.some(e=>e.stage==='media' && e.code==='PERMISSION'));
     await page('navigator.mediaDevices.getUserMedia=window.gum;void 0');
     await click('video',view());
     await awaitPage("local.has('video')");
@@ -180,6 +188,8 @@ module.exports = async (win,view) => {
     await awaitPage("local.size===2");
     assert.ok(await page("testSources.every(t=>t.readyState==='ended')"));
     console.log('MUTE_REVOKE_RETRY_OK');
+    await wait(()=>page("!document.querySelector('.meeting-notice')"),'dismiss after device retry');
+    await require('./sdk-notices.cjs').verify({win,page,wait,shot,size,scenario});
     await size(1024,720);
     const first = view();
     await click('exit',view());
@@ -234,6 +244,7 @@ module.exports = async (win,view) => {
     console.log('WINDOW_RELEASE_OK');
 };
 module.exports.fixture = {
+    Native:require('./sdk-notices.cjs').Native,
     observe:event=>scenario.states.push(event),
     login:require('./sdk-login.cjs').fixture,
     config:"anonymousdomain: 'guest.meet.invalid',\ndomain: 'meet.invalid',\nmuc: 'conference.meet.invalid',",

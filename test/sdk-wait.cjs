@@ -35,6 +35,7 @@ module.exports = async function verify({win,view,js,page,click,key,wait,shot,siz
     const active = view();
     const until = scenario.attempts[0]+46200;
     await delay(Math.max(0,until-Date.now()));
+    assert.ok(await page("!document.querySelector('.meeting-notice')"));
     assert.ok(active === view() && await guests() && !scenario.joined);
     assert.ok(scenario.attempts.length >= 6 && scenario.attempts.length <= 10);
     for (let i=1;i<scenario.attempts.length;i++) assert.ok(scenario.attempts[i]-scenario.attempts[i-1]>=4900);

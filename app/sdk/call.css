@@ -15,7 +15,6 @@ nav button { padding:10px; height:44px; min-width:44px }
 nav button:not(#pin)[aria-pressed=false] { background:#fff; color:#141414 }
 nav button:not(#pin)[aria-pressed=false] img { filter:none }
 img { filter:invert(1); width:22px; height:22px }
-#notice { padding:8px 12px; background:#43242a; margin:0 8px 6px; border-radius:6px }
 label { margin:12px 0 }
 #deviceProblem { color:#ffb6be }
 @media(max-width:580px) {
@@ -32,8 +31,6 @@ nav { z-index:2; transition:opacity .16s ease-out, transform .16s ease-out; box-
 .fixed nav { width:100%; margin:0; justify-content:center; border-radius:0 }
 .fixed #pin { background:var(--action) }
 .joined:not(.fixed) .name { bottom:auto; top:8px }
-#notice:not([hidden]) { z-index:1; margin-bottom:0 }
-.joined:not(.fixed):has(#notice:not([hidden])) #notice { margin-bottom:80px }
 @media(max-width:360px) {
     nav { gap:5px }
     nav button { padding:8px; min-width:36px; height:38px }
@@ -46,3 +43,5 @@ nav { z-index:2; transition:opacity .16s ease-out, transform .16s ease-out; box-
 #pending p { margin:8px 0 24px; color:var(--muted) }
 #pending button { margin:auto; padding-inline:24px }
 @media(prefers-reduced-motion:reduce) { #pending { animation:none } nav { transition:none } }
+#devices .row:last-child button { margin-top:0 }
+.joined.interrupted #phase { background:#403421; color:#ffe0a8 }
