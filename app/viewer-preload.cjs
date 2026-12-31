@@ -9,11 +9,41 @@ ipcRenderer.once('viewer-port', (event,name) => {
     $('name').textContent = $('name').title = name;
     let zoom = 0, stopped = false;
     const viewport = canvas.parentElement;
-    function center() {
-        viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth)/2;
-        viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight)/2;
+    // At fit the canvas is letterboxed. At an explicit zoom it has the
+    // frame's aspect ratio, so native scroll bounds are the exact pan limits.
+    let grab;
+    function release(event) {
+        if (!grab || (event?.pointerId !== undefined && event.pointerId !== grab.id)) return;
+        const {id} = grab;
+        grab = undefined;
+        canvas.classList.remove('grabbing');
+        if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     }
-    window.addEventListener('resize',center);
+    function bounds(center) {
+        release();
+        const x = Math.max(0,viewport.scrollWidth - viewport.clientWidth);
+        const y = Math.max(0,viewport.scrollHeight - viewport.clientHeight);
+        canvas.classList.toggle('pannable',Boolean(zoom && (x || y)));
+        viewport.scrollLeft = center ? x/2 : Math.min(x,viewport.scrollLeft);
+        viewport.scrollTop = center ? y/2 : Math.min(y,viewport.scrollTop);
+    }
+    const resize = new ResizeObserver(()=>bounds(!zoom));
+    resize.observe(viewport);
+    canvas.addEventListener('pointerdown',event=>{
+        if (grab || !event.isPrimary || event.button!==0 || !canvas.classList.contains('pannable')) return;
+        canvas.setPointerCapture(event.pointerId);
+        grab = {id:event.pointerId,x:event.clientX,y:event.clientY};
+        canvas.classList.add('grabbing');
+    });
+    canvas.addEventListener('pointermove',event=>{
+        if (grab?.id!==event.pointerId) return;
+        if (!(event.buttons & 1)) return release(event);
+        viewport.scrollBy(grab.x-event.clientX,grab.y-event.clientY);
+        grab.x=event.clientX;
+        grab.y=event.clientY;
+    });
+    for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,release);
+    window.addEventListener('blur',release);
     function scale(value) {
         zoom = value === 0 ? 0 : Math.max(25,Math.min(400,value));
         $('fit').textContent = zoom ? zoom + '%' : '适应';
@@ -21,7 +51,7 @@ ipcRenderer.once('viewer-port', (event,name) => {
         $('plus').disabled = zoom === 400;
         canvas.style.width = zoom ? canvas.width * zoom / 100 + 'px' : '';
         canvas.style.height = zoom ? canvas.height * zoom / 100 + 'px' : '';
-        center();
+        bounds(true);
     }
     function step(amount) {
         const current = zoom || Math.min(canvas.clientWidth/canvas.width,canvas.clientHeight/canvas.height)*100;
@@ -38,6 +68,8 @@ ipcRenderer.once('viewer-port', (event,name) => {
     function stop() {
         if (stopped) return;
         stopped = true;
+        release();
+        resize.disconnect();
         clearTimeout(deadline);
         port.postMessage('stop');
         port.close();
@@ -62,15 +94,15 @@ ipcRenderer.once('viewer-port', (event,name) => {
                     .every(n => Number.isInteger(n) && n > 0 && n <= 8192)
                 || init.displayWidth*init.displayHeight > 16777216) return fail();
             frame = new VideoFrame(bytes,{...init,transfer:[bytes]});
-            if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
+            if (canvas.hidden || canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
                 canvas.width = frame.displayWidth;
                 canvas.height = frame.displayHeight;
+                canvas.hidden = false;
+                status.hidden = true;
                 scale(zoom);
             }
             ctx.drawImage(frame,0,0,canvas.width,canvas.height);
             clearTimeout(deadline);
-            status.hidden = true;
-            canvas.hidden = false;
             requestAnimationFrame(() => { if (!stopped) port.postMessage('next'); });
         } catch { fail(); }
         finally { frame?.close(); }

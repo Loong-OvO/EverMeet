@@ -127,9 +127,12 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
         return window;
     };
     const large = await watch('detach');
+    if (portal) await require('./viewer-pan.cjs')({large,click,shot,wait});
     await click('close',large.webContents);
     await wait(()=>large.isDestroyed(),'viewer close');
     const floating = await watch('float');
+    assert.ok(await floating.webContents.executeJavaScript(`document.getElementById('fit').textContent==='适应'
+        && document.querySelector('main').scrollLeft===0 && document.querySelector('main').scrollTop===0`));
     await page('window.viewerReady=true');
     await wait(()=>page('!!window.viewerOnly'),'viewer remains subscribed');
     await click('close',floating.webContents);
