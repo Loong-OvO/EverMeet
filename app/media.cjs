@@ -1,43 +1,336 @@
-// Sent as source only to the meeting's main frame.
+// Serialized into the meeting's main frame. Keep all page dependencies inside the factory.
 function createMedia() {
     const levels = new Map(), previous = new Map(), routes = new Map();
-    let duck = false, duckUntil = 0, volume = 1, binding = '', lastRoom, overlay;
-    function gainFor(track) {
+    const gains = new WeakMap();
+    let lastRoom, connectionKey, lastMix, lastProfile, overlay, pin, timer, duck = false, duckUntil = 0;
+
+    function validGain(value, limit = 2) {
+        if (!Number.isFinite(value) || value < 0 || value > limit) throw Error('invalid gain');
+    }
+    function adjust(node, value) {
+        const time = node.context.currentTime;
+        node.gain.cancelScheduledValues(time);
+        if (value === 0) node.gain.setValueAtTime(0, time);
+        else node.gain.setTargetAtTime(value, time, .025);
+    }
+
+    // Mirror JitsiLocalTrack's enabled state across effect changes, including mute while setEffect awaits.
+    // The original gUM track (and its echo cancellation/noise suppression constraints) stays intact.
+    async function gainFor(track, value) {
         const context = new AudioContext();
-        let source;
         const node = context.createGain();
         const output = context.createMediaStreamDestination();
-        node.gain.value = volume;
-        return {
-            node, context, isEnabled: source => source === track,
+        const result = output.stream.getAudioTracks()[0];
+        let source, input;
+        node.gain.value = value;
+        const effect = {
+            isEnabled: candidate => candidate === track,
             startEffect(stream) {
-                source?.disconnect();
+                input = stream.getAudioTracks()[0];
+                result.enabled = input.enabled;
+                input.enabled = true;
                 source = context.createMediaStreamSource(stream);
                 source.connect(node).connect(output);
-                context.resume();
                 return output.stream;
             },
-            stopEffect() { source?.disconnect(); node.disconnect(); },
-            dispose() { context.close(); }
+            stopEffect() {
+                if (input) input.enabled = result.enabled;
+                source?.disconnect();
+                node.disconnect();
+                effect.dispose();
+            },
+            dispose() {
+                result.stop();
+                if (context.state !== 'closed') context.close().catch(() => {});
+            }
+        };
+        try {
+            await context.resume();
+            if (track._streamEffect || track.isMuted() || track.disposed) throw Error('audio track changed');
+            await track.setEffect(effect);
+            if (track._streamEffect !== effect || track.getTrack() !== result) throw Error('gain not installed');
+            return { effect, node };
+        } catch (error) {
+            effect.dispose();
+            throw error;
+        }
+    }
+
+    // Web NoiseSuppressionEffect already owns the only LJM effect slot. Insert after its
+    // initialized filter without restarting RNNoise/Krisp or replacing the published track.
+    function noisePath(track) {
+        const effect = track?._streamEffect;
+        const filter = effect?._noiseSuppressorNode, output = effect?._audioDestination;
+        if (filter && output && filter.context === output.context && output.stream?.getAudioTracks()[0] === track.getTrack()) {
+            return { filter, output, effect };
+        }
+    }
+    function insertGain({ filter, output, effect }, value) {
+        const node = filter.context.createGain();
+        node.gain.value = value;
+        node.connect(output);
+        try {
+            filter.disconnect(output);
+            try { filter.connect(node); }
+            catch (error) { filter.connect(output); throw error; }
+        } catch (error) {
+            node.disconnect();
+            throw error;
+        }
+        return { node, effect, filter };
+    }
+    function gainOf(track) {
+        const gain = gains.get(track);
+        if (gain && gain.effect === track._streamEffect && gain.filter === gain.effect._noiseSuppressorNode
+            && gain.node.context.state !== 'closed') return gain;
+    }
+    async function sendGain(track, value) {
+        validGain(value);
+        if (!track || track.isMuted() || track.disposed) throw Error('audio unavailable');
+        let gain = gainOf(track);
+        if (gain) adjust(gain.node, value);
+        else {
+            if (track._streamEffect) {
+                const path = noisePath(track);
+                if (!path) throw Error('incompatible or initializing audio effect');
+                gain = insertGain(path, value);
+            } else {
+                if (value === 1) return;
+                gain = await gainFor(track, value);
+            }
+            gains.set(track, gain);
+        }
+        gain.value = value;
+    }
+    function desktopAudio() {
+        const app = window.APP;
+        return app?.store?.getState()?.['features/screen-share']?.desktopAudioTrack
+            || app?.conference?._desktopAudioStream;
+    }
+    function isScreen(t) {
+        return t.getVideoType?.() === 'desktop' && !t.isMuted() && t.getTrack?.()?.readyState !== 'ended';
+    }
+    function local(room, guest) {
+        const audio = room.getLocalAudioTrack?.();
+        const mic = !guest && audio && audio !== desktopAudio() ? audio : undefined;
+        const screen = room.getLocalTracks().find(isScreen);
+        const result = {
+            micGain:gainOf(mic)?.value ?? 1,
+            micGainAvailable:Boolean(mic?.setEffect && !mic.isMuted()
+                && (!mic._streamEffect || gainOf(mic) || noisePath(mic))),
+            desktop:Boolean(screen)
+        };
+        if (!guest) return result;
+        const capture = window.plusShare?.('state');
+        const link = room.getActivePeerConnection?.();
+        const pc = link?.peerconnection || link;
+        const transceivers = pc?.getTransceivers?.();
+        const share = desktopAudio();
+        const blocked = room.options?.config?.startSilent === true || link?.audioTransferActive === false;
+        const sender = track => {
+            if (!track || track.isMuted() || track.getTrack()?.readyState !== 'live') return false;
+            return transceivers?.some(t => t.sender.track === track.getTrack()
+                && ['sendrecv','sendonly'].includes(t.currentDirection)
+                && t.sender.getParameters().encodings?.some(e => e.active !== false));
+        };
+        // A negotiated sender is not proof of reception. Only inbound stats describe the receiver.
+        result.shareAudioBlocked = blocked;
+        result.shareAudioSender = !blocked && sender(share);
+        result.screenSender = sender(screen);
+        result.guestGain = Number.isFinite(capture?.volume) ? capture.volume : gainOf(share)?.value;
+        result.shareGainAvailable = Boolean(!blocked && share && share === audio && !share.isMuted()
+            && (Number.isFinite(capture?.volume) || (share.setEffect && (!share._streamEffect || gainOf(share)))));
+        const video = screen?.getTrack?.();
+        const fps = video?.getConstraints?.().frameRate;
+        const requested = fps?.max ?? fps?.ideal ?? fps;
+        if (Number.isInteger(requested) && requested >= 1 && requested <= 60) {
+            result.requestedFps = requested;
+            try {
+                // ScreenObtainer overwrites the capture adapter's detail hint even for an 8 fps document.
+                if ('contentHint' in video) video.contentHint = requested < 15 ? 'detail' : 'motion';
+                if (lastProfile !== requested && room.setDesktopSharingFrameRate?.(requested)) lastProfile = requested;
+                result.frameRateConfigured = lastProfile === requested;
+            } catch { result.frameRateConfigured = false; }
+        }
+        return result;
+    }
+    async function shareGain(room, value) {
+        validGain(value);
+        if (!local(room, true).shareGainAvailable) throw Error('dedicated share audio unavailable');
+        // Only one stage owns the gain. Capture adapters with a gain already control the published source.
+        if (Number.isFinite(window.plusShare?.('state')?.volume)) {
+            await window.plusShare('gain', value);
+        } else await sendGain(desktopAudio(), value);
+    }
+
+    function level(id) { return levels.get(id) ?? 1; }
+    function restore(el) {
+        const route = routes.get(el);
+        el.removeEventListener?.('volumechange', route.changed);
+        if (el.volume === route.value) el.volume = route.base;
+        routes.delete(el);
+    }
+    function write(el, route, value) {
+        route.value = Math.min(1, Math.max(0, value));
+        if (el.volume !== route.value) el.volume = route.value;
+    }
+    function routeElement(el, id, target, fade) {
+        let route = routes.get(el);
+        if (route && route.id !== id) {
+            restore(el);
+            route = undefined;
+        }
+        if (!route) {
+            route = { id, base:el.volume, value:el.volume };
+            route.changed = () => {
+                if (el.volume === route.value || !routes.has(el)) return;
+                route.base = el.volume;
+                write(el, route, route.base * route.target);
+            };
+            routes.set(el, route);
+            el.addEventListener?.('volumechange', route.changed);
+        }
+        if (el.volume !== route.value) route.base = el.volume;
+        route.target = target;
+        const next = target * route.base;
+        const ramp = fade && target > 0 && Math.abs(next - route.value) > .003;
+        write(el, route, ramp ? route.value + (next - route.value) * .24 : next);
+        return ramp;
+    }
+
+    // Keep Web's existing audio sink, mute policy and output device. Never attach a second player.
+    function render(fade = false) {
+        if (!lastMix) return;
+        const { participants, owners, self } = lastMix;
+        const used = new Set();
+        const ducking = duck && performance.now() < duckUntil;
+        const audio = typeof document === 'undefined' ? [] : Array.from(document.querySelectorAll('audio'));
+        let moving = false;
+        for (const p of participants) {
+            const id = p.getId();
+            const shared = Object.hasOwn(owners, id);
+            for (const track of p.getTracks().filter(t => t.isAudioTrack())) {
+                const raw = track.getTrack?.();
+                if (raw?.readyState === 'ended' || (track.getParticipantId && track.getParticipantId() !== id)) continue;
+                const elements = [...new Set([...(track.containers || []), ...audio])].filter(el => {
+                    if (used.has(el)) return false;
+                    if (raw && el.srcObject?.getAudioTracks) {
+                        const sources = el.srcObject.getAudioTracks();
+                        return sources.length === 1 && sources[0] === raw;
+                    }
+                    return track.containers?.includes(el) && !('srcObject' in el);
+                });
+                const primary = elements.find(el => !el.muted && !el.paused && el.isConnected !== false)
+                    || elements.find(el => !el.muted && !el.paused) || elements[0];
+                for (const el of elements) {
+                    used.add(el);
+                    const target = el !== primary || id === self ? 0 : level(id) * (shared && ducking ? .25 : 1);
+                    moving = routeElement(el, id, target, fade && shared) || moving;
+                }
+            }
+        }
+        for (const el of routes.keys()) if (!used.has(el)) restore(el);
+        clearTimeout(timer);
+        if (moving || ducking) {
+            timer = setTimeout(() => render(true), moving ? 32 : Math.max(1, duckUntil - performance.now()));
+            timer.unref?.();
+        }
+    }
+    function speaking(id, value) {
+        if (!duck || !lastMix || !(value > .035) || id === lastMix.self || Object.hasOwn(lastMix.owners,id)) return;
+        const p = lastMix.participants.find(p => p.getId() === id);
+        if (!p || !p.getTracks().some(t => t.isAudioTrack() && !t.isMuted())) return;
+        const active = duckUntil > performance.now();
+        duckUntil = performance.now() + 1100;
+        if (!active) render(true);
+    }
+    function forget(id) {
+        levels.delete(id);
+        if (overlay?.id === id) closeView();
+        if (lastMix) lastMix.participants = lastMix.participants.filter(p => p.getId() !== id);
+        for (const [el,route] of routes) if (route.id === id) restore(el);
+    }
+    function onPlay(event) {
+        if (event.target.tagName === 'AUDIO') render();
+    }
+    function reset() {
+        if (typeof document !== 'undefined') document.removeEventListener('play', onPlay, true);
+        clearTimeout(timer);
+        closeView();
+        for (const el of routes.keys()) restore(el);
+        levels.clear();
+        previous.clear();
+        lastRoom = lastMix = lastProfile = connectionKey = undefined;
+        duckUntil = 0;
+    }
+    function enter(room) {
+        if (lastRoom === room) return;
+        reset();
+        lastRoom = room;
+        if (typeof document !== 'undefined') document.addEventListener('play', onPlay, true);
+    }
+    function tick(room, participants, owners = {}, self) {
+        enter(room);
+        if (overlay && !overlay.valid()) closeView();
+        const live = new Set(participants.map(p => p.getId()));
+        for (const id of levels.keys()) if (!live.has(id)) levels.delete(id);
+        lastMix = { participants, owners, self };
+        if (duck) for (const p of participants) {
+            for (const track of p.getTracks()) if (track.isAudioTrack() && !track.isMuted()) speaking(p.getId(), track.audioLevel);
+        }
+        render(true);
+    }
+
+    // Web represents a desktop as a virtual participant keyed by JitsiTrack.getSourceName().
+    // Use its own video-quality subscriber for receiver constraints, and respect a later user pin.
+    function select(track, id) {
+        const store = window.APP?.store;
+        const state = store?.getState()?.['features/base/participants'];
+        const source = track.getSourceName?.();
+        if (!state?.remote?.has) return;
+        const target = source && state.remote.has(source) ? source : id;
+        if (!state.remote.has(target)) return;
+        const before = state.pinnedParticipant;
+        store.dispatch({ type:'PIN_PARTICIPANT', participant:{id:target} });
+        pin = () => {
+            const now = store.getState()['features/base/participants'];
+            if (now?.pinnedParticipant === target) {
+                store.dispatch({ type:'PIN_PARTICIPANT', participant:{ id:before } });
+            }
         };
     }
-
-    function choose(room, id) {
-        const participant = room.getParticipantById(id);
-        const desktop = participant?.getTracks().find(t => t.getVideoType() === 'desktop' && !t.isMuted());
-        if (!desktop) throw Error('screen unavailable');
-        return desktop.getTrack();
+    function closeView() {
+        if (!overlay) return;
+        const { layer, screen } = overlay;
+        overlay = undefined;
+        screen.onleavepictureinpicture = null;
+        if (document.pictureInPictureElement === screen) document.exitPictureInPicture().catch(() => {});
+        screen.pause();
+        screen.srcObject = null;
+        layer.close();
+        layer.remove();
+        const restorePin = pin;
+        pin = undefined;
+        try { restorePin?.(); } catch { /* Redux may have torn down the conference already. */ }
     }
-
     async function watch(room, id, floating) {
-        const track = choose(room,id);
-        overlay?.remove();
-        const layer = overlay = document.createElement('dialog');
+        const choose = () => room.getParticipantById(id)?.getTracks().find(isScreen);
+        const desktop = choose();
+        const track = desktop?.getTrack();
+        if (!track || track.readyState !== 'live') throw Error('screen unavailable');
+        if (floating && !document.pictureInPictureEnabled) throw Error('picture in picture unavailable');
+        closeView();
+        const layer = document.createElement('dialog');
         const screen = document.createElement('video');
+        const view = overlay = { layer, screen, id, valid:() => track.readyState === 'live' && choose()?.getTrack() === track };
         screen.muted = true;
         screen.srcObject = new MediaStream([track]);
         Object.assign(layer.style, { width:'96vw', height:'92vh', background:'#10132a', color:'white', padding:'10px', border:'0' });
         Object.assign(screen.style, { width:'100%', height:'100%', objectFit:'contain' });
+        // A modal dialog itself is ineligible for requestFullscreen. Promote its contents instead.
+        const content = document.createElement('div');
+        Object.assign(content.style,{ width:'100%', height:'100%', background:'#10132a' });
+        layer.append(content);
         const area = document.createElement('div');
         Object.assign(area.style, { overflow:'auto', height:'calc(100% - 44px)' });
         area.append(screen);
@@ -46,7 +339,7 @@ function createMedia() {
             b.textContent = text;
             b.onclick = handler;
             Object.assign(b.style,{ padding:'8px', marginRight:'8px', background:'#98e8d3', color:'#102733', borderRadius:'6px' });
-            layer.append(b);
+            content.append(b);
         }
         let percent = 100;
         function zoom(change) {
@@ -56,113 +349,119 @@ function createMedia() {
         }
         button('缩小', () => zoom(-25));
         button('放大', () => zoom(25));
-        button('全屏', () => layer.requestFullscreen().catch(() => {}));
-        button('返回会议', () => layer.close());
-        layer.append(area);
+        const status = document.createElement('span');
+        if (document.fullscreenEnabled) button('全屏', async () => {
+            try {
+                if (document.fullscreenElement === content) await document.exitFullscreen();
+                else await content.requestFullscreen();
+            } catch { status.textContent = '全屏不可用'; }
+        });
+        button('返回会议', closeView);
+        status.textContent = id;
+        content.append(status,area);
         document.body.append(layer);
-        layer.showModal();
-        layer.onclose = () => {
-            screen.srcObject = null;
-            layer.remove();
-        };
-        layer.valid = () => {
-            try { return track.readyState === 'live' && choose(room,id) === track; }
-            catch { return false; }
-        };
-        await screen.play();
-        if (floating) {
-            await screen.requestPictureInPicture();
-            screen.onleavepictureinpicture = () => layer.close();
-        }
+        layer.onclose = () => { if (view === overlay) closeView(); };
+        let timeout;
+        try {
+            layer.showModal();
+            select(desktop, id);
+            await Promise.race([screen.play(), new Promise((_, reject) => {
+                timeout = setTimeout(() => reject(Error('no screen frames')), 8000);
+            })]);
+            if (floating && view === overlay) {
+                await screen.requestPictureInPicture();
+                screen.onleavepictureinpicture = layer.onclose;
+            }
+        } catch (error) {
+            if (view === overlay) closeView();
+            throw error;
+        } finally { clearTimeout(timeout); }
     }
 
     async function handle(room, command, data) {
-        if (command === 'bind') {
-            if (data !== binding) {
-                room.setLocalParticipantProperty('plusShare', data);
-                binding = data;
-            }
-        } else if (command === 'duck') duck = data;
-        else if (command === 'receive') levels.set(data.id, data.value);
-        else if (command === 'watch' || command === 'pop') await watch(room,data,command === 'pop');
+        enter(room);
+        if (command === 'duck') {
+            duck = data === true;
+            if (!duck) duckUntil = 0;
+            render(true);
+        } else if (command === 'receive') {
+            validGain(data.value, 1);
+            if (!lastMix?.participants.some(p => p.getId() === data.id)
+                || (room.getParticipantById && !room.getParticipantById(data.id))) throw Error('unknown participant');
+            levels.set(data.id, data.value);
+            render();
+        } else if (command === 'watch' || command === 'pop') await watch(room,data,command === 'pop');
         else if (command === 'gain') {
             const mic = room.getLocalAudioTrack();
-            if (!mic || mic.isMuted()) throw Error();
-            if (!mic._streamEffect) {
-                const effect = gainFor(mic);
-                try { await mic.setEffect(effect); } catch (e) { effect.dispose(); throw e; }
-            }
-            const effect = mic._streamEffect;
-            if (!effect?.node || !effect?.context) throw Error();
-            volume = data;
-            effect.node.gain.setTargetAtTime(volume, effect.context.currentTime, .04);
-        } else throw Error();
+            if (!mic || mic === desktopAudio()) throw Error('microphone unavailable');
+            await sendGain(mic, data);
+        } else throw Error('unsupported media command');
     }
 
-    function tick(room, participants, owners, self) {
-        if (room !== lastRoom) {
-            levels.clear();
-            previous.clear();
-            routes.clear();
-            lastRoom = room;
-            binding = '';
-        }
-        if (overlay && !overlay.valid()) { overlay.close(); overlay = undefined; }
-        const live = new Set(participants.map(p => p.getId()));
-        for (const id of levels.keys()) if (!live.has(id)) levels.delete(id);
-        const now = performance.now();
-        if (duck && participants.some(p => !Object.hasOwn(owners,p.getId()) && p.getId() !== self
-            && p.getTracks().some(t => t.isAudioTrack() && !t.isMuted() && t.audioLevel > .035))) duckUntil = now + 1200;
-        const used = new Set();
-        for (const participant of participants) {
-            const id = participant.getId();
-            for (const track of participant.getTracks().filter(t => t.isAudioTrack())) {
-                for (const el of track.containers || []) {
-                    const target = id === self ? 0 : (levels.get(id) ?? 1)
-                        * (duck && now < duckUntil && Object.hasOwn(owners,id) ? .25 : 1);
-                    used.add(el);
-                    if (target === 1 && !routes.has(el)) continue;
-                    if (!routes.has(el)) routes.set(el, { base:el.volume, value:el.volume });
-                    const route = routes.get(el);
-                    if (Math.abs(el.volume - route.value) > .001) route.base = el.volume;
-                    route.value = target === 0 ? 0 : route.value + (target * route.base - route.value) * .24;
-                    el.volume = Math.min(1, Math.max(0, route.value));
-                }
-            }
-        }
-        for (const [element,route] of routes) if (!used.has(element)) {
-            element.volume = route.base;
-            routes.delete(element);
-        }
+    function matchTrack(stat, tracks) {
+        const kind = stat.kind || stat.mediaType;
+        const candidates = tracks.filter(({id,track}) => {
+            const raw = track.getTrack();
+            return raw && raw.readyState !== 'ended' && (!kind || !raw.kind || raw.kind === kind)
+                && (!track.getParticipantId || track.getParticipantId() === id);
+        });
+        const byId = stat.trackIdentifier && candidates.find(t => t.track.getTrack().id === stat.trackIdentifier);
+        const bySsrc = Number.isFinite(stat.ssrc) && candidates.find(t => t.track.getSsrc?.() === stat.ssrc);
+        if (stat.trackIdentifier && !byId) return;
+        if (byId && bySsrc && byId !== bySsrc) return;
+        return byId || bySsrc;
     }
     async function stats(room, tracks) {
         const connection = room.getActivePeerConnection?.();
-        if (!connection?.getStats) return [];
-        const report = await connection.getStats();
-        const rows = [];
-        let rtt;
-        for (const s of report.values()) {
-            if (s.type === 'candidate-pair' && s.state === 'succeeded' && s.nominated && Number.isFinite(s.currentRoundTripTime)) {
-                rtt = Math.round(s.currentRoundTripTime * 1000);
-            }
+        if (!connection?.getStats || !tracks.length) {
+            previous.clear();
+            return [];
         }
-        const live = new Set();
-        for (const s of report.values()) {
+        const key = connection.peerconnection || connection.id || (connection.getTransceivers && connection);
+        if (key !== connectionKey) {
+            previous.clear();
+            connectionKey = key;
+        }
+        let timeout;
+        let report;
+        try {
+            report = await Promise.race([connection.getStats(), new Promise(resolve => {
+                timeout = setTimeout(resolve, 600);
+            })]);
+        } finally { clearTimeout(timeout); }
+        if (!report || key !== connectionKey || (connection.peerconnection
+            && room.getActivePeerConnection()?.peerconnection !== connection.peerconnection)) return [];
+        const rows = [], live = new Set();
+        const samples = [...report.values()];
+        const fallback = samples.find(s => s.type === 'candidate-pair' && s.state === 'succeeded' && s.nominated);
+        for (const s of samples) {
             if (s.type !== 'inbound-rtp') continue;
-            const match = tracks.find(({track}) => (s.trackIdentifier && track.getTrack()?.id === s.trackIdentifier) || (Number.isFinite(s.ssrc) && track.getSsrc?.() === s.ssrc));
+            const match = matchTrack(s, tracks);
             if (!match) continue;
-            const before = previous.get(s.id);
+            const { id, track } = match;
+            const selected = report.get(s.transportId)?.selectedCandidatePairId;
+            const pair = selected ? report.get(selected) : fallback;
+            const rtt = pair?.currentRoundTripTime;
+            const source = track.getSourceName?.();
+            const identity = JSON.stringify([s.id, s.ssrc, id, source, track.getTrack().id]);
+            const before = previous.get(identity);
             const elapsed = s.timestamp - before?.timestamp;
-            const rate = 8 * (s.bytesReceived - before?.bytesReceived) / elapsed;
-            live.add(s.id);
-            previous.set(s.id, { timestamp:s.timestamp, bytesReceived:s.bytesReceived });
-            rows.push({ id:match.id, type:match.track.getVideoType() || s.kind, width:s.frameWidth, height:s.frameHeight,
-                fps:s.framesPerSecond, kbps:elapsed > 0 && Number.isFinite(rate) && rate >= 0 ? Math.round(rate) : undefined,
-                lost:s.packetsLost, rtt });
+            function rate(field, scale) {
+                if (!(elapsed > 0) || !Number.isFinite(s[field]) || !Number.isFinite(before[field])) return;
+                const delta = s[field] - before[field];
+                if (delta >= 0) return Math.round(scale * delta / elapsed);
+            }
+            live.add(identity);
+            previous.set(identity, { timestamp:s.timestamp, bytesReceived:s.bytesReceived, framesDecoded:s.framesDecoded });
+            const kind = s.kind || s.mediaType;
+            rows.push({ id, source, type:kind === 'audio' ? 'audio' : track.getVideoType() || kind,
+                width:s.frameWidth, height:s.frameHeight, fps:s.framesPerSecond ?? rate('framesDecoded',1000),
+                kbps:rate('bytesReceived',8), lost:s.packetsLost,
+                rtt:Number.isFinite(rtt) ? Math.round(rtt * 1000) : undefined });
         }
         for (const id of previous.keys()) if (!live.has(id)) previous.delete(id);
         return rows;
     }
-    return { handle, tick, stats };
+    return { handle, tick, stats, enter, reset, forget, local, level, speaking, isScreen, shareGain };
 }
 module.exports = createMedia;

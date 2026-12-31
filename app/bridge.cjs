@@ -24,41 +24,146 @@ function attach(preferred, createMedia) {
     }
     const current = () => window.APP?.conference?._room
         || window.APP?.store?.getState()?.['features/base/conference']?.conference;
-    let sink, applied;
+    // The main process verifies both peers' presence. Never infer a relationship from a display name.
+    const linkPattern = /^1:(owner|guest):([a-zA-Z0-9_-]{1,64}):([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/;
+    const linkOf = p => {
+        const value = p.getProperty?.('plusShare');
+        return typeof value === 'string' && value !== session?.rejected && linkPattern.test(value) ? value : undefined;
+    };
+    let sink, session, revoked;
+    const listen = (source, event, fn) => {
+        if (!source?.addEventListener) return;
+        source.addEventListener(event, fn);
+        session.clean.push(() => source.removeEventListener(event, fn));
+    };
+    function unbind() {
+        if (!session?.link) return;
+        revoked = session.link;
+        if (session.role === 'guest') {
+            try { window.plusShare?.('stop'); } catch { /* The guest window is also destroyed by the host. */ }
+        }
+        // LJM processes present keys only. Removing the key alone leaves remote cached values intact.
+        session.room.setLocalParticipantProperty('plusShare', '');
+        session.link = session.role = session.peer = session.expected = undefined;
+        session.confirmed = false;
+    }
+    function rejectPartner() {
+        // Keep the main call and unrelated playback intact. Hide a stale echo from the
+        // host's two-way check until it closes this guest, even if presence recovers.
+        session.rejected = session.expected;
+        unbind();
+    }
+    function reset() {
+        if (!session) return;
+        const old = session;
+        for (const remove of old.clean) remove();
+        try { unbind(); } catch { /* Signalling may already be gone. */ }
+        media.reset();
+        session = undefined;
+    }
+    function start(room, id) {
+        const active = session = { room, id, clean:[] };
+        media.enter(room);
+        function lost() {
+            if (session !== active) return;
+            active.lost = true;
+            try { unbind(); } catch { /* The next state read will invalidate the guest. */ }
+            media.reset();
+        }
+        for (const event of ['failed','left','kicked','connectionInterrupted','suspendDetected']) {
+            listen(room, 'conference.' + event, lost);
+        }
+        for (const event of ['connectionDisconnected','connectionFailed']) {
+            listen(room.getConnection?.(), 'connection.' + event, lost);
+        }
+        function partnerLost() {
+            if (active.role !== 'owner') return lost();
+            try { rejectPartner(); } catch { lost(); }
+        }
+        listen(room, 'conference.userLeft', endpoint => {
+            media.forget(endpoint);
+            if (endpoint === active.peer) partnerLost();
+        });
+        listen(room, 'conference.participant_property_changed', (p, key, before, value) => {
+            if (key === 'plusShare' && p.getId() === active.peer && active.confirmed && value !== active.expected) partnerLost();
+        });
+        listen(room, 'conference.audioLevelsChanged', (endpoint, level) => media.speaking(endpoint, level));
+    }
+    function bind(value) {
+        if (value === '') return unbind();
+        const match = typeof value === 'string' && linkPattern.exec(value);
+        if (!match || match[2] === session.id || value === revoked || (session.link && value !== session.link)) {
+            throw Error('invalid or expired share binding');
+        }
+        const [,role,peer,nonce] = match;
+        const { room, id } = session;
+        if (value !== session.link || (room.getLocalParticipantProperty && room.getLocalParticipantProperty('plusShare') !== value)) {
+            room.setLocalParticipantProperty('plusShare', value);
+        }
+        session.rejected = undefined;
+        session.link = value;
+        session.role = role;
+        session.peer = peer;
+        session.expected = '1:' + (role === 'guest' ? 'owner' : 'guest') + ':' + id + ':' + nonce;
+        if (role === 'owner') media.tick(room, room.getParticipants(), {}, peer);
+    }
+    function offline() {
+        reset();
+        return { joined:false };
+    }
     const list = async () => (await devices.enumerateDevices()).map(d => ({
         kind: d.kind, id: d.deviceId, label: d.label
     }));
     window.plusCall = async (command, data) => {
         const { conference: client, store } = window.APP || {};
         const room = current();
+        const id = room?.isJoined() && room.myUserId();
+        if (!id || !client || room.isConnectionInterrupted?.() || session?.lost
+            || (session && (session.room !== room || session.id !== id))) {
+            if (command === 'state') return offline();
+            throw Error('conference unavailable');
+        }
+        if (!session) start(room, id);
+        const active = session;
         if (command === 'state') {
-            if (!room?.isJoined() || !client) return { joined: false };
-            if (applied !== room) {
-                applied = room;
-                if (data?.audiooutput) sink = (await list()).find(d => d.kind === 'audiooutput' && d.label === data.audiooutput)?.id;
+            if (!active.applied) {
+                active.applied = true;
+                if (data?.audiooutput) sink = (await list().catch(() => [])).find(d =>
+                    d.kind === 'audiooutput' && d.label === data.audiooutput)?.id;
             }
             if (sink) {
                 for (const el of document.querySelectorAll('audio')) {
                     if (el.sinkId !== sink) el.setSinkId(sink).catch(() => { sink = undefined; });
                 }
             }
+            const tracks = room.getParticipants().flatMap(p => p.getTracks().map(track => ({ id:p.getId(), track })));
+            const stats = await media.stats(room, tracks).catch(() => []);
+            if (session !== active) return { joined:false };
+            if (active.lost || current() !== room || !room.isJoined() || room.myUserId() !== id
+                || room.isConnectionInterrupted?.()) return offline();
             const participants = room.getParticipants();
-            if (!room.myUserId()) return { joined:false };
-            const tracks = participants.flatMap(p => p.getTracks().map(track => ({ id:p.getId(), track })));
-            const micGain = room.getLocalAudioTrack?.()?._streamEffect?.node?.gain?.value;
-            const stats = await media.stats(room,tracks).catch(() => []);
+            if (active.link) {
+                const peer = participants.find(p => p.getId() === active.peer);
+                const mutual = peer && linkOf(peer) === active.expected && (!room.getLocalParticipantProperty
+                    || room.getLocalParticipantProperty('plusShare') === active.link);
+                if (active.confirmed && !mutual) {
+                    if (active.role !== 'owner') return offline();
+                    rejectPartner();
+                }
+                active.confirmed = Boolean(mutual);
+            }
+            const local = media.local(room, active.role === 'guest');
             return {
-                micGain:micGain ?? 1, stats, desktop:room.getLocalTracks().some(t => t.getVideoType() === 'desktop' && !t.isMuted()),
-                joined: true, id: room.myUserId(),
+                ...local, stats, joined:true, id, bindingConfirmed:Boolean(active.confirmed),
                 mic: !client.isLocalAudioMuted(), camera: !client.isLocalVideoMuted(),
                 members: participants.map(p => ({
-                    id:p.getId(), name:String(p.getDisplayName() || '未命名').slice(0,96), link:p.getProperty?.('plusShare'),
-                    screen:p.getTracks().some(t => t.getVideoType() === 'desktop' && !t.isMuted()),
-                    audio:p.getTracks().some(t => t.isAudioTrack() && !t.isMuted())
+                    id:p.getId(), name:String(p.getDisplayName() || '未命名').slice(0,96), link:linkOf(p),
+                    screen:p.getTracks().some(media.isScreen),
+                    audio:p.getTracks().some(t => t.isAudioTrack() && !t.isMuted()),
+                    receive:media.level(p.getId())
                 }))
             };
         }
-        if (!room?.isJoined()) throw Error();
         switch (command) {
         case 'mic': return void client.toggleAudioMuted();
         case 'camera': return void client.toggleVideoMuted();
@@ -79,9 +184,30 @@ function attach(preferred, createMedia) {
             }
             break;
         }
-        case 'mix': return media.tick(room, room.getParticipants(), data.owners, data.self);
+        case 'bind': return bind(data);
+        case 'mix': return media.tick(room, room.getParticipants(), data.owners,
+            active.role === 'owner' ? active.peer : data.self);
+        case 'shareGain':
+            if (active.role !== 'guest' || !active.confirmed) throw Error('unconfirmed guest');
+            return media.shareGain(room, data);
+        case 'gain':
+            if (active.role === 'guest' || client.isLocalAudioMuted()) throw Error('microphone unavailable');
+            return media.handle(room, command, data);
         default: return media.handle(room,command,data);
         }
     };
 }
 module.exports = attach;
+
+// For the host before navigation. LJM's startSilent disables RTP in both directions.
+// Keep the guest WebContents muted and deny microphone/camera independently.
+module.exports.guestAddress = function guestAddress(address, profile, hasAudio = profile.tone === true) {
+    const url = new URL(address);
+    const options = new URLSearchParams(url.hash.slice(1));
+    if (hasAudio === true) options.delete('config.startSilent');
+    if (Number.isInteger(profile.fps) && profile.fps >= 1 && profile.fps <= 60) {
+        options.set('config.desktopSharingFrameRate', JSON.stringify({ max:profile.fps }));
+    }
+    url.hash = options.toString().replaceAll('+', '%20');
+    return url.href;
+};
