@@ -14,7 +14,7 @@ const login = require('./login.cjs');
 // Keep the bridge grant in this closure, never in location, IPC or web storage.
 const local = 'https://sdk.invalid';
 const entry = local+'/sdk/index.html';
-const files = new Set(['/style.css','/sdk/index.html','/sdk/call.css','/sdk/call.js',
+const files = new Set(['/ui-dist/common.css','/ui-dist/meeting.js','/style.css','/sdk/index.html','/sdk/call.css','/sdk/call.js',
     '/sdk/share.js','/sdk/watch.js','/sdk/share.css','/quality.js','/share-audio.js','/sdk/notify/notices.css','/sdk/notify/notices.js',
     '/sdk/vendor/dist/umd/lib-jitsi-meet.min.js']);
 const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};

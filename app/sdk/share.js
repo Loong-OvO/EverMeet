@@ -82,7 +82,7 @@ function mediaControls(config) {
             }
         }
         subscriptions();
-        if ($('mixer').open) mix();
+        if ($('mixer').open) mix(); else roster();
     }
     for (const event of [ev.PARTICIPANT_PROPERTY_CHANGED,ev.USER_JOINED,ev.DISPLAY_NAME_CHANGED,
         ev.P2P_STATUS,ev.DATA_CHANNEL_OPENED,ev.CONNECTION_RESTORED]) conference.on(event,()=>queueMicrotask(regroup));
@@ -138,34 +138,44 @@ function mediaControls(config) {
         });
         $('mixShare').hidden = !current?.graph;
         slider($('mixShare'),sound,volume);
-        const links = owners();
-        $('mixRows').replaceChildren();
-        for (const p of conference.getParticipants()) {
-            const id = p.getId?.();
-            if (!id || p.isHidden?.() || own(id) || Object.hasOwn(links,id)) continue;
-            const title = document.createElement('p');
-            title.textContent = p.getDisplayName?.() || '参会者';
-            title.title = id;
-            $('mixRows').append(title);
-            const child = Object.keys(links).find(k=>links[k]===id);
-            for (const endpoint of [id,child].filter(Boolean)) {
-                const label = document.createElement('label');
-                label.textContent = endpoint===id ? '人声 ' : '共享声音 ';
-                const range = document.createElement('input');
-                range.type = 'range';
-                label.append(document.createElement('output'),range);
-                slider(label,levels.get(endpoint) ?? 1,value=>{
+        roster();
+    }
+    let speaker;
+    if (ev.DOMINANT_SPEAKER_CHANGED) conference.on(ev.DOMINANT_SPEAKER_CHANGED,id=>{
+        speaker=id;
+        roster();
+    });
+    if (ev.PARTICIPANT_CONN_STATUS_CHANGED) conference.on(ev.PARTICIPANT_CONN_STATUS_CHANGED,()=>roster());
+    function roster() {
+        if (disposed) return;
+        const links=owners(), list=[];
+        for (const [id,box] of tiles) {
+            if (own(id) || Object.hasOwn(links,id)) continue;
+            const self=id===null;
+            const p=self ? conference : conference.getParticipantById(id);
+            const child=Object.keys(links).find(k=>links[k]===id);
+            const tracks=[...remote.keys()].filter(t=>t.getParticipantId()===id || (child&&t.getParticipantId()===child));
+            const live=type=>tracks.some(t=>!t.isMuted() && (type==='audio'?t.getType()==='audio'&&t.getParticipantId()===id:
+                t.getType()==='video' && (t.getVideoType?.()||'camera')===type));
+            const channels=self?[]:[id,child].filter(Boolean).map(endpoint=>({
+                shared:endpoint!==id,value:levels.get(endpoint)??1,
+                set(value){
+                    if (disposed || tiles.get(id)!==box || (endpoint!==id && owners()[endpoint]!==id)) return;
                     levels.set(endpoint,value);
                     for (const [track,el] of remote) {
-                        if (track.getParticipantId()===endpoint && track.getType()==='audio') el.volume = value;
+                        if (track.getParticipantId()===endpoint && track.getType()==='audio') el.volume=value;
                     }
-                });
-                $('mixRows').append(label);
-            }
+                }
+            }));
+            list.push({box,self,channels,name:box.querySelector('.name').textContent,
+                host:!!p?.isModerator?.(),connection:self?undefined:p?.getConnectionStatus?.(),
+                mic:self?local.has('audio'):live('audio'),camera:self?local.has('video'):live('camera'),
+                sharing:self?!!current:!!child||live('desktop'),
+                speaking:!!speaker && speaker===(self?conference.myUserId():id)});
         }
+        window.meetingUI.people(list);
     }
-    $('mixButton').onclick = ()=>{ mix(); $('mixer').showModal(); };
-    $('mixClose').onclick = ()=>$('mixer').close();
+    function mixOpen(){ mix(); $('mixer').showModal(); }
     function describeAudio() {
         const goal = shareAudio.target(audio);
         $('audioPreset').value = goal.preset;
@@ -240,14 +250,14 @@ function mediaControls(config) {
         $('shareButton').ariaPressed = String(live);
         $('sendSound').hidden = !current?.graph;
         if (live) slider($('sendSound'),sound,volume);
-        if ($('mixer').open) mix();
+        if ($('mixer').open) mix(); else roster();
     }
-    $('shareButton').onclick = ()=>{
+    function openShare(){
         if (!current) {
             $('independent').checked = true;
             $('picture').value = 'yes';
             $('sound').value = support.available?'yes':'';
-            $('preset').value = 'balanced';
+            $('preset').value = window.meetingUI.prefs().quality;
             $('advanced').open = false;
             $('shareError').textContent = '';
             preset();
@@ -256,9 +266,6 @@ function mediaControls(config) {
         state();
         $('sharing').showModal();
     };
-    $('shareClose').onclick = ()=>$('sharing').close();
-    $('liveStop').onclick = $('stopShare').onclick = ()=>stop();
-    $('shareForm').onsubmit = event=>{ event.preventDefault(); begin(); };
     // The display grant belongs to this attempt. An audio-only failure
     // releases the PCM producer, graph and sender without re-prompting.
     function dropSound(s,message) {
@@ -629,8 +636,8 @@ function mediaControls(config) {
                 ? '无法添加共享轨，请检查当前摄像头及会议发送限制。'
                 : '未能开启共享，请检查当前选项后重试。'); }
     }
-    function ready() { subscriptions(); }
+    function ready() { subscriptions(); roster(); }
     function dispose() { disposed=true; observer.disconnect(); viewer.close(); stop(); }
-    return {ready,regroup,watch,unwatch,own,microphone,stop,dispose,
+    return {openShare,begin,mixOpen,roster,ready,regroup,watch,unwatch,own,microphone,stop,dispose,
         get active(){return !!current;},get regular(){return current && !current.guest;}};
 }

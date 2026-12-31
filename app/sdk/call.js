@@ -66,7 +66,7 @@ client.handoff(async (action,code)=>{
         await devices();
         if (closed) return;
         staged = false;
-        media = mediaControls(setup); media.ready();
+        window.meetingUI.ready(); media = mediaControls(setup); media.ready();
         for (const participant of conference.getParticipants()) {
             for (const track of participant.getTracks()) addRemote(track);
         }
@@ -108,7 +108,12 @@ function tile(id,name) {
         avatar.className = 'avatar';
         label.className = 'name';
         if (id === null) el.id = 'self';
-        el.append(avatar,label);
+        const tools=document.createElement('div');
+        tools.className='memberTools';
+        el.append(avatar,tools,label);
+        el.ondblclick=event=>{
+            if (!event.target.closest('button,input')) window.meetingUI.focus(el);
+        };
         $('tiles').append(el);
         tiles.set(id,el);
     }
@@ -162,6 +167,7 @@ function removeRemote(track) {
     media?.regroup();
 }
 function render(kind) {
+    media?.roster();
     const button = $(kind), mic = kind === 'audio', live = local.has(kind);
     button.disabled = (kind==='video' && media?.regular && !live) || !joined || Boolean(interrupted) || busy.has(kind) || (attempting && !live);
     $(kind+'input').disabled = attempting || busy.has(kind) || (kind==='video' && !!media?.regular);
@@ -481,7 +487,7 @@ function enter(room) {
         document.body.classList.add('joined');
         reveal();
         client.state('joined');
-        if (!staged) { media = mediaControls(setup); media.ready(); }
+        if (!staged) { window.meetingUI.ready(); media = mediaControls(setup); media.ready(); }
         role();
         refreshLogin();
         for (const kind of ['audio','video']) render(kind);
@@ -497,7 +503,6 @@ function enter(room) {
 }
 for (const kind of ['audio','video']) {
     render(kind);
-    $(kind).onclick = ()=>toggle(kind);
     $(kind+'input').onchange = ()=>{
         delete preferences[kind+'input'];
         if (local.has(kind)) toggle(kind,true);
@@ -509,9 +514,9 @@ $('audiooutput').onchange = ()=>{
 };
 navigator.mediaDevices.ondevicechange = devices;
 $('refresh').onclick = devices;
-$('settings').onclick = ()=>{ devices(); $('devices').showModal(); };
+
 $('openDiagnostics').onclick = ()=>client.state('diagnostics');
-$('dismiss').onclick = ()=>$('devices').close();
+
 const bar = document.querySelector('nav');
 let idle;
 function reveal() {
@@ -521,18 +526,28 @@ function reveal() {
         if (joined && !document.querySelector('dialog[open]') && !bar.matches(':hover,:has(:focus-visible)')) bar.classList.add('idle');
     },3300);
 }
-$('pin').onclick = ()=>{
-    const fixed = document.body.classList.toggle('fixed');
-    $('pin').ariaPressed = String(fixed);
-    $('pin').ariaLabel = $('pin').title = fixed ? '恢复悬浮' : '固定到底栏';
-    $('pin').firstChild.src = '/assets/jitsi/'+(fixed ? 'pinned' : 'pin')+'.svg';
+for (const id of ['settings','mixButton','shareButton']) $(id).disabled=true;
+window.controls = {
+    audio:()=>toggle('audio'),video:()=>toggle('video'),
+    settings:()=>{ devices(); $('devices').showModal(); },
+    fullscreen:()=>client.state('fullscreen'),
+    exit:()=>finish(joined?'left':'cancel'),
+    rename:value=>{
+        if (!joined||closed||staged||interrupted) return;
+        conference.setDisplayName(value);
+        setup.nickname=value;
+        tile(null,value+'（我）');
+        media?.roster();
+    },
+    mixButton:()=>media?.mixOpen(),shareButton:()=>media?.openShare(),
+    begin:()=>media?.begin(),stop:()=>media?.stop()
 };
-for (const button of bar.querySelectorAll('button[aria-label]')) button.title = button.ariaLabel;
 document.addEventListener('pointermove',reveal);
 bar.addEventListener('focusin',reveal);
-$('exit').onclick = ()=>finish(joined ? 'left' : 'cancel');
+
 $('cancelWait').onclick = ()=>finish('cancel');
 window.onkeydown = event=>{
+    if (event.repeat||event.isComposing||event.altKey||event.ctrlKey||event.metaKey) return;
     reveal();
     if (event.key === 'Escape' && !joined) finish('cancel');
     if (event.key === 'F6' && !$('devices').open) {
@@ -546,11 +561,11 @@ async function start() {
     installDisplay();
     const module = await import('./notify/notices.js');
     if (closed) return;
-    notices = module.mountNotices(client.notice);
+    notices = module.mountNotices(kind=>{if(window.meetingUI.prefs().notify)client.notice(kind);});
     watchConference = module.watchConference;
     staged = config.staged;
     Object.assign(preferences,config.devices);
-    $('room').textContent = config.name;
+    $('overviewName').textContent = $('room').textContent = config.name;
     $('room').title = config.origin;
     tile(null,config.nickname+'（我）');
     // This SDK release has no SILENT level. Remove its console transport so

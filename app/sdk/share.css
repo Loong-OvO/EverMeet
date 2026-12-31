@@ -36,3 +36,32 @@
 section:not(:hover,:focus-within) .watchControls { opacity:0 }
 @media(prefers-reduced-motion:reduce) { .watchControls { transition:none } }
 @media(max-width:480px) { .watchControls { flex-direction:column } }
+#overview {min-width:0;padding:2px 4px;min-height:28px;font-size:16px}
+#overviewPanel,#keyHelp {width:min(400px,90vw);overflow-wrap:anywhere}
+#overviewPanel p,#keyHelp p {margin:14px 0}
+#tiles section.activeSpeaker::after {content:"";position:absolute;inset:0;border:3px solid #43cf8d;border-radius:6px;pointer-events:none}
+#tiles[data-layout=single] {grid-template-columns:1fr}
+#tiles[data-layout=single] section:not(.lead) {display:none}
+#tiles[data-layout=speaker] {grid-template-columns:minmax(0,4fr) minmax(120px,1fr);grid-template-rows:repeat(4,minmax(0,1fr))}
+#tiles[data-layout=speaker] section.lead {grid-column:1;grid-row:1/-1}
+#tiles[data-layout=speaker] section:not(.lead) {grid-column:2}
+.memberTools {position:absolute;right:8px;top:8px;z-index:1}
+.quickVolume {padding:5px;min-height:30px;background:#141414df}
+.quickVolume img,.badges img {width:17px;height:17px}
+@media(hover:hover){section:not(:hover,:focus-within) .quickVolume{opacity:0}}
+#tiles .name {max-width:calc(100% - 56px)}
+.member {padding:12px 0;border-top:1px solid #444;margin-top:10px}
+.memberName,.badges,.level {display:flex;align-items:center;gap:7px}
+.memberName b {overflow-wrap:anywhere}
+.memberName span:first-child {display:grid;place-items:center;background:#2962b0;width:30px;height:30px;border-radius:50%;flex:none}
+.badges {margin-top:8px;flex-wrap:wrap}
+.badges span {background:#393939;padding:3px 6px;border-radius:5px;font-size:12px}
+.badges .speakerFlag {color:#95e5c5;background:#1a352d}
+.level button {padding:4px 8px;min-height:32px;flex:none}
+.level label {flex:1;min-width:0}
+@media(max-width:420px){nav {gap:3px}nav button{min-width:32px;padding:5px}}
+@media(max-width:580px){
+    #tiles[data-layout=speaker]{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:minmax(0,4fr) minmax(94px,1fr)}
+    #tiles[data-layout=speaker] section.lead {grid-row:1;grid-column:1/-1}
+    #tiles[data-layout=speaker] section:not(.lead){grid-column:auto;grid-row:2}
+}

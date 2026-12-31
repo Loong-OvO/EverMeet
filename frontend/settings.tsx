@@ -42,7 +42,7 @@ export function Settings({meeting=false,onName,version}:{meeting?:boolean;onName
         onInputChange:(_,q,why)=>{if(why==='input')setQuery(q);},
         open:!narrow || list,disableCloseOnSelect:true,blurOnSelect:true,
         onChange:(_,v)=>{if(v)choose(v);},
-        value:null,filterOptions:(options,{inputValue})=>options.filter(c=>fuzzy(c.join(' '),inputValue))
+        value:null,filterOptions:(options,{inputValue})=>options.filter(c=>c.some(part=>part.split(' ').some(word=>fuzzy(word,inputValue))))
     });
     const key=tab[0];
     const close=()=>dialog('devices').close();
@@ -51,7 +51,7 @@ export function Settings({meeting=false,onName,version}:{meeting?:boolean;onName
         <div className="row"><h2 id="devicesTitle">{t('设置','Settings')}</h2>
             <button className="plain" id={meeting?"dismiss":"settingsDone"} onClick={close}>{t('完成','Done')}</button></div>
         <div className="settingsBody">
-            <div className="categories" hidden={narrow&&!list} {...search.getRootProps()}>
+            <div ref={search.setAnchorEl} className="categories" hidden={narrow&&!list} {...search.getRootProps()}>
                 <input {...search.getInputProps()} type="search" placeholder={t('搜索设置','Search settings')} aria-label={t('搜索设置','Search settings')}/>
                 <ul {...search.getListboxProps()}>
                     {(search.groupedOptions as Category[]).map((option,index)=>{

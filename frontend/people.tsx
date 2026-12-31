@@ -1,0 +1,132 @@
+import {create} from 'zustand';
+import {createPortal} from 'react-dom';
+import {useLayoutEffect,useRef,useState} from 'react';
+import {dialog,el,type Prefs,useText,useUI} from './state';
+
+interface Channel {
+    value:number;
+    shared:boolean;
+    set:(value:number)=>void;
+}
+interface Person {
+    box:HTMLElement;
+    name:string;
+    self:boolean;
+    host:boolean;
+    mic:boolean;
+    camera:boolean;
+    sharing:boolean;
+    speaking:boolean;
+    connection?:string;
+    channels:Channel[];
+}
+type Layout=Prefs['layout'];
+const views=['grid','speaker','single'] as const;
+const useRoom=create<{list:Person[];layout?:Layout;focus?:HTMLElement}>(()=>({list:[]}));
+export function people(list:Person[]){
+    useRoom.setState(s=>({list,focus:list.some(p=>p.box===s.focus)?s.focus:undefined}));
+}
+function useLayout(){
+    const preferred=useUI(s=>s.layout);
+    const current=useRoom(s=>s.layout);
+    return current??preferred;
+}
+useUI.subscribe((s,old)=>{if(s.layout!==old.layout)useRoom.setState({layout:undefined,focus:undefined});});
+export function changeLayout(){
+    const current=useRoom.getState().layout??useUI.getState().layout;
+    useRoom.setState({layout:views[(views.indexOf(current)+1)%3],focus:undefined});
+}
+export function focusPerson(box:HTMLElement){
+    const undo=useRoom.getState().focus===box;
+    useRoom.setState({layout:undo?'grid':'speaker',focus:undo?undefined:box});
+}
+export function layoutName(){
+    const t=useText();
+    return t('切换布局，当前','Change layout, currently ')+{
+        grid:t('网格','grid'),speaker:t('演讲者','speaker'),single:t('单人','single')
+    }[useLayout()];
+}
+function Volume({channel}:{channel:Channel}){
+    const t=useText();
+    const [value,setValue]=useState(channel.value);
+    const prior=useRef(1);
+    const slider=useRef<HTMLInputElement>(null);
+    const label=channel.shared?t('共享声音','Shared audio'):t('人声','Voice');
+    const change=(next:number)=>{
+        if(next>0)prior.current=next;
+        setValue(next);channel.set(next);
+    };
+    // Native input also handles non-bubbling range updates.
+    useLayoutEffect(()=>{
+        const input=slider.current!;
+        input.value=String(value*100);
+        input.oninput=()=>change(input.valueAsNumber/100);
+        return ()=>{input.oninput=null;};
+    });
+    return <div className="level">
+        <label>{label} <output>{Math.round(value*100)}%</output>
+            <input ref={slider} type="range" min="0" max="100" aria-label={label}/></label>
+        <button onClick={()=>change(value?0:prior.current)}>{value?t('静音','Mute'):t('恢复','Unmute')}</button>
+        <button className="plain" onClick={()=>change(1)}>{t('复位','Reset')}</button>
+    </div>;
+}
+function Status({person:p}:{person:Person}){
+    const t=useText();
+    return <div className="badges">
+        {p.self&&<span>{t('本人','You')}</span>}
+        {p.host&&<span>{t('主持人','Host')}</span>}
+        {p.sharing&&<span>{t('共享中','Sharing')}</span>}
+        {p.speaking&&<span className="speakerFlag">{t('发言人','Speaker')}</span>}
+        {p.connection==='interrupted'&&<span>{t('连接中断','Interrupted')}</span>}
+        {p.connection==='active'&&<span>{t('已连接','Connected')}</span>}
+        <img alt={p.mic?t('麦克风开','Mic on'):t('麦克风关','Mic off')} src={'/assets/jitsi/'+(p.mic?'mic':'mic-slash')+'.svg'}/>
+        <img alt={p.camera?t('摄像头开','Camera on'):t('摄像头关','Camera off')} src={'/assets/jitsi/'+(p.camera?'video':'video-off')+'.svg'}/>
+    </div>;
+}
+const identities=new WeakMap<HTMLElement,number>();
+let serial=0;
+function key(box:HTMLElement){
+    if(!identities.has(box))identities.set(box,++serial);
+    return identities.get(box)!;
+}
+function open(box:HTMLElement){
+    el('mixButton').click();
+    requestAnimationFrame(()=>el('member-'+key(box))?.focus());
+}
+export function Members(){
+    const {list,focus}=useRoom();
+    const layout=useLayout();
+    const t=useText();
+    useLayoutEffect(()=>{
+        const lead=focus??list.find(p=>p.sharing&&!p.self)?.box??list.find(p=>p.speaking)?.box??list.find(p=>!p.self)?.box??list[0]?.box;
+        el('tiles').dataset.layout=list.length<=1?'grid':layout;
+        for(const p of list){
+            p.box.classList.toggle('lead',p.box===lead);
+            p.box.classList.toggle('activeSpeaker',p.speaking);
+        }
+    },[list,layout,focus]);
+    return <>
+        {list.map(p=>createPortal(<button className="quickVolume" aria-label={p.name+' '+t('音量','Volume')} onClick={()=>open(p.box)}>
+            <img alt="" src="/assets/jitsi/sliders.svg"/>
+        </button>,p.box.querySelector('.memberTools')!,String(key(p.box))))}
+        {createPortal(list.map(p=><div className="member" key={key(p.box)} tabIndex={-1} id={'member-'+key(p.box)}>
+            <div className="memberName"><span>{Array.from(p.name)[0]}</span><b dir="auto">{p.name}</b>
+                {list.filter(m=>m.name===p.name).length>1&&<span>#{key(p.box)}</span>}
+            </div>
+            <Status person={p}/>
+            {p.channels.map(channel=><Volume key={channel.shared?'shared':'voice'} channel={channel}/>)}
+        </div>),el('mixRows'))}
+    </>;
+}
+export function Overview(){
+    const t=useText();
+    const list=useRoom(s=>s.list);
+    return <dialog id="overviewPanel">
+        <h2>{t('会议概览','Meeting details')}</h2>
+        <p dir="auto" id="overviewName"/>
+        <p>{t('成员','Members')} {list.length}</p>
+        <p id="networkStats"/>
+        <p>{t('上栏显示本机本次入会时长。','The timer shows your current session.')}</p>
+        <button onClick={()=>dialog('overviewPanel').close()}>{t('完成','Done')}</button>
+    </dialog>;
+}

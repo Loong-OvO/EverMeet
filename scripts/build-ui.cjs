@@ -3,7 +3,7 @@ const path = require('node:path');
 const {buildSync} = require('esbuild');
 const outdir = 'app/ui-dist';
 const {metafile} = buildSync({
-    entryPoints:['frontend/home.tsx','frontend/common.css','frontend/viewer.tsx'], external:['electron'], bundle:true, minify:true, metafile:true,
+    entryPoints:['frontend/home.tsx','frontend/common.css','frontend/viewer.tsx','frontend/meeting.tsx'], external:['electron'], bundle:true, minify:true, metafile:true,
     outdir, target:'chrome138', legalComments:'inline', define:{'process.env.NODE_ENV':'"production"'}
 });
 // Collect the licenses of the actual bundled modules, including transitive imports.

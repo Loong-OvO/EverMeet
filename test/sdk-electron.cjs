@@ -97,6 +97,26 @@ module.exports = async (win,view) => {
         return;
     }
     await shot('01-home');
+    await click('homeSettings');
+    await shot('settings-wide');
+    await click('category');
+    await host.insertText('lnguage');
+    await shot('settings-search');
+    await wait(()=>js("document.querySelectorAll('#devices li').length===1"),'search');
+    await key(host,'Down');
+    await key(host,'Enter');
+    await wait(()=>js("!!$('language')"),'language');
+    await js("$('language').focus()");
+    await key(host,'End');
+    await key(host,'Enter');
+    await wait(()=>js("document.documentElement.lang==='en'"),'english');
+    await shot('settings-language');
+    await key(host,'Home');
+    await key(host,'Enter');
+    await wait(()=>js("document.documentElement.lang==='zh-CN'"),'chinese');
+    await click('settingsDone');
+    assert.ok(await js("!$('devices').open && !streams.audio && !streams.video"));
+    console.log('HOME_SETTINGS_OK');
     assert.ok(await js("navigator.mediaDevices.getUserMedia({video:true}).then(s=>{s.getTracks().forEach(t=>t.stop());return false},()=>true)"));
     await click('prepare');
     await click('micTest');
@@ -158,6 +178,18 @@ module.exports = async (win,view) => {
     assert.ok(inbound.audioBytes > 0 && inbound.videoBytes > 0);
     console.log('REAL_WEBRTC_OK',inbound);
     await shot('07-received');
+    await page("window.originalTiles=[...document.querySelectorAll('#tiles video')];window.originalRoom=conference;void 0");
+    for (const layout of ['speaker','single','grid']) {
+        await key(view(),'W');
+        assert.equal(await page("$('tiles').dataset.layout"),layout);
+        await shot('layout-'+layout);
+    }
+    await key(view(),'P');
+    assert.ok(await page("$('mixer').open"));
+    await shot('people');
+    await key(view(),'Escape');
+    assert.ok(await page("!$('mixer').open && originalRoom===conference && originalTiles.length===2 && originalTiles.every(t=>t.isConnected&&t.srcObject.active)"));
+    console.log('LAYOUT_STABLE_OK');
     await size(400,490);
     await shot('07-received-narrow');
     await click('pin',view());
