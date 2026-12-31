@@ -23,6 +23,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     await click('ok',current().webContents);
     await wait(async()=>view() && !view().isLoading() && await page("typeof joined!=='undefined' && joined"),'meeting');
     assert.ok(await page('!!connection.token'));
+    if(!process.env.XDG_SESSION_TYPE.includes('wayland'))await require('./member-float.cjs').basic({tap:id=>click(id,view()),click,wait,shot,key,page,win});
     const result = await page(`(async()=>{
         const c=new AudioContext(), flags=conference.options.config;
         flags.testing={allowMultipleTracks:true};

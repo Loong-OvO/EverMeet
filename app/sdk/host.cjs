@@ -15,7 +15,7 @@ const login = require('./login.cjs');
 const local = 'https://sdk.invalid';
 const entry = local+'/sdk/index.html';
 const files = new Set(['/ui-dist/common.css','/ui-dist/meeting.js','/style.css','/sdk/index.html','/sdk/call.css','/sdk/call.js',
-    '/sdk/share.js','/sdk/watch.js','/sdk/share.css','/quality.js','/share-audio.js','/sdk/notify/notices.css','/sdk/notify/notices.js',
+    '/sdk/share.js','/sdk/watch.js','/sdk/member-stream.js','/sdk/share.css','/quality.js','/share-audio.js','/sdk/notify/notices.css','/sdk/notify/notices.js',
     '/sdk/vendor/dist/umd/lib-jitsi-meet.min.js']);
 const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};
 
@@ -236,6 +236,9 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         wc.once('destroyed',failed);
         const share = shareHost.install({wc,panel,local,target,name,domains,trusted,fixture,signal,log,
             enabled:()=>ready && !staged && current()});
+        let offline=false;
+        const closeMembers=require('./member-window.cjs').install({wc,panel,signal,origin:local,
+            allowed:()=>ready&&!staged&&!leaving&&!recovering&&!offline&&trusted(wc.mainFrame)});
         panel.on('minimize',visibility);
         panel.on('restore',visibility);
         function visibility() {
@@ -321,6 +324,10 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         });
         wc.ipc.on('sdk-state',(event,value)=>{
             if (!trusted(event.senderFrame)) return;
+            if (['NETWORK','leaving','retired','retiringTransport'].includes(value)){
+                offline=true;
+                closeMembers();
+            } else if(value==='RESTORED')offline=false;
             if (value==='leaving' || value==='retired') {
                 leaving=true;
                 ending=value==='retired'?'SWITCHED':'USER_EXIT';

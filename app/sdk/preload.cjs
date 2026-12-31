@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('client',{
+    members:(id,open)=>open&&!navigator.userActivation.isActive?Promise.resolve(false):ipcRenderer.invoke('member-window',id,open),
     preference:(key,value)=>ipcRenderer.invoke('ui-preference',key,value),
     share:(command,data)=>['start','watch'].includes(command) && !navigator.userActivation.isActive
         ? Promise.resolve(false) : ipcRenderer.invoke('sdk-share',command,data),

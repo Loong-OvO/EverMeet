@@ -9,6 +9,7 @@ function mediaControls(config) {
     const selfShares = new Set();
     const videoViews = new Map();
     const viewer = watchWindow(subscriptions);
+    const members=memberWindow(roster,subscriptions);
     const owners = ()=>bindings(conference.getParticipants().map(p=>({
         id:p.getId?.(),link:p.getProperty?.('plusShare')
     })));
@@ -17,7 +18,7 @@ function mediaControls(config) {
         if (!joined || disposed) return;
         const constraints = Object.create(null);
         for (const [source,views] of videoViews) {
-            const visible = viewer.shows(source) || [...views].some(([el,on])=>on && el.isConnected && !el.closest('[hidden]') && !el.ownerDocument.hidden
+            const visible = members.shows(source) || viewer.shows(source) || [...views].some(([el,on])=>on && el.isConnected && !el.closest('[hidden]') && !el.ownerDocument.hidden
                 && (!minimized || el.ownerDocument !== document));
             constraints[source] = {maxHeight:visible ? 2160 : 0};
         }
@@ -136,7 +137,7 @@ function mediaControls(config) {
     if (ev.PARTICIPANT_CONN_STATUS_CHANGED) conference.on(ev.PARTICIPANT_CONN_STATUS_CHANGED,()=>roster());
     function roster() {
         if (disposed) return;
-        const links=owners(), list=[];
+        const links=owners(), list=[],floating=[];
         for (const [id,box] of tiles) {
             if (own(id) || Object.hasOwn(links,id)) continue;
             const self=id===null;
@@ -160,7 +161,13 @@ function mediaControls(config) {
                 mic:self?local.has('audio'):live('audio'),camera:self?local.has('video'):live('camera'),
                 sharing:self?!!current?.published:!!child||live('desktop'),
                 speaking:!!speaker && speaker===(self?conference.myUserId():id)});
+            const videos=tracks.filter(t=>t.getType()==='video'&&!t.isMuted());
+            const chosen=videos.find(t=>t.getVideoType?.()==='desktop')||videos[0];
+            const {name,mic,speaking}=list.at(-1);
+            floating.push({box,name,mic,speaking,id:self?conference.myUserId():id,
+                video:self?local.get('video')?.source:chosen?.getTrack?.(),sourceName:chosen?.getSourceName?.()});
         }
+        members.update(floating);
         window.meetingUI.people(list);
     }
     function mixOpen(){ mix(); $('mixer').showModal(); }
@@ -570,7 +577,7 @@ function mediaControls(config) {
                 : '未能开启共享，请检查当前选项后重试。'); }
     }
     function ready() { subscriptions(); roster(); }
-    function dispose() { disposed=true; observer.disconnect(); viewer.close(); stop(); }
+    function dispose() { disposed=true; members.dispose(); observer.disconnect(); viewer.close(); stop(); }
     return {gain,openShare,begin,mixOpen,roster,ready,regroup,watch,unwatch,own,microphone,stop,dispose,
         get active(){return !!current;},get regular(){return current && !current.guest;}};
 }

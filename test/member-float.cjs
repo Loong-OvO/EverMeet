@@ -1,0 +1,66 @@
+// Isolated SDK fixture only. Drive the actual frameless window using Electron input.
+const assert=require('node:assert/strict');
+const {BrowserWindow}=require('electron');
+const {setTimeout:delay}=require('node:timers/promises');
+function find(){return BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('/members.html'));}
+async function open({tap,wait,click,shot,key}){
+    await tap('mixButton');
+    await tap('memberFloat');
+    await wait(()=>find()?.isVisible(),'member window visible');
+    const win=find(),wc=win.webContents;
+    const read=source=>wc.executeJavaScript(source);
+    const ready=()=>read("!!document.querySelector('canvas[data-ready]')");
+    assert.ok(wc.isAudioMuted());console.log('MEMBER_TOP',win.isAlwaysOnTop(),win.isFocused());
+    assert.equal(await read("typeof require+'/'+typeof client+'/'+typeof meeting+'/'+document.querySelectorAll('video,audio').length"),'undefined/undefined/undefined/0');
+    const hover=async()=>{
+        win.focus();
+        wc.sendInputEvent({type:'mouseMove',x:15,y:12});
+        await delay(240);
+    };
+    const dbl=async()=>{
+        const [x,y]=await read("(()=>{const r=document.querySelector('.tile').getBoundingClientRect();return [Math.floor(r.x+r.width/2),Math.floor(r.y+r.height/2)]})()");
+        for(const clickCount of [1,2])for(const type of ['mouseDown','mouseUp'])wc.sendInputEvent({type,x,y,button:'left',clickCount});
+        await delay(260);
+    };
+    return {win,wc,read,ready,dbl,hover,touch:id=>click(id,wc),key:value=>key(wc,value),
+        photo:async name=>{
+            assert.ok(await read('document.body.scrollWidth<=innerWidth && document.querySelector("header").scrollWidth<=innerWidth'));
+            await shot('members-'+name,wc);
+        }};
+}
+async function basic(api){
+    const {page,wait,win:main}=api;
+    const v=await open(api);
+    await wait(()=>v.read("!!document.querySelector('.tile b')"),'avatar fallback');
+    await v.hover();
+    await v.photo('avatars');
+    await v.touch('mic');
+    await wait(()=>page("local.has('audio')&&!busy.size"),'float unmute');
+    await v.touch('mic');
+    await wait(()=>page("!local.has('audio')&&!busy.size"),'float mute');
+    await v.touch('camera');
+    await wait(v.ready,'local preview');
+    await v.touch('camera');
+    await wait(()=>page("!local.size&&!busy.size"),'float camera off');
+    await v.touch('layout');
+    await wait(()=>v.read('!document.querySelector(".tile")'),'strip');
+    main.focus();
+    if(require('electron').app.commandLine.hasSwitch('headless')){
+        // Headless Ozone has no window manager and may keep both windows focused.
+        await v.read("window.dispatchEvent(new Event('blur'))");
+    } else {
+        await wait(()=>!v.win.isFocused(),'blur');
+        assert.ok(v.win.isAlwaysOnTop());
+    }
+    await delay(280);
+    await v.photo('strip');
+    assert.ok(await v.read('document.querySelector("nav").hidden'));
+    v.win.focus();await delay(170);
+    await v.key('Tab');
+    await wait(()=>v.read('!document.querySelector("nav").hidden'),'focus tools');
+    await v.touch('back');
+    await wait(()=>v.win.isDestroyed() && (main.isFocused()||require('electron').app.commandLine.hasSwitch('headless')),'returned');
+    assert.ok(await page('!local.size && joined'));
+    console.log('MEMBER_CONTROLS_OK');
+}
+module.exports={basic,open};
