@@ -8,13 +8,23 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="captionArea">
+<div id="titlebar">
+    <div class="brand"><span data-icon="video"></span><b>Jitsi Plus</b></div>
+    <div id="summary" hidden>
+        <button id="info" data-icon="info-circle" aria-label="会议详情"><span id="roomName" dir="auto"></span></button>
+        <span id="phase" class="tag"></span>
+        <button id="duration" aria-label="会议时长">未开始</button>
+        <button id="network" data-icon="connection" aria-label="网络状态"></button>
+    </div>
+    <span id="status" role="status"></span>
+    <button id="prepare" data-icon="gear">检查设备</button>
+    <button id="back" data-icon="arrow-back" hidden>返回首页</button>
+    <button id="fullscreen" class="icon" data-icon="enter-fullscreen" aria-label="进入全屏"></button>
+</div>
+</div>
 <main>
 <section id="lobby" aria-label="会前准备">
-    <header>
-        <div class="brand"><span data-icon="video"></span>Jitsi Plus</div>
-        <button id="prepare" data-icon="gear">检查设备</button>
-        <button id="back" data-icon="arrow-back" hidden>返回首页</button>
-    </header>
     <div class="welcome">
         <form id="join" novalidate>
             <h1>加入会议</h1>
@@ -78,14 +88,23 @@
 </section>
 
 <section hidden id="call" aria-label="会议">
-    <nav aria-label="会议与共享">
-        <div class="brand"><span data-icon="video"></span>Jitsi Plus</div>
-        <span id="roomName" dir="auto"></span>
-        <button id="share" data-icon="screenshare" aria-label="共享屏幕" aria-keyshortcuts="D" disabled><span>共享屏幕</span></button>
-        <button id="mixer" data-icon="sliders" aria-label="混音与观看" disabled><span>混音</span></button>
-        <button id="tools" class="icon" data-icon="dots-horizontal" aria-label="更多操作"></button>
-        <button id="leave" class="icon danger" data-icon="hangup" aria-label="退出全部会议"></button>
-    </nav>
+    <!-- Authoritative action state for the bounded toolbar. Only overflow
+         actions appear as controls in this document. -->
+    <div id="actions" hidden>
+        <button id="mic" aria-label="麦克风" data-icon="mic-slash" aria-keyshortcuts="M Control+Shift+M" disabled></button>
+        <button id="audioMenu" data-icon="arrow-up" aria-label="切换麦克风或扬声器" disabled></button>
+        <button id="camera" aria-label="摄像头" data-icon="video-off" aria-keyshortcuts="V" disabled></button>
+        <button id="videoMenu" data-icon="arrow-up" aria-label="切换摄像头" disabled></button>
+        <button id="share" data-icon="screenshare" aria-label="共享屏幕" aria-keyshortcuts="D" disabled></button>
+        <button id="tools" data-icon="dots-horizontal" aria-label="更多操作"></button>
+        <button id="pin" data-icon="pin" aria-label="固定到底栏"></button>
+        <button id="leave" class="danger" data-icon="hangup" aria-label="退出全部会议"></button>
+        <button id="help" data-icon="info-circle">入会帮助</button>
+        <button id="retry" data-icon="replay" hidden>重新连接</button>
+        <button id="stopPrimary" class="danger" data-icon="stop" hidden>停止共享</button>
+        <button id="stop" class="danger" aria-keyshortcuts="Control+Shift+X" data-icon="stop" hidden>停止共享</button>
+        <button id="returnPlus" data-icon="sliders">返回 Plus 会控</button>
+    </div>
     <aside id="drawer" hidden aria-labelledby="panelTitle">
         <div class="row drawerHeader">
             <button class="icon plain" id="previous" data-icon="arrow-back" aria-label="返回更多操作" hidden></button>
@@ -94,14 +113,12 @@
         </div>
         <div id="panes">
             <section id="more" hidden>
-                <div class="shortcuts" role="group" aria-label="会议快捷操作">
-                    <button id="mic" class="icon" aria-label="麦克风" data-icon="mic-slash" aria-keyshortcuts="M Control+Shift+M" disabled></button>
-                    <button id="camera" class="icon" aria-label="摄像头" data-icon="video-off" aria-keyshortcuts="V" disabled></button>
-                    <button id="people" class="icon" aria-label="成员" data-icon="users" aria-keyshortcuts="P" disabled></button>
-                    <button id="chat" class="icon" aria-label="聊天" data-icon="message" aria-keyshortcuts="C" disabled></button>
-                </div>
-                <button id="invite" data-icon="copy">复制邀请链接</button>
+                <button id="mixer" data-icon="sliders" disabled>混音与观看</button>
+                <button id="people" data-icon="users" aria-keyshortcuts="P" disabled>成员</button>
+                <button id="chat" data-icon="message" aria-keyshortcuts="C" disabled>聊天</button>
                 <button id="settings" data-icon="gear" disabled>设置</button>
+                <button id="invite" data-icon="copy">复制邀请链接</button>
+                <button id="native" data-icon="video" disabled>使用网页会控</button>
                 <button id="metrics" data-icon="performance" disabled>接收统计</button>
                 <button id="keyHelp" data-icon="shortcuts">键盘快捷键</button>
                 <button id="reconnect" data-icon="replay">重新连接</button>
@@ -160,6 +177,7 @@
             <section id="keys" hidden>
                 <h3>客户端面板</h3>
                 <dl>
+                    <dt>切换会控与网页焦点</dt><dd>F6</dd>
                     <dt>切换麦克风</dt><dd>M</dd>
                     <dt>切换摄像头</dt><dd>V</dd>
                     <dt>打开或关闭聊天</dt><dd>C</dd>
@@ -267,18 +285,11 @@
             </section>
         </div>
     </aside>
-    <footer id="bar">
-        <span id="phase" class="tag"></span>
-        <span id="status" role="status"></span>
-        <button id="help" class="plain">入会帮助</button>
-        <button id="retry" class="plain" hidden>重新连接</button>
-        <button id="stopPrimary" class="danger" data-icon="stop" hidden>停止共享</button>
-        <button id="stop" class="danger" aria-keyshortcuts="Control+Shift+X" data-icon="stop" hidden>停止共享</button>
-    </footer>
 </section>
 </main>
 <script src="quality.js"></script>
 <script src="share-audio.js"></script>
+<script src="meeting-info.js"></script>
 <script src="ui.js"></script>
 <script src="isolation.js"></script>
 </body>

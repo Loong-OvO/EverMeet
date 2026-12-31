@@ -12,7 +12,7 @@ module.exports = function createMeetingStats(createNetwork) {
     function clear() {
         // Redux may still contain the last meeting's timestamp during a
         // room transition. Wait for a new value or an observed reset.
-        retiredTimestamp = call?.startedAtMs;
+        retiredTimestamp = call?.startedAtMs ?? retiredTimestamp;
         call = undefined;
         network = createNetwork(seen);
     }

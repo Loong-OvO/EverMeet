@@ -33,24 +33,30 @@ function endpoint(input) {
     };
 }
 
-// Each renderer reports cumulative counters. Only carry them across a series
-// boundary, never add a repeated poll or forget a guest on a missed poll.
+// Keep only numeric high-water marks per renderer series. A previously
+// observed series may reappear. Its counters are cumulative, not a delta.
+// Re-evaluate guest membership if the meeting start becomes known later.
 function ledger() {
-    let series, carry = {};
-    const totals = {};
-    function update(key, data) {
-        if (key !== series) {
-            series = key;
-            carry = { ...totals };
-        }
+    const records = new Map();
+    function update(key,data) {
+        const entry = records.get(key) || {};
+        entry.start ??= data.startedAtMs;
         for (const field of ['sentBytes','receivedBytes','sharingMs','joinedMs']) {
             const value = data.network[field] ?? data[field];
-            if (value == null) continue;
-            const next = numeric((carry[field] ?? 0) + value);
-            if (next !== null) totals[field] = Math.max(totals[field] ?? 0,next);
+            if (value != null) entry[field] = Math.max(entry[field] ?? 0,value);
         }
+        records.set(key,entry);
+        return entry.start;
     }
-    return { totals, update };
+    function count(field,start) {
+        let result = null;
+        for (const entry of records.values()) {
+            if (start && entry.start && start !== entry.start) continue;
+            if (entry[field] != null) result = (result ?? 0) + entry[field];
+        }
+        return numeric(result);
+    }
+    return { count, update };
 }
 
 module.exports = function createMeetingTotals() {
@@ -78,14 +84,16 @@ module.exports = function createMeetingTotals() {
             knownStart ??= data.startedAtMs;
             retry = false;
             main.update(primary.series,data);
-            data.joinedMs = main.totals.joinedMs ?? null;
-            data.sharingMs = main.totals.sharingMs ?? null;
-            data.network.sentBytes = main.totals.sentBytes ?? null;
-            data.network.receivedBytes = main.totals.receivedBytes ?? null;
+            data.joinedMs = main.count('joinedMs');
+            data.sharingMs = main.count('sharingMs');
+            data.network.sentBytes = main.count('sentBytes');
+            data.network.receivedBytes = main.count('receivedBytes');
             previous = { ...data, series:primary.series, network:{ ...data.network } };
             if (independent?.series !== primary.series) guest = endpoint(independent);
-            if (knownStart && guest?.startedAtMs && knownStart !== guest.startedAtMs) guest = null;
-            if (guest && active(guest.phase)) shares.update(independent.series,guest);
+            if (guest && active(guest.phase)) {
+                const start = shares.update(independent.series,guest);
+                if (knownStart && start && knownStart !== start) guest = null;
+            }
         }
         const rate = key => {
             const primaryRate = data.network[key];
@@ -94,9 +102,9 @@ module.exports = function createMeetingTotals() {
         };
         const total = {
             upBps:rate('upBps'), downBps:rate('downBps'),
-            sentBytes:sum(data.network.sentBytes,shares.totals.sentBytes ?? null),
-            receivedBytes:sum(data.network.receivedBytes,shares.totals.receivedBytes ?? null),
-            sharingMs:sum(data.sharingMs,shares.totals.sharingMs ?? null)
+            sentBytes:sum(data.network.sentBytes,shares.count('sentBytes',knownStart)),
+            receivedBytes:sum(data.network.receivedBytes,shares.count('receivedBytes',knownStart)),
+            sharingMs:sum(data.sharingMs,shares.count('sharingMs',knownStart))
         };
         return { ...data, guest, total };
     }

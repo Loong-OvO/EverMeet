@@ -3,6 +3,7 @@
 const $ = id => document.getElementById(id);
 const api = window.meeting;
 const labels = { audioinput: '麦克风', videoinput: '摄像头', audiooutput: '扬声器' };
+let roomDetails = {};
 let active = false, joined = false, wasOnline = false;
 
 function element(tag, text, className) {
@@ -19,6 +20,7 @@ function icon(el, name, label) {
         img.alt = '';
         el.prepend(img);
     }
+    el.dataset.icon = name;
     const source = 'assets/jitsi/' + name + '.svg';
     if (img.getAttribute('src') !== source) img.src = source;
     if (label) {
@@ -267,40 +269,214 @@ $('join').onsubmit = event => {
     const devices = Object.fromEntries(Object.keys(labels).map(key => [key,
         $(key).value ? $(key).selectedOptions[0].text : '']));
     prepare(false);
-    $('roomName').textContent = decodeURIComponent(url.pathname.split('/').at(-1));
-    $('roomName').title = url.origin;
+    // Use only the validated invitation, never a post-login URL or config fragment.
+    roomDetails = meetingInfo.room(url,name.trim());
+    $('roomName').textContent = roomDetails.name;
+    $('info').ariaLabel = $('info').title = '会议详情  ' + roomDetails.name;
     $('site').textContent = url.origin;
     $('shareIdentity').dataset.explanation = '会议中会多一位“' + name.trim() + '（共享）”，方便分开调节人声和共享音量。';
     api.open(url.href, name, { remember: $('remember').checked, devices, keys:savedKeys(), sound:soundPreferences });
 };
 
-// The web view renders its own meeting toolbar, authentication, participants
-// and chat. Do not overlay it with DOM popovers or a second in-call toolbar.
-const nav = document.querySelector('nav');
 const panels = {
     tools: ['more', '更多操作'], share: ['sharePane', '共享屏幕'], mixer: ['mixPane', '混音与观看'],
     settings: ['devicePane', '设置'], sound: ['soundPane', '共享音频'], metrics: ['statPane', '接收统计'], keyHelp: ['keys', '键盘快捷键'],
     help: ['waiting', '入会帮助'], leave: ['confirmPane', '退出全部会议？'], reconnect: ['confirmPane', '重新连接？']
 };
-let panel, hideTimer, soundFrom;
-function layout() {
-    if (active) api.layout(Math.ceil(nav.getBoundingClientRect().bottom), Boolean(panel));
-}
-new ResizeObserver(layout).observe(nav);
-window.onresize = layout;
-function wake() {
-    clearTimeout(hideTimer);
-    $('call').classList.remove('quiet');
-    if (joined && !panel && $('stop').hidden && $('stopPrimary').hidden) {
-        hideTimer = setTimeout(() => {
-            if (!nav.matches(':hover, :focus-within')) $('call').classList.add('quiet');
-        }, 4000);
+const anchors = ['info','duration','network'];
+let panel, hideTimer, soundFrom, popup, deviceFocus, staleTimer;
+let pinned = false, native = false, hover = false, held = false, quiet = false, guestSelected = false;
+let snapshot = {}, stale = false, full = false, focus;
+let titleTimer, titleVisible = false, overTitle = false, usingTitle = false;
+function revealTitle() {
+    clearTimeout(titleTimer);
+    if (!full || !active) return;
+    if (!titleVisible) {
+        titleVisible = true;
+        layout();
+    }
+    if (!popup && !overTitle && !usingTitle && !panel) {
+        titleTimer = setTimeout(() => {
+            titleVisible = false;
+            layout();
+        },2500);
     }
 }
-for (const type of ['pointerenter','pointerleave','focusin','focusout']) nav.addEventListener(type, wake);
-$('bar').addEventListener('pointerenter', wake);
+const overflow = ['settings','mixer','people','chat'];
+function toolbar() {
+    const stopping = !$('stop').hidden ? 'stop' : !$('stopPrimary').hidden ? 'stopPrimary' : '';
+    const compact = innerWidth < (stopping ? 830 : 680);
+    const tiny = innerWidth < 385;
+    const docked = pinned || native || Boolean(panel) || !joined;
+    const count = innerWidth < 440 ? 0 : innerWidth < 490 ? 1 : innerWidth < 570 ? 2 : 4;
+    const direct = overflow.slice(0,count);
+    for (const key of overflow) $(key).classList.toggle('direct', joined && direct.includes(key));
+    let ids;
+    if (native) ids = ['returnPlus',stopping];
+    else if (!joined) ids = ['help','retry','tools','leave'];
+    else if (quiet) ids = [stopping];
+    else ids = ['mic','audioMenu','camera','videoMenu','share',stopping,
+        ...['mixer','people','chat','settings'].filter(id => direct.includes(id)), 'tools','pin','leave'];
+    const items = ids.filter(id => id && !$(id).hidden).map(id => {
+        const el = $(id);
+        return {
+            id, disabled:el.disabled, label:el.ariaLabel || el.textContent,
+            icon:el.dataset.icon, style:el.className, pressed:el.ariaPressed, expanded:el.ariaExpanded,
+            keys:el.getAttribute('aria-keyshortcuts'),
+            text:['help','retry','returnPlus'].includes(id) || (id === stopping && (native || quiet || innerWidth >= 830))
+        };
+    });
+    return {compact,tiny,docked,items};
+}
+function layout() {
+    if (!active) return;
+    const bar = toolbar();
+    const bottom = bar.docked ? bar.compact ? 52 : 64 : 0;
+    $('call').style.setProperty('--dock',bottom+'px');
+    const info = meetingInfo(snapshot,roomDetails,stale,guestSelected);
+    $('duration').textContent = info.time;
+    $('duration').ariaLabel = $('duration').title = '会议时长  ' + info.time;
+    $('network').dataset.state = info.state;
+    $('network').ariaLabel = $('network').title = '主会议网络  ' + info.label;
+    const anchor = popup && $(popup).getBoundingClientRect();
+    const top = $('titlebar').getBoundingClientRect().bottom;
+    const available = innerHeight-top-96;
+    api.layout({
+        top, bottom, joined, native, bar, focus, full,
+        title:full && titleVisible ? {
+            fullscreen:true, roomName:roomDetails.name, phase:$('phase').textContent, joined, popup,
+            network:info.state, label:$('network').title, duration:info.time, status:$('status').textContent
+        } : null,
+        side:panel ? $('drawer').offsetWidth : 0, covered:Boolean(panel && innerWidth < 850),
+        popup:popup && { ...info[popup], id:popup, anchor:anchor.left+anchor.width/2,
+            compact:available < 405, tiny:available < 345 }
+    });
+    focus = undefined;
+}
+const resize = new ResizeObserver(() => layout());
+resize.observe($('titlebar'));
+resize.observe($('summary'));
+window.onresize = layout;
 
+function wake() {
+    clearTimeout(hideTimer);
+    if (quiet) {
+        quiet = false;
+        $('call').classList.remove('quiet');
+        layout();
+    }
+    if (joined && !panel && !popup && !native && !pinned && !hover && !held) {
+        hideTimer = setTimeout(() => {
+            quiet = true;
+            $('call').classList.add('quiet');
+            layout();
+        }, 3500);
+    }
+}
+function showPopup(next,restore = false) {
+    const old = popup;
+    popup = next;
+    revealTitle();
+    guestSelected = false;
+    for (const key of anchors) $(key).ariaExpanded = String(key === popup);
+    if (restore && old) {
+        focus = full ? old : 'host';
+        if (!full) $(old).focus({preventScroll:true});
+    }
+    wake();
+    layout();
+}
+for (const id of anchors) {
+    $(id).setAttribute('aria-haspopup','dialog');
+    $(id).onclick = () => showPopup(popup === id ? null : id);
+}
+window.addEventListener('pointerdown',event => {
+    if (popup && !event.target.closest('#info,#duration,#network')) showPopup(null);
+});
+window.addEventListener('pointermove',() => {
+    hover = false;
+    if (active) wake();
+});
+$('fullscreen').onclick = () => api.fullscreen(!full);
+api.onFullscreen(enabled => {
+    full = enabled;
+    overTitle = usingTitle = titleVisible = false;
+    $('titlebar').inert = full && active;
+    revealTitle();
+    icon($('fullscreen'),enabled ? 'exit-fullscreen' : 'enter-fullscreen',enabled ? '退出全屏' : '进入全屏');
+    layout();
+});
+function pin(enabled) {
+    pinned = enabled;
+    $('pin').ariaPressed = String(pinned);
+    icon($('pin'),pinned ? 'pinned' : 'pin',pinned ? '取消固定' : '固定到底栏');
+    wake();
+    layout();
+}
+$('pin').onclick = () => pin(!pinned);
+function webMode(enabled) {
+    native = enabled;
+    focus = enabled ? 'page' : 'tools';
+    showPanel(null,false);
+}
+$('native').onclick = () => webMode(true);
+$('returnPlus').onclick = () => webMode(false);
+for (const [id,target] of [['audioMenu','audioDevices'],['videoMenu','videoDevices']]) {
+    $(id).onclick = () => {
+        deviceFocus = target;
+        showPanel('settings');
+    };
+}
+api.onChrome((type,value) => {
+    if (!active) return;
+    if (type === 'edge') return revealTitle();
+    if (type === 'title' && full && [...anchors,'fullscreen'].includes(value)) return $(value).click();
+    if (type === 'overTitle' || type === 'usingTitle') {
+        if (type === 'overTitle') overTitle = value;
+        else usingTitle = value;
+        if (full && titleVisible) revealTitle();
+        return;
+    }
+    if (type === 'dismiss' && popup) return showPopup(null,true);
+    if (type === 'outside' && popup) return showPopup(null);
+    if (type === 'escape') {
+        if (popup) showPopup(null,true);
+        else if (panel) goBack();
+        else if (full) api.fullscreen(false);
+        else { focus = 'page'; layout(); }
+        return;
+    }
+    if (type === 'fallback') return webMode(true);
+    if (type === 'action') {
+        if (value === 'networkPeer' && popup === 'network') {
+            guestSelected = !guestSelected;
+            return layout();
+        }
+        if (popup) showPopup(null);
+        if (['mic','camera','audioMenu','videoMenu','people','chat','mixer','settings','invite','tools','pin','leave',
+            'help','retry','stop','stopPrimary','share','keyHelp','returnPlus'].includes(value)) $(value).click();
+        return;
+    }
+    if (type === 'cycle') {
+        if (popup) return showPopup(null,true);
+        if (full && (value === 'page' || !titleVisible)) {
+            usingTitle = true;
+            focus = 'info';
+            revealTitle();
+        } else focus = held ? 'page' : native ? 'returnPlus' : joined ? 'mic' : 'tools';
+        wake();
+        layout();
+    }
+    if (type === 'hover') hover = value;
+    if (type === 'wake') hover = false;
+    if (type === 'held') held = value;
+    // The persistent stop button must not move under the pointer.
+    if (quiet && hover && (mode || pendingScreen)) return;
+    if (['hover','held','wake','outside'].includes(type)) wake();
+});
 function showPanel(next, restore = true) {
+    if (popup) showPopup(null);
+    if (next !== 'settings') deviceFocus = undefined;
     const old = panel;
     if (next === 'sound') {
         soundFrom = { panel:old, scroll:$('panes').scrollTop, trigger:old === 'share' ? 'shareSound' : 'sound' };
@@ -315,10 +491,12 @@ function showPanel(next, restore = true) {
     }
     if (next === 'share') shareForm();
     panel = next;
+    if (panel || titleVisible) revealTitle();
     wake();
     for (const key of Object.keys(panels)) $(key).setAttribute('aria-expanded', String(key === next));
     $('drawer').hidden = !next;
     if (next) {
+        focus = 'host';
         const [section, title] = panels[next];
         for (const child of $('panes').children) child.hidden = child.id !== section;
         $('previous').hidden = !['settings', 'sound', 'metrics', 'keyHelp', 'reconnect'].includes(next);
@@ -335,8 +513,7 @@ function showPanel(next, restore = true) {
             $('cancel').focus();
         } else $('panelTitle').focus();
     } else if (restore && old) {
-        const trigger = $(old);
-        (trigger.disabled || !trigger.getClientRects().length ? $('tools') : trigger).focus();
+        focus = $(old).disabled ? 'tools' : old;
     }
     layout();
 }
@@ -369,9 +546,26 @@ for (const key of ['mic','camera','people','chat','invite']) {
 }
 window.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'F11') {
+        event.preventDefault();
+        return api.fullscreen(!full);
+    }
     if (event.key === 'Escape') {
         if (!active && !$('setup').hidden) prepare(false);
+        else if (popup) showPopup(null,true);
         else if (panel) goBack();
+        else if (full && !$('privacyInfo').open) api.fullscreen(false);
+        return;
+    }
+    if (active && event.key === 'F6') {
+        event.preventDefault();
+        if (full) {
+            usingTitle = true;
+            focus = 'info';
+            revealTitle();
+        } else focus = native ? 'returnPlus' : joined ? 'mic' : 'tools';
+        wake();
+        layout();
         return;
     }
     if (!active || event.target.matches('input, select, textarea, [contenteditable]')) return;
@@ -719,6 +913,7 @@ api.onRejected(key => {
     if (Object.hasOwn(confirmed, key)) setGain(key, confirmed[key]);
     if (key === 'device') api.action('devices');
     if (key === 'devices') {
+        deviceFocus = undefined;
         clearDevices();
         $('deviceHelp').hidden = false;
         $('deviceHelp').textContent = '设备读取失败，请重试。';
@@ -744,6 +939,10 @@ api.onDevices(devices => {
         select.onchange = () => select.value && api.action('device', { kind, id:select.value });
         label.append(select);
         $(kind === 'videoinput' ? 'videoDevices' : 'audioDevices').append(label);
+    }
+    if (deviceFocus && panel === 'settings') {
+        ($(deviceFocus).querySelector('select:enabled') || $('refresh')).focus();
+        deviceFocus = undefined;
     }
 });
 
@@ -935,7 +1134,7 @@ function guestStatus(data) {
 }
 
 function controls(data) {
-    for (const key of ['mic','camera','share','mixer','people','chat','settings','metrics','launch']) {
+    for (const key of ['mic','camera','audioMenu','videoMenu','native','share','mixer','people','chat','settings','metrics','launch']) {
         $(key).disabled = !joined;
     }
     for (const [key, label, on, off] of [['mic','麦克风','mic','mic-slash'],['camera','摄像头','video','video-off']]) {
@@ -943,7 +1142,7 @@ function controls(data) {
         $(key).setAttribute('aria-pressed', String(enabled));
         icon($(key), enabled ? on : off, (enabled ? '关闭' : '开启') + label);
     }
-    $('call').classList.toggle('online', joined);
+    $('phase').classList.toggle('online', joined);
     $('phase').textContent = joined ? '已入会' : wasOnline ? '已断开' : '等待入会';
     $('retry').hidden = joined;
     $('help').hidden = joined || wasOnline;
@@ -998,16 +1197,28 @@ api.onState((inCall, text) => {
     const entering = !active && inCall;
     active = inCall;
     $('lobby').hidden = active;
-    $('call').hidden = !active;
+    $('call').hidden = $('summary').hidden = !active;
+    $('prepare').hidden = active;
+    $('back').hidden = true;
     document.body.classList.toggle('active', active);
     if (!active || entering) {
+        clearTimeout(staleTimer);
+        snapshot = {};
+        overTitle = usingTitle = titleVisible = false;
+        $('titlebar').inert = full && active;
+        revealTitle();
+        stale = hover = held = native = false;
+        popup = focus = undefined;
+        for (const key of anchors) $(key).ariaExpanded = 'false';
         feedbackUntil = 0;
         joined = wasOnline = false;
+        pin(false);
         controls({});
         showPanel(null, false);
         window.scrollTo(0, 0);
     }
     if (!active) {
+        status('');
         const left = text === '会议窗口已关闭';
         message(left ? '你已离开会议' : text, left);
         $('url').focus();
@@ -1018,6 +1229,12 @@ api.onState((inCall, text) => {
 });
 api.onMedia(data => {
     if (!active) return;
+    snapshot = data;
+    stale = false;
+    clearTimeout(staleTimer);
+    staleTimer = setTimeout(() => { stale = true; layout(); },5000);
+    if (!data.joined) native = false;
+    if (!data.meetingStats?.guest) guestSelected = false;
     const sharedBefore = !$('stop').hidden;
     const changed = joined !== data.joined || sharedBefore !== Boolean(data.sharing)
         || !$('stopPrimary').hidden !== Boolean(data.primaryScreen);
@@ -1032,7 +1249,7 @@ api.onMedia(data => {
     joined = data.joined;
     if (entering) applyPreferences();
     wasOnline ||= joined;
-    if (data.room) $('site').textContent = $('roomName').title = data.room;
+    if (data.room) $('site').textContent = data.room;
     const outbound = controls(data);
     if (changed) {
         feedbackUntil = 0;
@@ -1046,4 +1263,5 @@ api.onMedia(data => {
     if (data.primaryScreen) text = panel === 'share' ? '' : outbound;
     else if (data.desktop) text = '请在会议页停止共享。' + (data.sharing ? text : '');
     if (performance.now() >= feedbackUntil) status(text);
+    layout();
 });

@@ -446,3 +446,35 @@ test('reused PC starts from a fresh baseline and late server evidence prevents c
     assert.equal(totals.update(fresh).total.sentBytes,100);
     assert.equal(totals.update(confirmed).total.sentBytes,9);
 });
+
+test('an unconfirmed intermediate room cannot make an old meeting clock current again',async () => {
+    const p = page();
+    p.base.conferenceTimestamp = epoch - 20000;
+    assert.equal((await p.read()).meetingMs,20000);
+    for (const key of ['next','last']) {
+        p.room.key = key;
+        p.advance();
+        assert.equal((await p.read()).meetingMs,null);
+    }
+});
+
+test('late timestamps discard only conflicting guest totals even after stop and explicit retry', async () => {
+    const totals = createTotals();
+    const main = await page().read(), guest = await page().read(), another = await page().read();
+    guest.startedAtMs = epoch - 30000;
+    another.startedAtMs = epoch - 20000;
+    totals.update(main,guest);
+    totals.update(main,another);
+    assert.equal(totals.update(main,guest).total.sentBytes,300);
+    assert.equal(totals.update(main).total.sentBytes,300);
+    totals.reconnect();
+    const retry = await page().read();
+    retry.startedAtMs = another.startedAtMs;
+    const verified = totals.update(retry);
+    assert.equal(verified.total.sentBytes,300);
+    assert.equal(verified.network.sentBytes,200);
+    assert.equal(totals.update(retry,guest).guest,null);
+    assert.equal(totals.update(retry,another).total.sentBytes,300);
+    totals.reset();
+    assert.equal(totals.update(retry).total.sentBytes,100);
+});

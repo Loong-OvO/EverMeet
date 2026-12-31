@@ -1,6 +1,8 @@
 // Offline meeting page only. The app never loads this markup in a real call.
 // No platform screen picker, microphone, camera, signalling or live chat.
 function fixture(sharing) {
+    window.pageClicks = 0;
+    document.addEventListener('pointerdown',() => window.pageClicks++);
     window.partner = '';
     window.link = '';
     window.ready = sharing;
@@ -66,7 +68,7 @@ function fixture(sharing) {
     }, 100);
     // Send a canvas through a local peer pair. The conference membership is
     // synthetic, but the metrics pane reads the browser's own inbound report.
-    window.startStats = async () => {
+    window.startStats = async (duplex = false) => {
         const tx = new RTCPeerConnection({iceServers:[]}), rx = new RTCPeerConnection({iceServers:[]});
         tx.onicecandidate = e => e.candidate && rx.addIceCandidate(e.candidate);
         rx.onicecandidate = e => e.candidate && tx.addIceCandidate(e.candidate);
@@ -83,6 +85,25 @@ function fixture(sharing) {
         tx.addTrack(screens['screen-1']);
         await tx.setLocalDescription(await tx.createOffer());
         await rx.setRemoteDescription(tx.localDescription);
+        if (duplex) {
+            // The real bridge reads rx once per poll. Save its actual report
+            // locally for an independent check against the displayed values.
+            const read = rx.getStats.bind(rx);
+            const samples = window.transports = [];
+            rx.getStats = async () => {
+                const report = await read();
+                const tr = [...report.values()].find(row => row.type === 'transport');
+                if (tr) {
+                    const pair = report.get(tr.selectedCandidatePairId);
+                    samples.push({sent:tr.bytesSent,received:tr.bytesReceived,time:tr.timestamp,
+                        up:pair?.availableOutgoingBitrate,down:pair?.availableIncomingBitrate});
+                }
+                return report;
+            };
+            rx.addTrack(sharing ? window.testStream.getVideoTracks()[0] : screens['ep-beta']);
+            room.isP2PActive = () => true;
+            window.decoded = async () => [...(await tx.getStats()).values()].some(r => r.framesDecoded > 0);
+        }
         await rx.setLocalDescription(await rx.createAnswer());
         await tx.setRemoteDescription(rx.localDescription);
         room.getActivePeerConnection = () => rx;
@@ -110,6 +131,7 @@ function fixture(sharing) {
     const stage = document.getElementById('stage');
     const pane = document.querySelector('aside');
     function render() {
+        document.getElementById('new-toolbox').hidden = !window.ready;
         stage.textContent = window.ready ? '小满' : '等候入会';
         document.getElementById('name').textContent = window.ready ? '小满  ep-alpha' : '请等待主持人放行';
         document.getElementById('self').textContent = '小禾  麦克风' + (mic ? '开' : '关') + '  视频' + (camera ? '开' : '关');
@@ -143,10 +165,22 @@ module.exports = sharing => `<!doctype html>
     [hidden] { display:none }
     body { margin:0; color:white; font:14px/1.5 "Noto Sans CJK SC",sans-serif; display:flex; height:100vh; background:#292929 }
     main { flex:1; display:grid; place-content:center; text-align:center; position:relative }
+    #new-toolbox { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); background:#141414; padding:12px; border-radius:6px }
     #stage { display:grid; place-items:center; width:144px; height:144px; border-radius:50%; background:#4079d3; font-size:28px; margin:auto }
+    @media (max-height:400px) and (max-width:440px) {
+        #stage { width:112px; height:112px }
+    }
     #name { margin-top:16px }
     #self, small { position:absolute; bottom:16px; left:16px; background:#141414; border-radius:6px; padding:6px 10px }
     small { top:16px; bottom:auto; font-size:13px; color:#ccddf9 }
+    #self { top:16px; bottom:auto; left:auto; right:16px }
+    @media (max-width:440px) {
+        small { left:44px }
+        #self { right:44px }
+    }
+    @media (min-height:850px) {
+        #self, small { top:58px }
+    }
     aside { width:min(315px,50%); background:#141414; padding:16px }
     aside div { padding:16px 0; border-bottom:1px solid #3d3d3d }
     #chat { height:100%; display:flex; flex-direction:column; border:0 }
@@ -156,6 +190,7 @@ module.exports = sharing => `<!doctype html>
 </style>
 <main>
     <small>离线测试</small>
+    <div class="new-toolbox visible" id="new-toolbox" hidden>网页会控</div>
     <div id="stage"></div><div id="name"></div><div id="self"></div>
 </main>
 <aside hidden>

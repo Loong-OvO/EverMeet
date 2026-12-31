@@ -16,11 +16,12 @@ let shareProfile = profile(), token, guestId, primaryId, started, paired, guestT
 function tell(wc, command, value) {
     return invoke(wc,meeting.origin,command,value);
 }
-async function updateGuest(data) {
+async function updateGuest(data, stats) {
     const share = guest;
     if (!share || !data.joined) return;
     const remote = await tell(share,'state',{}).catch(() => null);
     if (share !== guest) return;
+    stats.guest = remote?.meetingStats ?? null;
     if (!remote?.joined || !remote.id) {
         if (guestId) return failGuest('共享成员已离开，请重新开启共享。');
         if (Date.now() - guestTimer > 180000) return failGuest('共享成员入会超时，请重试。');
@@ -80,14 +81,11 @@ async function updateGuest(data) {
 }
 const attach = require('./bridge.cjs');
 let keys;
+const meetingWindow = require('./meeting-window.cjs');
+const totals = require('./meeting-totals.cjs')();
+let pageEpoch = 0;
+let controls;
 let view, pending = false, joined = false, notice = '';
-function layout(top, side) {
-    if (!view || !Number.isInteger(top) || top < 42 || top > 300) return;
-    const [width,height] = panel.getContentSize();
-    view.setVisible(!side || width >= 850);
-    view.setBounds({ x: 0, y: top, width: width - (side && width >= 850 ? 360 : 0), height: Math.max(1,height-top-42) });
-}
-
 const interaction = !app.isPackaged && process.argv.includes('--offline-ui');
 const hotkeys = require('./shortcuts.cjs').shortcuts(interaction ? {register:()=>false} : globalShortcut,{
     mic:() => {
@@ -104,11 +102,10 @@ function shortcuts() {
     }
     meeting.keys = keys.map;
 }
-if (interaction) require('node:fs').mkdirSync(path.resolve(__dirname,'../node_modules/.ui-offline'),{ recursive:true });
 if (interaction) {
     app.commandLine.appendSwitch('use-fake-device-for-media-stream');
     app.commandLine.appendSwitch('ozone-override-screen-size','1440,1000');
-    app.setPath('userData',path.resolve(__dirname,'../node_modules/.ui-offline'));
+    app.setPath('userData',require('node:fs').mkdtempSync(path.resolve(__dirname,'../node_modules/.ui-offline-')));
 }
 if (process.platform === 'linux' && !app.commandLine.hasSwitch('enable-features')) {
     app.commandLine.appendSwitch('enable-features','WebRTCPipeWireCapturer');
@@ -145,7 +142,11 @@ function stopGuest() {
     if (old && !old.isDestroyed()) BrowserWindow.fromWebContents(old)?.destroy();
 }
 
-function leave() {
+function leave(retry = false) {
+    controls?.close();
+    controls = undefined;
+    if (retry === true) totals.reconnect();
+    else totals.reset();
     restarting = undefined;
     viewer.close();
     hotkeys.release();
@@ -332,6 +333,7 @@ function conference(sharing, setupLocalTest) {
         view = new WebContentsView({ webPreferences: preferences });
         panel.contentView.addChildView(view);
         view.setVisible(false);
+        controls = meetingWindow(panel,view,target.origin,sandbox,hotkeys,leave);
         if (!interaction && !process.argv.includes('--smoke')) panel.maximize();
     }
     const win = sharing ? new BrowserWindow({
@@ -362,8 +364,14 @@ function conference(sharing, setupLocalTest) {
             }
         });
     }
+    // The first load may be an explicit retry. A subsequent navigation
+    // replaces the room, even when Electron reuses the same WebContents.
+    let loaded = false;
+    if (!sharing) wc.once('dom-ready', () => { loaded = true; });
     if (!sharing) wc.on('did-start-navigation', event => {
         if (wc === primary && event.isMainFrame && !event.isSameDocument) {
+            pageEpoch++;
+            if (loaded) totals.reset();
             joined = false;
             viewer.close();
             stopGuest();
@@ -401,10 +409,25 @@ app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
     panel = new BrowserWindow({
+        title:'Jitsi Plus', backgroundColor:'#141414',
+        // Ozone headless has no platform caption host for window controls.
+        titleBarStyle:'hidden',
+        titleBarOverlay:app.commandLine.hasSwitch('headless') ? false : { color:'#141414',symbolColor:'#ffffff',height:40 },
         width: 1000, height: 795, minWidth: 400, minHeight: 490, autoHideMenuBar: true,
         webPreferences: { ...sandbox, preload: path.join(__dirname, 'preload.cjs') }
     });
+    panel.removeMenu();
     hotkeys.listen(panel.webContents);
+    function fullscreen(enabled) {
+        if (panel.isFullScreen() !== enabled) panel.setFullScreen(enabled);
+    }
+    function windowState() {
+        panel.webContents.send('fullscreen',panel.isFullScreen());
+    }
+    panel.on('enter-full-screen',windowState);
+    panel.on('leave-full-screen',windowState);
+    panel.webContents.on('did-finish-load',windowState);
+    bind('fullscreen',enabled => { if (typeof enabled === 'boolean') fullscreen(enabled); });
     panel.webContents.on('will-navigate', event => event.preventDefault());
     panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     // A reload or a broken control surface must not orphan remote sessions or a capture.
@@ -423,7 +446,7 @@ app.whenReady().then(async () => {
         done(sender === panel.webContents && !primary && sender.getURL() === pathToFileURL(home).href
             && canCapture(false, perm, details));
     });
-    bind('layout', layout);
+    bind('layout', next => controls?.layout(next));
     bind('join', (url, name, options) => {
         if (primary) return panel.focus();
         try {
@@ -447,7 +470,7 @@ app.whenReady().then(async () => {
         }
         if (command === 'retry') {
             const target = meeting;
-            leave();
+            leave(true);
             meeting = target;
             primary = conference(false);
             shortcuts();
@@ -495,9 +518,10 @@ app.whenReady().then(async () => {
         if (pending || !primary) return;
         pending = true;
         const wc = primary;
+        const epoch = pageEpoch;
         try {
             const snapshot = await invoke(wc, meeting.origin,'state',meeting.devices).catch(() => null);
-            if (wc !== primary || panel.isDestroyed()) return;
+            if (wc !== primary || epoch !== pageEpoch || panel.isDestroyed()) return;
             joined = snapshot?.joined === true && typeof snapshot.id === 'string' && Array.isArray(snapshot.members);
             const data = joined ? snapshot : {joined:false};
             if (!joined) {
@@ -505,12 +529,13 @@ app.whenReady().then(async () => {
                 if (guest) stopGuest();
                 stopPrimary();
             }
+            const stats = {guest:null};
+            const currentGuest = guest;
             if (data.joined) {
-                const currentGuest = guest;
-                await updateGuest(data).catch(() => {
+                await updateGuest(data,stats).catch(() => {
                     if (currentGuest === guest) { stopGuest(); notice = '共享连接已断开'; }
                 });
-                if (wc !== primary) return;
+                if (wc !== primary || epoch !== pageEpoch) return;
                 data.owners = bindings([...data.members, {id:data.id,link:ownLink}]);
                 data.self = guestId;
                 const verifiedGuest = guest;
@@ -519,10 +544,12 @@ app.whenReady().then(async () => {
                 });
                 if (verifiedGuest !== guest) return;
             }
-            if (wc !== primary) return;
+            if (wc !== primary || epoch !== pageEpoch) return;
             // The web toolbar can start a primary capture directly, without
             // startPrimary(). A previous guest failure no longer applies.
             if (primaryDisplay?.live) failure = '';
+            const guestStats = guest && guest === currentGuest ? stats.guest : null;
+            data.meetingStats = totals.update(snapshot?.meetingStats,guestStats);
             panel.webContents.send('media', { ...data, members: data.members || [], room: meeting.origin,
                 keys, recent: recentRoom(meeting), sharing: Boolean(guest), shareMode:guest ? label(shareProfile) : '',
                 audioTarget:guest && shareProfile.systemAudio ? shareProfile.audio : undefined,
@@ -532,7 +559,7 @@ app.whenReady().then(async () => {
                 message: notice || failure });
             notice = '';
         } catch {
-            if (wc === primary) {
+            if (wc === primary && epoch === pageEpoch) {
                 stopGuest();
                 primaryDisplay?.stop();
                 state('读取会议状态失败，请尝试重新连接。');

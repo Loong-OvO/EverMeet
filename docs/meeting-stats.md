@@ -4,7 +4,7 @@
 
 ## 主进程接入
 
-在 `app/main.cjs` 接入 `app/meeting-totals.cjs`。桥安装参数不变。
+`app/main.cjs` 已在原有媒体轮询中接入 `app/meeting-totals.cjs`。桥安装参数不变。
 
 ```js
 const totals = require('./meeting-totals.cjs')(); // 每场一个，跨轮询复用
@@ -16,9 +16,9 @@ totals.reset();
 ```
 
 - 主端取原始 `snapshot`，包括 `joined:false`，不能只读被裁为 `{ joined:false }` 的 `data`。整轮读失败可传 `undefined`。共享端每轮从空开始，停止或未读取传 `null`，不要转发整份访客状态。无需新增轮询、IPC、权限或窗口。不要把这两个快照直接相加。
-- 同一房间的显式 retry 若要保留本场累计，在销毁主页面前调用 `totals.reconnect()`，本次跳过 `reset()`，新房间始终 reset。桥内同房中断恢复、连接更换自动处理。
+- 同房显式重试在销毁主页面前调用 `totals.reconnect()`，保留本场累计。换房或主文档重新加载会清零，旧页面未完成的轮询结果会丢弃。
 - 返回值保留下面的主端字段，增加 `guest`（共享端同形快照或 null）和 `total`（`{ upBps, downBps, sentBytes, receivedBytes, sharingMs }`）。当前速率合计需在用端都有读数。累计为本场已观测值，含已停止的共享。普通共享走主端。延时和可用带宽按端展示，不相加。未接入聚合时主端字段可单独使用。
-- 桥内原始快照还含临时数字 `series`，供聚合器区分计数周期，传给 `update` 前请保留。它与会议、设备及用户身份无关，聚合后移除。两端有明确且不同的全会起点时不合计，重试后发现已是另一场会议时清零。
+- 桥内原始快照还含临时数字 `series`，聚合器按计数周期保留累计最大值，切回旧周期不重复相加。它与会议、设备及用户身份无关，聚合后移除。全会起点后到时，也会排除已停止且起点冲突的共享。重试后发现已是另一场会议时清零。
 
 ## 单端字段
 
@@ -27,7 +27,7 @@ totals.reset();
 | `phase` | `idle` 未开始或已离会，`connecting` 加入中，`joined` 已入会，`reconnecting` 连接中断。原 `joined` 仍决定会控可用性 |
 | `startedAtMs`, `meetingMs` | 全会开始 UTC 毫秒和全会时长毫秒。仅采信当前会议的服务端创建时间，缺失均为 null |
 | `joinedMs`, `sharingMs` | 本端已观测参会时长、已启用屏幕或共享音频发送的时长，毫秒。未入会不计时，中断暂停。发送不保证对端收到 |
-| `participantCount`, `isModerator` | Jitsi 可见端点数（含本机，可能含共享端）、本机是否主持人。不推断人数或身份 |
+| `participantCount`, `isModerator` | 「在线连接（含共享）」取 Jitsi 可见连接数，含本机，独立共享可能另计。不可当作人数。主持人状态只反映本机 |
 | `network.status` | `unknown` 无可用样本，`live` 当前，`offline` 连接中断或浏览器报告离线，`stale` 近期无新样本。后两者不显示旧速率和估计 |
 | `network.type`, `network.path` | 浏览器明示的连接类型（如 `wifi`、`ethernet`、`cellular`）和活动连接 `P2P` / `JVB`，均可空 |
 | `network.rttMs` | 当前选定 ICE 候选对的往返毫秒 |
@@ -52,7 +52,10 @@ totals.reset();
 node --test test/meeting-stats.test.cjs
 npm test
 sh test/meeting-stats-rtc.sh
+sh test/virtual-bars.sh --rtc
 ```
+
+最后一项还需 [README](../README.md) 所列的虚拟桌面工具。房间、信令和画面来源为夹具。主会议与独立共享分别建立本地 WebRTC 连接，测试用 Chromium 同次传输计数和时间差核对 `meetingStats`、主进程合计及两个网络浮窗，再检查停止共享、中断、显式重试和换房。未取得全会起点时顶栏标注「本机」，详情中全会时长为「未知」。
 
 ## 来源
 
