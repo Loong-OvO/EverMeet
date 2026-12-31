@@ -64,3 +64,68 @@ async function basic(api){
     console.log('MEMBER_CONTROLS_OK');
 }
 module.exports={basic,open};
+
+function sample(stage){
+    const metrics=require('electron').app.getAppMetrics();
+    console.log('MEMBER_RESOURCE',stage,JSON.stringify({
+        renderers:metrics.filter(p=>p.type==='Tab').length,
+        workingMiB:Math.round(metrics.reduce((sum,p)=>sum+p.memory.workingSetSize,0)/1024)
+    }));
+}
+module.exports.scene=async api=>{
+    const {page,wait}=api;
+    sample('viewer');
+    const v=await open(api);
+    await wait(v.ready,'member shared frame');
+    await v.hover();
+    sample('both');
+    assert.equal(await v.read('document.querySelectorAll(".tile").length'),1);
+    await v.dbl();
+    await wait(()=>v.read("!!document.getElementById('unpin')"),'pinned');
+    await v.photo('pin');
+    await v.touch('unpin');
+    await v.dbl();
+    await v.dbl();
+    await wait(()=>v.read("!!document.getElementById('restore') && !document.querySelector('canvas')"),'hidden tile');
+    assert.ok(await page("media.active && local.has('audio') && document.querySelector('#tiles').dataset.layout==='speaker'"));
+    await v.touch('restore');
+    await wait(v.ready,'restored tile');
+    await v.touch('layout');
+    assert.equal(await v.read("document.getElementById('layout').textContent"),'姓名条');
+    await v.touch('layout');
+    await wait(()=>v.read("!document.querySelector('.tile')"),'silent speaker strip');
+    await page(`window.talkTimer=setInterval(()=>{
+        for(const id of ['sample',conference.myUserId()])conference.eventEmitter.emit(sdk.events.conference.TRACK_AUDIO_LEVEL_CHANGED,id,0.2);
+    },100);void 0`);
+    await wait(v.ready,'active speaker desktop');
+    await wait(()=>v.read("document.getElementById('speakerNames').textContent.includes('小满') && document.getElementById('speakerNames').textContent.includes('小禾')"),'two speakers');
+    await v.photo('speaker');
+    await page('clearInterval(window.talkTimer);void 0');
+    await wait(()=>v.read("!document.querySelector('.tile')"),'speaker expired');
+    await v.touch('layout');
+    await wait(v.ready,'group again');
+    await page(`window.fakePeople=Array.from({length:3},(_,i)=>{
+        const c=document.createElement('canvas'),b=c.getContext('2d');
+        const id='camera'+i;
+        const raw=c.captureStream(10).getVideoTracks()[0];
+        const timer=setInterval(()=>{
+            b.fillStyle=['#214978','#284953','#74375a'][i];b.fillRect(0,0,300,150);
+            b.fillStyle='#eee';b.font='bold 25px sans-serif';b.fillText('CAM 0'+(i+1),95,80);
+        },100);
+        const t={isLocal:()=>false,getType:()=>'video',getParticipantId:()=>id,
+            getSourceName:()=>id+'-v0',getVideoType:()=>'camera',getTrack:()=>raw,
+            attach:el=>{el.srcObject=new MediaStream([raw]);},detach:()=>{},on:()=>{},isMuted:()=>false};
+        addRemote(t);tile(id,['小林','小齐','小陶'][i]);
+        return ()=>{clearInterval(timer);removeRemote(t);raw.stop();tiles.get(id).remove();tiles.delete(id);};
+    });media.roster();void 0`);
+    v.win.setContentSize(600,420);
+    await wait(()=>v.read("document.querySelectorAll('canvas[data-ready]').length===4"),'grid 4');
+    await v.photo('grid');
+    v.win.setContentSize(340,196);
+    await wait(()=>v.read("document.querySelectorAll('.tile').length===1"),'narrow grid');
+    await v.photo('narrow');
+    await page('window.fakePeople.forEach(f=>f());media.roster();void 0');
+    await wait(v.ready,'unbound extras');
+    console.log('MEMBER_LAYOUT_OK');
+    return v;
+};

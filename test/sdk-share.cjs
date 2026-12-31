@@ -137,10 +137,21 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     const floating = await watch('float');
     assert.ok(await floating.webContents.executeJavaScript(`document.getElementById('fit').textContent==='适应'
         && document.querySelector('main').scrollLeft===0 && document.querySelector('main').scrollTop===0`));
+    const members=require('./member-float.cjs');
+    const api={tap,click,wait,shot,key,page,win};
+    const strip=await members.scene(api);
     await page('window.viewerReady=true');
     await wait(()=>page('!!window.viewerOnly'),'viewer remains subscribed');
     await click('close',floating.webContents);
     await wait(()=>floating.isDestroyed(),'floating close');
+    await page('window.watchMembers=true');
+    await wait(()=>page('!!window.stripOnly'),'member window only');
+    await strip.hover();
+    await strip.touch('layout');
+    await wait(()=>page('!!window.noneVisible'),'no views');
+    await strip.touch('close');
+    await wait(()=>strip.win.isDestroyed(),'strip close');
+    console.log('MEMBER_VISIBILITY_OK');
     await key(wc,'W');
     await key(wc,'W');
     console.log('SDK_TWO_VIEWS_OK');
@@ -152,6 +163,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     const rows = await streams;
     assert.ok(rows);
     console.log('RTP_DELTAS',JSON.stringify(rows));
+    assert.ok(rows.member.screen[1]>0 && rows.member.screen[2]>0);
     assert.equal(rows.cap,128000);
     assert.ok(rows.received.cross < -15 && rows.source.cross < -15 && rows.playback);
     assert.ok(rows.live.screen[2]>0 && rows.hidden.screen[1]===0 && rows.hidden.screen[2]===0 && rows.restored.screen[2]>0);
@@ -268,7 +280,10 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     console.log(portal?'PORTAL_FIXTURE_OK':'POST_PICKER_OK');
     await tap('shareStart');
     await wait(()=>page("media.active && !!$('screenStats').textContent"),'regular restart');
+    await tap('shareClose');
+    const recall=await members.open(api);
     await page('conference.eventEmitter.emit(sdk.events.conference.CONNECTION_INTERRUPTED);void 0');
+    await wait(()=>recall.win.isDestroyed(),'members released on disconnect');
     await wait(()=>page('!media.active && !local.size && !conference.getLocalTracks().length'),'interrupted');
     await page('conference.eventEmitter.emit(sdk.events.conference.CONNECTION_RESTORED);void 0');
     assert.ok(await page('!media.active && !local.size && !interrupted'));

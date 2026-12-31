@@ -150,14 +150,20 @@ module.exports = async function streams() {
         }
         rows.playback=sliders.length===2 && remote.get(adapters[0]).volume===.2
             && remote.get(adapters[1]).volume===.7 && tiles.get('cast').hidden;
-        for (let i=0;i<200 && !window.viewerReady;i++) await delay(100);
+        for (let i=0;i<500 && !window.viewerReady;i++) await delay(100);
         if (!window.viewerReady) throw Error('missing viewer');
         el.hidden = true;
         await delay(200);
         await enforce(2160);
         window.viewerOnly=true;
+        for(let i=0;i<120&&!window.watchMembers;i++)await delay(100);
+        if(!window.watchMembers)throw Error('member handoff');
+        await enforce(2160);
+        await delta('member');
+        window.stripOnly=true;
         for (let i=0;i<120 && desired!==0;i++) await delay(100);
         await enforce(0);
+        window.noneVisible=true;
         setGain('sendVoice',0);
         await delta('hidden');
         el.hidden = false;
