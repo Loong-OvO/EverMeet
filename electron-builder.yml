@@ -1,0 +1,17 @@
+appId: org.jitsiplus.desktop
+productName: Jitsi Plus
+asar: true
+files:
+  - app/**/*
+  - package.json
+artifactName: Jitsi-Plus-${version}-${arch}.${ext}
+win:
+  target: nsis
+nsis:
+  oneClick: true
+  perMachine: false
+  runAfterFinish: false
+linux:
+  target: AppImage
+  category: Network
+  executableName: jitsi-plus

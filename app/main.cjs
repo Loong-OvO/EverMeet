@@ -150,7 +150,13 @@ app.whenReady().then(async () => {
     await panel.loadFile(home);
     if (process.argv.includes('--smoke')) {
         const passed = await require('./smoke.cjs')(panel, sandbox, installProbe);
-        if (passed) console.log('JITSI_PLUS_SMOKE_OK');
+        if (passed) {
+            const marker = 'JITSI_PLUS_SMOKE_OK';
+            console.log(marker);
+            if (process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_TEMP) {
+                require('node:fs').writeFileSync(path.join(process.env.RUNNER_TEMP, 'jitsi-smoke.txt'), marker + '\n', { flag: 'wx' });
+            }
+        }
         app.exit(passed ? 0 : 1);
     }
 }).catch(error => { console.error(error.name); app.exit(1); });
