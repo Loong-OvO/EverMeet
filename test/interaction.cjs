@@ -5,14 +5,19 @@ const { once } = require('node:events');
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
 
 // Deliberately small Jitsi adapter fixture, delivered without network access.
-function fixture() {
+function fixture(sharing) {
+    window.partner = '';
+    window.link = '';
+    const other = sharing ? 'local' : 'guest';
+    const peer = { getId:()=>other, getDisplayName:()=> '共享测试', getProperty:()=>window.partner, getTracks:()=>[] };
     const item = (id, label, shared) => ({
         getId: () => id, getDisplayName: () => label, getProperty: () => undefined,
         getTracks: () => shared ? [{getVideoType: () => 'desktop', isMuted: () => false, isAudioTrack: () => false}] : []
     });
     const room = {
-        isJoined: () => true, myUserId: () => 'local', getLocalTracks: () => [],
-        getParticipants: () => [item('ep-alpha','小满',true),item('ep-beta','小满',true)]
+        isJoined: () => true, myUserId: () => sharing ? 'guest' : 'local',
+        setLocalParticipantProperty: (_, link) => { window.link = link; }, getLocalTracks: () => [],
+        getParticipants: () => [item('ep-alpha','小满',true),item('ep-beta','小满',true), ...(window.present ? [peer] : [])]
     };
     let mic = false, camera = false;
     window.APP = {
@@ -24,7 +29,7 @@ function fixture() {
     };
 }
 
-module.exports = async (win, source) => {
+module.exports = async (win, source, readGuest) => {
     const directory = path.resolve(__dirname,'../../preview2-shots');
     await fs.mkdir(directory,{recursive:true});
     const wc = win.webContents;
@@ -62,6 +67,14 @@ module.exports = async (win, source) => {
     await type('url','https://meet.invalid/Study');
     await type('name','小禾');
     await capture('01-lobby');
+    await js("window.originalGum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('','NotAllowedError')};void 0");
+    await click('micTest');
+    await wait("document.querySelector('#check').innerText.includes('拒绝')");
+    await capture('02-denied');
+    await js("document.getElementById('isolation').open=true;document.getElementById('isolation').scrollIntoView();void 0");
+    await capture('02-isolation');
+    await js("document.getElementById('isolation').open=false;void 0");
+    await js("navigator.mediaDevices.getUserMedia=window.originalGum;void 0");
     await click('micTest');
     await click('camTest');
     await wait("!!document.querySelector('video').srcObject && document.querySelector('#micTest').textContent.includes('停止')");
@@ -74,7 +87,7 @@ module.exports = async (win, source) => {
     await wait("!document.querySelector('#mic').disabled");
     await js("window.scrollTo(0,0)");
     const remote = source();
-    await capture("debug");
+
     assert.equal(await remote.executeJavaScript('typeof window.meeting'), 'undefined');
     await click('mic'); await click('camera'); await click('chat');
     await delay(1200);
@@ -85,13 +98,43 @@ module.exports = async (win, source) => {
     await click('tools');
     await wait("document.querySelectorAll('#mix article').length===2");
     await capture('03-meeting-fixture');
+    await click('launch');
+    await wait("!document.querySelector('#stop').hidden");
+    const guest = readGuest();
+    assert.equal(guest.isAudioMuted(),true);
+    assert.notEqual(guest.session,remote.session);
+    for (const page of [remote,guest]) await page.executeJavaScript('window.present=true');
+    await wait("document.querySelector('#status').textContent.includes('正在确认')");
+    const owner = await remote.executeJavaScript('window.link');
+    const link = await guest.executeJavaScript('window.link');
+    assert.match(link,/^1:guest:local:/);
+    assert.match(owner,/^1:owner:guest:/);
+    await remote.executeJavaScript('window.partner='+JSON.stringify(link));
+    await guest.executeJavaScript('window.partner='+JSON.stringify(owner));
+    await wait("document.querySelector('#status').textContent.includes('已确认')");
+    await capture('03-binding-fixture');
+    await remote.executeJavaScript("window.partner=''");
+    await wait("document.querySelector('#stop').hidden");
+    assert.ok(guest.isDestroyed());
+    await remote.executeJavaScript('window.present=false');
+    await wait("document.querySelectorAll('#mix article').length===2");
     await js("document.getElementById('quality').value='custom'; document.getElementById('quality').onchange()");
     win.setContentSize(475,670);
     await delay(400);
     await capture('04-compact');
+    wc.sendInputEvent({type:'keyDown',keyCode:'Escape'});
+    wc.sendInputEvent({type:'keyUp',keyCode:'Escape'});
+    await wait("document.getElementById('drawer').hidden");
+    await click('tools');
     assert.equal(await js('document.documentElement.scrollWidth <= innerWidth'),true);
     await js("document.getElementById('mix').scrollIntoView()");
     await capture('05-mix-fixture');
+    await remote.executeJavaScript('window.APP.conference._room.isJoined=()=>false;void 0');
+    await wait("document.querySelector('#mic').disabled");
+    await capture('06-disconnected-fixture');
+    await click('retry');
+    await wait("!document.querySelector('#mic').disabled");
+    assert.ok(remote.isDestroyed());
     await click('leave');
     await wait("!document.querySelector('form').hidden");
     await wait("document.querySelector('#recent button') !== null");
@@ -99,10 +142,10 @@ module.exports = async (win, source) => {
     assert.equal(await js('localStorage.rooms || ""'),'');
     console.log('INTERACTION_OK');
 };
-module.exports.intercept = wc => {
+module.exports.intercept = (wc,sharing) => {
     wc.session.protocol.handle('https', request => {
         assert.equal(new URL(request.url).origin,'https://meet.invalid');
-        return new Response('<!doctype html><meta charset=utf-8><body style="background:#12192c;color:#c8ddef;display:grid;place-items:center;height:90vh;font:24px system-ui">本地交互夹具 · 无会议网络<script>(' + fixture.toString() + ')()</script>',{
+        return new Response('<!doctype html><meta charset=utf-8><body style="background:#12192c;color:#c8ddef;display:grid;place-items:center;height:90vh;font:24px system-ui">本地交互夹具 · 无会议网络<script>(' + fixture.toString() + ')(' + Boolean(sharing) + ')</script>',{
             headers:{'Content-Type':'text/html'}
         });
     });

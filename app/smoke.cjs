@@ -11,38 +11,70 @@ async function mediaTest(install) {
         if (options.audio !== false) throw Error('unexpected loopback');
         return canvas.captureStream(10);
     };
-    install();
-    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
-    const tx = new RTCPeerConnection({ iceServers: [] });
-    const rx = new RTCPeerConnection({ iceServers: [] });
-    try {
+    install({ width:1280,height:720,fps:10,tone:false });
+    const silent = await navigator.mediaDevices.getDisplayMedia({ video:true,audio:true });
+    if (silent.getAudioTracks().length) throw Error('unexpected audio');
+    silent.getTracks().forEach(t => t.stop());
+    navigator.mediaDevices.getDisplayMedia = async options => {
+        if (options.audio !== false) throw Error('unexpected loopback');
+        return canvas.captureStream(10);
+    };
+    install({ width:1280,height:720,fps:10,tone:true });
+    const stream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});
+    const context = new AudioContext();
+    const mic = context.createMediaStreamDestination();
+    const voice = context.createOscillator();
+    const attenuate = context.createGain();
+    attenuate.gain.value = .03;
+    voice.frequency.value = 660;
+    voice.connect(attenuate).connect(mic);
+    voice.start();
+    await context.resume();
+    const peers = [];
+    async function connection(source) {
+        const tx = new RTCPeerConnection({iceServers:[]});
+        const rx = new RTCPeerConnection({iceServers:[]});
+        peers.push(tx,rx);
         const received = new MediaStream();
-        const player = document.createElement("video");
+        const player = document.createElement('video');
         player.srcObject = received;
-        rx.ontrack = event => { received.addTrack(event.track); player.play().catch(() => {}); };
+        rx.ontrack = e => { received.addTrack(e.track); player.play().catch(() => {}); };
         tx.onicecandidate = e => e.candidate && rx.addIceCandidate(e.candidate);
         rx.onicecandidate = e => e.candidate && tx.addIceCandidate(e.candidate);
-        stream.getTracks().forEach(track => tx.addTrack(track, stream));
+        source.getTracks().forEach(track => tx.addTrack(track,source));
         await tx.setLocalDescription(await tx.createOffer());
         await rx.setRemoteDescription(tx.localDescription);
         await rx.setLocalDescription(await rx.createAnswer());
         await tx.setRemoteDescription(rx.localDescription);
-        for (let i = 0; i < 80; i++) {
-            await new Promise(resolve => setTimeout(resolve, 100));
-            const inbound = [...(await rx.getStats()).values()].filter(s => s.type === 'inbound-rtp');
-            if (received.getTracks().length === 2 && inbound.some(s => s.kind === 'audio' && s.totalAudioEnergy > 0)
-                && inbound.some(s => s.kind === 'video' && s.framesDecoded > 0)) {
+        return { rx, received, player };
+    }
+    async function read(peer) {
+        return [...(await peer.rx.getStats()).values()].filter(s => s.type === 'inbound-rtp');
+    }
+    try {
+        const main = await connection(mic.stream);
+        const share = await connection(stream);
+        for (let i=0;i<110;i++) {
+            await new Promise(resolve => setTimeout(resolve,100));
+            const audio = (await read(main)).find(s => s.kind === 'audio');
+            const media = await read(share);
+            if (main.received.getTracks().length === 1 && share.received.getTracks().length === 2
+                && audio?.totalAudioEnergy > 0 && media.some(s => s.kind === 'audio' && s.totalAudioEnergy > 0)
+                && media.some(s => s.kind === 'video' && s.framesDecoded > 0)) {
                 stream.getVideoTracks()[0].stop();
-                await new Promise(resolve => setTimeout(resolve, 450));
-                return stream.getAudioTracks()[0].readyState === 'ended';
+                await new Promise(resolve => setTimeout(resolve,600));
+                const after = (await read(main)).find(s => s.kind === 'audio');
+                return stream.getAudioTracks()[0].readyState === 'ended'
+                    && after?.totalAudioEnergy > audio.totalAudioEnergy;
             }
         }
         return false;
     } finally {
         clearInterval(paint);
         stream.getTracks().forEach(track => track.stop());
-        tx.close();
-        rx.close();
+        mic.stream.getTracks().forEach(track => track.stop());
+        await context.close();
+        peers.forEach(pc => pc.close());
     }
 }
 

@@ -22,7 +22,8 @@ function attach(preferred, createMedia) {
             return acquire(next);
         };
     }
-    const current = () => window.APP?.conference?._room;
+    const current = () => window.APP?.conference?._room
+        || window.APP?.store?.getState()?.['features/base/conference']?.conference;
     let sink, applied;
     const list = async () => (await devices.enumerateDevices()).map(d => ({
         kind: d.kind, id: d.deviceId, label: d.label
@@ -31,7 +32,7 @@ function attach(preferred, createMedia) {
         const { conference: client, store } = window.APP || {};
         const room = current();
         if (command === 'state') {
-            if (!room?.isJoined()) return { joined: false };
+            if (!room?.isJoined() || !client) return { joined: false };
             if (applied !== room) {
                 applied = room;
                 if (data?.audiooutput) sink = (await list()).find(d => d.kind === 'audiooutput' && d.label === data.audiooutput)?.id;
@@ -44,13 +45,14 @@ function attach(preferred, createMedia) {
             const participants = room.getParticipants();
             if (!room.myUserId()) return { joined:false };
             const tracks = participants.flatMap(p => p.getTracks().map(track => ({ id:p.getId(), track })));
+            const micGain = room.getLocalAudioTrack?.()?._streamEffect?.node?.gain?.value;
             const stats = await media.stats(room,tracks).catch(() => []);
             return {
-                stats, desktop:room.getLocalTracks().some(t => t.getVideoType() === 'desktop' && !t.isMuted()),
+                micGain:micGain ?? 1, stats, desktop:room.getLocalTracks().some(t => t.getVideoType() === 'desktop' && !t.isMuted()),
                 joined: true, id: room.myUserId(),
                 mic: !client.isLocalAudioMuted(), camera: !client.isLocalVideoMuted(),
                 members: participants.map(p => ({
-                    id:p.getId(), name:p.getDisplayName() || '未命名', link:p.getProperty('plusShare'),
+                    id:p.getId(), name:String(p.getDisplayName() || '未命名').slice(0,96), link:p.getProperty?.('plusShare'),
                     screen:p.getTracks().some(t => t.getVideoType() === 'desktop' && !t.isMuted()),
                     audio:p.getTracks().some(t => t.isAudioTrack() && !t.isMuted())
                 }))

@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('meeting', {
     leave: () => ipcRenderer.send('leave'),
     action: (type, data) => ipcRenderer.send('control', type, data),
     layout: (y, side) => ipcRenderer.send('layout', y, side),
+    onRejected: callback => ipcRenderer.on('rejected', (_, key) => callback(key)),
     onState: callback => ipcRenderer.on('state', (_, active, message) => callback(active, message)),
     onDevices: callback => ipcRenderer.on("devices", (_, devices) => callback(devices)),
     onMedia: callback => ipcRenderer.on('media', (_, data) => callback(data))

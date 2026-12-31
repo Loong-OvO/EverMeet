@@ -53,3 +53,14 @@ summary {cursor:pointer;color:#b2f1e2;font-weight:600}
 #drawer {scrollbar-width:thin}
 html:has(.active),body.active {height:100vh;overflow:hidden}
 body.active main {height:100%}
+@media(max-width:849px){
+    #drawer {width:100%;max-height:calc(100vh - 160px)}
+    nav {gap:5px}
+    nav button {padding:7px 8px}
+}
+@media(max-height:650px) and (max-width:849px){
+    #drawer {max-height:calc(100vh - 152px)}
+    aside {padding:14px}
+    header {margin-bottom:8px}
+    h1 {font-size:24px;margin-bottom:14px}
+}

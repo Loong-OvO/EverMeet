@@ -1,10 +1,10 @@
 // Executed in the guest's page world, without any Electron or Node bindings.
-function installProbe(profile = { tone:true, width:1280, height:720, fps:10 }) {
+function installProbe(profile = { tone:false, width:1280, height:720, fps:10 }) {
     let gain, active, audio;
     window.plusShare = (command, value) => {
         if (command === 'gain' && gain) gain.gain.setTargetAtTime(value, gain.context.currentTime, .025);
         if (command === 'stop') active?.getTracks().forEach(t => t.stop());
-        return { capturing: active?.getVideoTracks()[0]?.readyState === 'live',
+        return { volume:gain?.gain.value, capturing: active?.getVideoTracks()[0]?.readyState === 'live',
             sound: audio?.readyState === 'live', settings:active?.getVideoTracks()[0]?.getSettings() };
     };
     const devices = navigator.mediaDevices;
@@ -16,10 +16,13 @@ function installProbe(profile = { tone:true, width:1280, height:720, fps:10 }) {
         const video = stream.getVideoTracks()[0];
         let context;
         try {
-            if (video.applyConstraints) await video.applyConstraints({
-                width:{ideal:profile.width,max:profile.width}, height:{ideal:profile.height,max:profile.height},
-                frameRate:{ideal:profile.fps,max:profile.fps}
+            const apply = video.applyConstraints.bind(video);
+            // Jitsi can re-apply frame rate constraints after the picker returns.
+            video.applyConstraints = async (constraints = {}) => apply({
+                ...constraints, width:{ideal:profile.width,max:profile.width},
+                height:{ideal:profile.height,max:profile.height},frameRate:{ideal:profile.fps,max:profile.fps}
             });
+            await video.applyConstraints();
             video.contentHint = profile.fps < 15 ? 'detail' : 'motion';
             if (!profile.tone) return stream;
             context = new AudioContext();
@@ -46,6 +49,7 @@ function installProbe(profile = { tone:true, width:1280, height:720, fps:10 }) {
                 }, 2500);
             });
             await context.resume();
+            if (video.readyState !== 'live') throw Error('capture ended');
             audio = output.stream.getAudioTracks()[0];
             stream.addTrack(audio);
             const timer = setInterval(() => {

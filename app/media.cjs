@@ -4,18 +4,20 @@ function createMedia() {
     let duck = false, duckUntil = 0, volume = 1, binding = '', lastRoom, overlay;
     function gainFor(track) {
         const context = new AudioContext();
+        let source;
         const node = context.createGain();
         const output = context.createMediaStreamDestination();
         node.gain.value = volume;
         return {
             node, context, isEnabled: source => source === track,
             startEffect(stream) {
-                const source = context.createMediaStreamSource(stream);
+                source?.disconnect();
+                source = context.createMediaStreamSource(stream);
                 source.connect(node).connect(output);
                 context.resume();
                 return output.stream;
             },
-            stopEffect() { node.disconnect(); },
+            stopEffect() { source?.disconnect(); node.disconnect(); },
             dispose() { context.close(); }
         };
     }

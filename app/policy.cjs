@@ -1,6 +1,7 @@
 function room(raw, name) {
     if (typeof raw !== 'string' || typeof name !== 'string' || !name.trim()
         || name.length > 48 || /[\x00-\x1f\\?#]/.test(raw + name)) throw Error('invalid input');
+    if (!/^https:\/\/[^/\s@]+\//i.test(raw.trim()) || raw.length > 2048) throw Error('invalid URL');
     const url = new URL(raw);
     if (url.protocol !== 'https:' || url.username || url.password
         || !url.pathname.split('/').at(-1) || /[%/\\?#\x00-\x1f]/.test(decodeURIComponent(url.pathname.split('/').at(-1)))) {

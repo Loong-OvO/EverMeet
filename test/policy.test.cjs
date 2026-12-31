@@ -99,3 +99,23 @@ test('receiver levels target the bound element and restore previous volume after
     mix.tick(room,[],{});
     assert.equal(audio.volume,.7);
 });
+
+test('feedback diagnostics distinguish stereo, remote return, missing signals and downmix', () => {
+    const measure = require('../app/isolation.js');
+    const rate = 48000;
+    const wave = (hz,leak = 0) => Float32Array.from({length:rate},(_,i) =>
+        .04*Math.sin(2*Math.PI*hz*i/rate) + leak*Math.sin(2*Math.PI*1370*i/rate));
+    const a = wave(440), b = wave(880);
+    assert.equal(measure(a,b,rate).result,'clear');
+    assert.equal(measure(wave(440,.003),b,rate).result,'feedback');
+    assert.equal(measure(a,a,rate).result,'missing');
+    const mix = a.map((v,i) => v+b[i]);
+    assert.equal(measure(mix,mix,rate).result,'mono');
+    assert.throws(()=>measure(a,b.slice(1),rate));
+});
+
+test('link normalization rejects missing slashes, embedded credentials and oversized rooms', () => {
+    for (const url of ['https:example.org/room', 'https://@example.org/r', 'https://example.org/'+'a'.repeat(2100)]) {
+        assert.throws(() => room(url,'Test'));
+    }
+});

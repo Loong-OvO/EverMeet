@@ -129,6 +129,7 @@ new ResizeObserver(layout).observe(document.querySelector('nav'));
 window.onresize = layout;
 $('tools').onclick = () => {
     $('drawer').hidden = !$('drawer').hidden;
+    if ($('drawer').hidden) $('tools').focus();
     $('tools').setAttribute('aria-expanded', String(!$('drawer').hidden));
     layout();
 };
@@ -165,6 +166,10 @@ api.onState((inCall, message) => {
     if (!active) {
         joined = false;
         signature = '';
+        $('stats').replaceChildren();
+        $('roomName').textContent = '';
+        for (const key of ['mic','camera','people','chat','share']) $(key).disabled = true;
+        $('stop').hidden = true;
         $('devices').replaceChildren();
         $('tone').checked = false;
         $('gain').value = $('shareGain').value = 100;
@@ -179,8 +184,13 @@ api.onState((inCall, message) => {
 api.onMedia(data => {
     if (!active) return;
     $('roomName').textContent = data.room;
+    $('roomName').title = data.room;
     $('connection').textContent = data.joined ? '在线 · ' + data.members.length + ' 位远端成员' : '等待入会或网络恢复';
     $('status').textContent = data.message;
+    if (!data.joined) {
+        $('devices').replaceChildren();
+        $('stats').replaceChildren();
+    }
     for (const [key,label] of [['mic','麦克风'],['camera','摄像头']]) {
         $(key).disabled = !data.joined;
         $(key).textContent = label + (data.joined ? data[key] ? '已开' : '已关' : '待入会');
@@ -195,12 +205,26 @@ api.onMedia(data => {
     joined = data.joined;
     renderMedia(data);
 });
+const confirmed = { gain:100,shareGain:100 };
+api.onRejected(key => {
+    if (key === 'gain' || key === 'shareGain') {
+        $(key).value = confirmed[key]; $(key).oninput();
+    }
+});
 let signature = '';
 function renderMedia(data) {
     $('launch').textContent = data.sharing ? '返回共享访客' : '打开共享访客';
     $('launch').disabled = !data.joined;
     $('shareLevel').hidden = !data.shareAudio;
     $('gain').disabled = !data.mic;
+    if (!data.sharing) confirmed.shareGain = 100;
+    if (Number.isFinite(data.micGain)) confirmed.gain = Math.round(data.micGain * 100);
+    if (Number.isFinite(data.guestGain)) confirmed.shareGain = Math.round(data.guestGain * 100);
+    for (const kind of ['gain','shareGain']) {
+        if (document.activeElement !== $(kind) && $(kind).value !== String(confirmed[kind])) {
+            $(kind).value = confirmed[kind]; $(kind).oninput();
+        }
+    }
     $('shortcuts').textContent = data.keys || '';
     if (data.joined && $('duck').checked) api.action('duck',true);
     const members = data.members.filter(p => p.id !== data.self);
@@ -218,6 +242,11 @@ function renderMedia(data) {
             const owner = Object.hasOwn(owners,member.id) ? owners[member.id] : '';
             const item = document.createElement('article');
             item.textContent = title(owner || member.id) + (owner ? ' 的共享' : '');
+            if (owner) {
+                const source = document.createElement('small');
+                source.textContent = '来源 · ' + String(member.id).slice(-6);
+                item.append(source);
+            }
             const label = document.createElement('label');
             label.textContent = owner ? '共享声' : member.screen ? '未绑定 · 合并音频' : '人声';
             const input = document.createElement('input');
@@ -266,5 +295,15 @@ api.onDevices(devices => {
         for (const d of devices.filter(d => d.kind === kind && d.id)) select.add(new Option(d.label || title, d.id));
         select.onchange = () => select.value && api.action('device',{kind,id:select.value});
         label.append(select); $('devices').append(label);
+    }
+});
+
+$('platform').textContent = navigator.platform.startsWith('Win')
+    ? 'Windows · 未验证 WASAPI 进程树排除，系统回环已禁用。切换输出后须重新测量。'
+    : 'Linux · 仅在专用 PipeWire 路由中验证。缺少会议播放隔离证据，系统回环已禁用。';
+
+window.addEventListener('keydown',event => {
+    if (event.key === 'Escape' && active && !$('drawer').hidden && !event.defaultPrevented) {
+        $('tools').click();
     }
 });

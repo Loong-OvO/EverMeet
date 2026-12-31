@@ -5,8 +5,7 @@ const { pathToFileURL } = require('node:url');
 const { room, address, sameOrigin, canCapture } = require('./policy.cjs');
 const installProbe = require('./probe.cjs');
 
-const { invoke, recentRoom } = require('./control.cjs');
-const { bindings, preset } = require('./control.cjs');
+const { invoke, recentRoom, bindings, preset } = require('./control.cjs');
 const createMedia = require('./media.cjs');
 let shareProfile = preset(), token, guestId, primaryId, started, paired, guestTimer, ownLink;
 function tell(wc, command, value) {
@@ -15,7 +14,10 @@ function tell(wc, command, value) {
 async function updateGuest(data) {
     const share = guest;
     if (!share || !data.joined) return;
-    const remote = await tell(share,'state',{}).catch(() => null);
+    const remote = await Promise.race([
+        tell(share,'state',{}).catch(() => null),
+        new Promise(resolve => setTimeout(() => resolve(null),4500))
+    ]);
     if (share !== guest) return;
     if (!remote?.joined || !remote.id) {
         if (guestId || Date.now() - guestTimer > 180000) stopGuest();
@@ -33,6 +35,7 @@ async function updateGuest(data) {
     if (paired && !confirmed) return stopGuest();
     if (!paired && !confirmed) {
         await Promise.all([tell(primary,'bind',ownLink),tell(share,'bind',guestLink)]);
+        if (share !== guest) return;
         notice = '双方正在确认共享身份';
         return;
     }
@@ -43,6 +46,7 @@ async function updateGuest(data) {
     if (started && !live.capturing) return stopGuest();
     started = live.capturing;
     data.shareAudio = live.sound;
+    data.guestGain = live.volume;
     const settings = live.settings || {};
     notice = live.capturing ? '正在共享 · ' + [settings.width,settings.height].join(' × ') + ' · '
         + (live.sound ? '诊断音' : '仅画面') : '已确认绑定 · 在共享窗口点击共享屏幕';
@@ -69,14 +73,19 @@ function layout(top, side) {
 }
 
 const interaction = !app.isPackaged && process.argv.includes('--offline-ui');
-if (interaction) app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+if (interaction) require('node:fs').mkdirSync(path.resolve(__dirname,'../node_modules/.ui-offline'),{ recursive:true });
+if (interaction) {
+    app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+    app.commandLine.appendSwitch('ozone-override-screen-size','1440,1000');
+    app.setPath('userData',path.resolve(__dirname,'../node_modules/.ui-offline'));
+}
 const home = path.join(__dirname, 'index.html');
 const sandbox = { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true };
 let panel, primary, guest, meeting;
 
 function state(message) {
     if (primary) notice = message;
-    if (!panel.isDestroyed()) panel.webContents.send('state', Boolean(primary), message);
+    if (panel && !panel.isDestroyed()) panel.webContents.send('state', Boolean(primary), message);
 }
 
 function stopGuest() {
@@ -148,8 +157,10 @@ function restrict(win, origin, sharing, wc) {
         win.once('closed', () => { if (!child.isDestroyed()) child.destroy(); });
     });
     // Device checks must never pre-authorize a getUserMedia request.
-    ses.setPermissionCheckHandler(() => false);
+    ses.setPermissionCheckHandler((page, permission, url) => permission === 'fullscreen'
+        && page === wc && trusted() && sameOrigin(url,origin));
     ses.setPermissionRequestHandler((sender, permission, done, details) => {
+        if (permission === 'fullscreen') return done(sender === wc && trusted() && details.isMainFrame);
         if (sender !== wc || !trusted() || !sameOrigin(details.securityOrigin || details.requestingUrl, origin)
             || !canCapture(sharing, permission, details)) return done(false);
         const devices = details.mediaTypes.map(type => type === 'audio' ? '麦克风' : '摄像头');
@@ -159,7 +170,13 @@ function restrict(win, origin, sharing, wc) {
         });
         done(response === 1 && trusted());
     });
-    wc.once('destroyed', () => { for (const popup of BrowserWindow.getAllWindows()) if (popup !== panel && popup.webContents.session === ses && popup.webContents !== wc) popup.destroy(); });
+    wc.once('destroyed', () => {
+        for (const popup of BrowserWindow.getAllWindows()) {
+            if (popup !== panel && popup.webContents.session === ses && popup.webContents !== wc) popup.destroy();
+        }
+        ses.clearStorageData().catch(() => {});
+        ses.closeAllConnections().catch(() => {});
+    });
     let selecting = false;
     ses.setDisplayMediaRequestHandler(async (request, done) => {
         if ((sharing && (!paired || wc !== guest)) || selecting || !trusted() || !request.userGesture || !request.videoRequested
@@ -181,7 +198,8 @@ function restrict(win, origin, sharing, wc) {
             state('无法获取屏幕，请检查桌面权限和共享服务。');
         } finally {
             selecting = false;
-            done(selected && trusted() && request.frame === wc.mainFrame ? { video: selected } : {});
+            done(selected && trusted() && request.frame === wc.mainFrame
+                && (!sharing || (wc === guest && paired)) ? { video: selected } : {});
         }
     });
 }
@@ -230,10 +248,10 @@ function conference(sharing, setupLocalTest) {
         if (wc === guest || wc === primary) stopGuest();
     });
     wc.on('render-process-gone', () => sharing ? win.destroy() : leave());
-    if (interaction) require('../test/interaction.cjs').intercept(wc);
+    if (interaction) require('../test/interaction.cjs').intercept(wc,sharing);
     setupLocalTest?.(wc, sharing);
     wc.loadURL(address(target, sharing)).catch(() => {
-        if (!wc.isDestroyed()) {
+        if (!wc.isDestroyed() && (sharing ? guest === wc : primary === wc)) {
             if (sharing) win.destroy(); else leave();
             state('会议加载失败，请检查地址、证书和网络。');
         }
@@ -300,19 +318,28 @@ app.whenReady().then(async () => {
             }
             const result = await invoke(primary, meeting.origin, command, data);
             if (command === 'devices') panel.webContents.send('devices', result);
-        } catch { state('操作失败，请检查会议连接或使用会议页内控制。'); }
+        } catch {
+            state(command === 'gain' ? '请打开麦克风，并关闭冲突的音频效果后重试。' : '操作失败，请检查会议连接或使用会议页内控制。');
+            panel.webContents.send('rejected',command);
+        }
     });
     setInterval(async () => {
         if (pending || !primary) return;
         pending = true;
         const wc = primary;
         try {
-            const data = await invoke(wc, meeting.origin, 'state', meeting.devices).catch(() => ({ joined:false }));
+            const data = await Promise.race([
+                invoke(wc, meeting.origin,'state',meeting.devices).catch(() => ({joined:false})),
+                new Promise(resolve => setTimeout(() => resolve({joined:false}), 4500))
+            ]);
             if (wc !== primary || panel.isDestroyed()) return;
-            if (joined && !data.joined) stopGuest();
+            if (!data.joined && guest) stopGuest();
             joined = data.joined;
             if (data.joined) {
-                await updateGuest(data).catch(() => { stopGuest(); notice = '共享连接已断开'; });
+                const currentGuest = guest;
+                await updateGuest(data).catch(() => {
+                    if (currentGuest === guest) { stopGuest(); notice = '共享连接已断开'; }
+                });
                 if (wc !== primary) return;
                 data.owners = bindings([...data.members, {id:data.id,link:ownLink}]);
                 data.self = paired ? guestId : undefined;
@@ -341,7 +368,8 @@ app.whenReady().then(async () => {
     });
     await panel.loadFile(home);
     if (interaction) {
-        try { await require('../test/interaction.cjs')(panel, () => primary); app.exit(0); }
+        panel.setContentSize(1060,835);
+        try { await require('../test/interaction.cjs')(panel, () => primary, () => guest); app.exit(0); }
         catch (err) { console.error(err.message); app.exit(1); }
         return;
     }

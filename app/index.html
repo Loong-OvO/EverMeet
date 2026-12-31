@@ -28,19 +28,24 @@
 <label>扬声器<select id="audiooutput"></select></label>
 <button id="listen">播放提示音</button>
 <small id="check">点击检查时请求权限，进入会议即释放设备。</small>
+<details id="isolation"><summary>检查回送样本</summary>
+<p id="platform"></p>
+<p>仅分析离线合成样本。桌面源左右同时播放 440 / 880 Hz，会议输出单独播放 1370 Hz。导入采集端的双声道 WAV。文件只在本机分析。</p>
+<label>选择标定样本<input type="file" id="sample" accept=".wav"></label>
+<small id="result" role="status"></small></details>
 </aside>
 </div>
 <section hidden id="call">
 <nav>
-<button id="mic" disabled>麦克风</button><button id="camera" disabled>摄像头</button>
+<button id="mic" aria-keyshortcuts="Control+Shift+M" disabled>麦克风</button><button id="camera" disabled>摄像头</button>
 <button id="people">成员</button><button id="chat">聊天</button><button id="invite">邀请</button>
-<button id="share" class="accent">共享</button><button id="stop" hidden>停止共享</button>
+<button id="share" class="accent">共享</button><button id="stop" aria-keyshortcuts="Control+Shift+X" hidden>停止共享</button>
 <button id="tools" aria-expanded="false">控制台</button><button id="leave">离会</button>
 </nav>
 <div id="drawer" hidden>
 <h2 id="roomName"></h2>
 <p id="connection"></p>
-<button id="retry">重新连接</button>
+<button id="retry">重新连接</button><p id="keyHelp">按 Esc 可收起控制台</p>
 <details><summary>切换会议设备</summary><button id="refresh">读取会议设备</button><div id="devices"></div></details>
 <details open><summary>共享整屏</summary>
 <label>画质目标<select id="quality">
@@ -72,4 +77,5 @@
 <p id="status" role="status"></p>
 </main>
 <script src="ui.js"></script>
+<script src="isolation.js"></script>
 </html>
