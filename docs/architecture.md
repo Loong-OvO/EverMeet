@@ -1,6 +1,14 @@
 # EverMeet 桌面端架构
 
-当前使用 Electron、本地 HTML 和 JavaScript。默认会议界面使用锁定的 lib-jitsi-meet。旧版网页入口在隔离会话中加载站点提供的 Jitsi Meet。两条路径的功能不同，详见[使用和开发说明](desktop.zh-CN.md)。
+当前使用 Electron、React、TypeScript 和本地 JavaScript 媒体控制器。默认会议界面使用锁定的 lib-jitsi-meet。旧版网页入口在隔离会话中加载站点提供的 Jitsi Meet。两条路径的功能不同，详见[使用和开发说明](desktop.zh-CN.md)。
+
+## 前端维护
+
+在 Node.js 24 上运行 `npm ci`，启动用 `npm start`。`npm test` 先做严格类型检查并用 esbuild 重新构建，再跑单测。修改前端后用 `npm run build:ui` 生成本地资源。打包检查比较归档与构建产物，并校验基于实际模块生成的 `licenses/frontend/NOTICES.txt`。
+
+`frontend/home.tsx` 管理入会与会前界面，旧版网页对照仍由 `app/ui.js` 控制。`meeting.tsx` 连接工具栏和 SDK 动作，`people.tsx` 将 React 控件挂到稳定的媒体容器。切换布局只改变可见性。视频元素及音量图由 `app/sdk/call.js` 和 `share.js` 管理。`viewer.tsx` 在隔离预加载中控制观看画布。统计只在面板打开时读取，切换连接后重新取基线。
+
+MUI 只按需引入搜索与响应式钩子，样式来自本地 CSS。Zustand 保留界面偏好与当次状态。偏好 IPC 仅允许受信主框架读写校验过的字段，音质复用原有文件。授权、房间、账户和登录数据不进入偏好。新增页面按同样方式保持隔离，运行 `sh test/sdk-electron.sh` 回归。
 
 ## 连接和身份
 

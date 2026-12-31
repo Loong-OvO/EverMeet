@@ -8,7 +8,7 @@ EverMeet is an unofficial Jitsi Meet desktop client for Windows and Linux. Share
 
 <img src="docs/images/share.png" alt="Viewing a shared color palette in a meeting" width="49%"> <img src="docs/images/volume.png" alt="Separate voice and shared audio levels for one participant" width="49%">
 
-*Offline demo with fictional participants. The current interface is in Simplified Chinese.*
+*Offline demo with fictional participants. Some controls and messages are still in Chinese.*
 
 ## Features and roadmap
 
@@ -35,6 +35,15 @@ EverMeet is an unofficial Jitsi Meet desktop client for Windows and Linux. Share
 | Receive a summary without names when the window loses focus | Implemented |
 | Stay in the call view during a connection loss and retry manually | Implemented |
 | Use the legacy web view for chat, lobbies and room passwords | Implemented |
+| **Settings and controls** | |
+| Search settings before or during a meeting | Implemented|
+| Mirror your local camera preview | Implemented|
+| Cycle grid, speaker and single views or double-click to focus and return | Implemented|
+| Use or disable M, V, P, D and W for mic, camera, people, sharing and layout | Implemented|
+| See speaker, moderator and device indicators | Implemented|
+| Inspect available participant bitrate, codec, resolution and frame rate | Implemented|
+| Open the meeting title to compare main RTP rates with estimated upload capacity | Implemented|
+| Open per-channel volume from a tile to mute or reset | Implemented|
 | **Screen and system audio** | |
 | Share video with your current identity | Implemented |
 | Share video, system audio or both through an additional guest | Implemented |
@@ -50,7 +59,7 @@ EverMeet is an unofficial Jitsi Meet desktop client for Windows and Linux. Share
 | Set local voice and shared sound levels per linked participant | Implemented |
 | **Watching a share** | |
 | Open a share in a separate window or a floating view | Implemented |
-| Zoom and drag the picture, then fit it back to the window | Implemented |
+| Zoom at the pointer with Ctrl + wheel and drag the picture, then fit it back to the window | Implemented |
 | Keep audio in the main window when watching separately | Implemented |
 | **Local diagnostics** | |
 | Review recent events and export a redacted report | Implemented |
@@ -59,7 +68,7 @@ EverMeet is an unofficial Jitsi Meet desktop client for Windows and Linux. Share
 | Windows x64 installer with process exclusion on supported builds | Implemented |
 | Linux x86_64 AppImage with verifiable native PipeWire stereo sources | Implemented |
 | Share audio from a single application | Planned |
-| Rebuild the meeting interface in React | Planned |
+| Localize all controls and messages in English and Chinese | In progress |
 | 1.0 preview | Planned |
 | macOS support in the longer term | Planned |
 
