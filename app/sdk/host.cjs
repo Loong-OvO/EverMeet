@@ -296,6 +296,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
             } catch { /* No server body or credential-bearing URL in errors. */ }
             return new Response(null,{status:403});
         });
+        require('../preferences.cjs').install(wc,frame=>trusted(frame) && !staged && ready);
         wc.ipc.handle('sdk-device',(event,kind,enable)=>{
             if (!trusted(event.senderFrame) || staged || !ready || !['audio','video'].includes(kind)) return false;
             if (enable === true) requested.add(kind);

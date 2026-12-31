@@ -7,6 +7,7 @@
 <title>EverMeet</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="diagnostics/page.css">
+<link rel="stylesheet" href="ui-dist/common.css">
 </head>
 <body>
 <div id="captionArea">
@@ -26,89 +27,6 @@
 </div>
 <main>
 <section id="lobby" aria-label="会前准备">
-    <div class="welcome">
-        <form id="join" novalidate>
-            <h1>加入会议</h1>
-            <div class="entry">
-                <label>会议链接<input required type="url" placeholder="https://meet.example.org/Room" id="url"
-                    autocomplete="off" spellcheck="false" autofocus aria-describedby="origin"></label>
-                <label>你的昵称<input required maxlength="48" id="name" autocomplete="off" placeholder="你的昵称"></label>
-                <button id="joinNow" class="primary">加入会议</button>
-            </div>
-            <div id="entryModes" aria-label="入会方式" role="group">
-                <button type="button" id="joinGuest" aria-pressed="true">访客加入</button>
-                <button type="button" id="host" aria-pressed="false">主持人登录</button>
-                <button type="button" id="classic" aria-pressed="false">旧版网页</button>
-            </div>
-            <p id="origin" role="status">请使用你信任的 HTTPS 会议链接</p>
-            <p id="problem" role="alert" hidden></p>
-            <label class="check"><input type="checkbox" id="remember">在本机记住房间和昵称</label>
-        </form>
-        <div id="setup" hidden>
-            <div id="monitor">
-                <video muted playsinline autoplay id="preview" hidden></video>
-                <div class="avatar" id="initial" data-icon="user"></div>
-                <div class="previewTools">
-                    <button id="micTest" class="icon" data-icon="mic-slash" aria-pressed="false" aria-label="测试麦克风"></button>
-                    <button id="camTest" class="icon" data-icon="video-off" aria-pressed="false" aria-label="预览摄像头"></button>
-                </div>
-            </div>
-            <p id="check" role="status">入会时停止预览，默认关闭麦克风和摄像头。</p>
-            <div class="deviceGrid">
-                <label>麦克风<select id="audioinput"></select>
-                    <meter min="0" max="1" value="0" aria-label="麦克风电平" id="level"></meter>
-                </label>
-                <label>摄像头<select id="videoinput"></select></label>
-                <label class="speaker">扬声器<select id="audiooutput"></select></label>
-                <button id="listen" data-icon="play">播放测试音</button>
-            </div>
-            <details id="isolation">
-                <summary>检查回送样本</summary>
-                <p id="platform"></p>
-                <p>左右声道分别播放 440 和 880 Hz，会议回放使用 1370 Hz。录音仅在本机分析。</p>
-                <label>选择双声道 WAV<input type="file" id="sample" accept=".wav"></label>
-                <p id="result" role="status"></p>
-            </details>
-        </div>
-    </div>
-    <section id="history" aria-labelledby="recentTitle">
-        <div class="row">
-            <h2 id="recentTitle" data-icon="calendar">最近的会议</h2>
-            <button id="clear" class="plain" hidden>清除记录</button>
-        </div>
-        <div id="recent"></div>
-    </section>
-    <footer id="about"><span id="buildLabel" hidden></span><button class="plain" id="privacy" aria-haspopup="dialog">隐私与许可</button>
-        <button class="plain" id="debug" aria-haspopup="dialog">本地诊断</button>
-    </footer>
-    <dialog id="trust" aria-labelledby="trustTitle">
-        <div class="row"><h2 id="trustTitle">信任此会议站点？</h2>
-            <button id="trustClose" class="plain icon" data-icon="close-large" aria-label="关闭"></button></div>
-        <p id="trustSite" dir="ltr"></p>
-        <p>信任此站点的所有会议。麦克风和摄像头默认关闭，仅在你开启时使用。</p>
-        <p>共享屏幕需另行确认。在「隐私与许可」可撤销信任。</p>
-        <div class="row"><button id="deny" autofocus>拒绝</button><button id="trustNow" class="primary">信任</button></div>
-    </dialog>
-    <dialog id="connecting" aria-labelledby="connectTitle">
-        <h2 id="connectTitle">正在连接会议</h2><p id="connectSite" dir="ltr"></p>
-        <button class="wide" id="cancelConnect">取消</button>
-    </dialog>
-    <dialog id="privacyInfo" aria-labelledby="privacyTitle">
-        <div class="row">
-            <h2 id="privacyTitle">隐私与许可 <small id="aboutBuild"></small></h2>
-            <button class="icon plain" id="dismiss" data-icon="close-large" aria-label="关闭" autofocus></button>
-        </div>
-        <h3>已信任的站点</h3>
-        <div id="trusted"></div>
-        <p id="siteResult" role="status"></p>
-        <p>登录服务允许时，本机会记住登录状态。清除仅影响本站在本应用中的登录。</p>
-        <h3>本机记录</h3>
-        <p>本机最多记住六个房间和昵称，可在首页清除。房间名含敏感信息时请勿勾选。</p>
-        <h3>设备与登录</h3>
-        <p>设备测试只在本机运行。进入会议时会停止测试，新会议只在你主动开启时使用麦摄。旧版网页仍需逐次授权。</p>
-        <h3>开源资源</h3>
-        <p>EverMeet 是非官方客户端，采用 Apache 2.0 许可。会议核心使用 lib-jitsi-meet，背景和图标来自 Jitsi Meet。第三方许可与署名见安装目录的 resources/licenses。</p>
-    </dialog>
 </section>
 
 <section hidden id="call" aria-label="会议">
@@ -311,30 +229,12 @@
     </aside>
 </section>
 </main>
-    <dialog id="diagnostics" aria-labelledby="diagTitle">
-        <div class="row">
-            <h2 id="diagTitle">本地诊断</h2>
-            <button class="icon plain" id="diagClose" data-icon="close-large" aria-label="关闭" autofocus></button>
-        </div>
-        <div class="row">
-            <label for="diagToggle">调试模式</label>
-            <input id="diagToggle" type="checkbox" role="switch" disabled>
-        </div>
-        <p>仅在本机保留最近 300 条。关闭后停止记录并隐藏历史。</p>
-        <div class="row" id="diagActions">
-            <button id="diagRefresh">刷新</button>
-            <button class="primary" id="diagExport">导出</button>
-            <button id="diagClear" class="plain">清空</button>
-        </div>
-        <p id="diagBuild"></p>
-        <p id="diagStatus" role="status"></p>
-        <ol id="diagRows" tabindex="0" aria-label="最近记录"></ol>
-    </dialog>
+<div class="uiRoot" id="diagnosticsRoot"></div>
+<script src="ui-dist/home.js"></script>
 <script src="quality.js"></script>
 <script src="share-audio.js"></script>
 <script src="meeting-info.js"></script>
 <script src="ui.js"></script>
-<script src="diagnostics/page.js"></script>
 <script src="isolation.js"></script>
 </body>
 </html>

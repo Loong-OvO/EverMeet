@@ -49,7 +49,7 @@ function verify(env) {
 function verifyAssets(archive, root = '.') {
     const { extractFile } = require('@electron/asar');
     // ASAR 3 splits archive directories on path.sep, even on Windows.
-    for (const file of ['app/sdk/vendor/dist/umd/lib-jitsi-meet.min.js','app/assets/jitsi/welcome-background.png']) {
+    for (const file of ['app/ui-dist/home.js','app/sdk/vendor/dist/umd/lib-jitsi-meet.min.js','app/assets/jitsi/welcome-background.png']) {
         const original = fs.readFileSync(path.join(root,file));
         const packed = extractFile(archive,path.normalize(file));
         assert.ok(original.length && original.equals(packed),'Asset mismatch: '+file);

@@ -1,0 +1,20 @@
+.uiRoot {display:contents}
+#devices {width:min(670px,calc(100vw - 24px));padding:18px;max-height:calc(100dvh - 24px);margin:auto}
+#devices[open] {display:flex;flex-direction:column;gap:12px}
+#devices .settingsBody {display:grid;grid-template-columns:190px 1fr;gap:20px;min-height:0;height:min(460px,calc(100dvh - 128px))}
+#devices :is(.categories,.settingsPage){overflow:auto;padding:5px}
+#devices .categories ul {list-style:none;padding:0;margin:10px 0}
+#devices .categories li {padding:10px;border-radius:6px;cursor:pointer}
+#devices .categories li:hover,#devices .categories .Mui-focused {background:#383838}
+#devices .categories li[aria-selected=true]{background:#20457a}
+#devices .settingsPage h3 {margin:4px 0 14px}
+#devices .settingsPage :is(button,label,p) {margin:9px 0}
+#devices .route {color:var(--focus);padding-inline:4px}
+#devices .settingsPage select {width:100%}
+#devices input[type=checkbox]{width:17px}
+.natural #preview,.natural #self video.selfCamera {transform:none}
+#about #homeSettings {color:#0056c7;padding:4px 8px;min-height:32px}
+#about #homeSettings:hover {background:#e5efff}
+#about {flex-wrap:wrap}
+@media(max-width:620px){#devices .settingsBody{grid-template-columns:1fr;gap:0}#devices{padding:12px}}
+@media(prefers-reduced-motion:no-preference){#devices[open],.settingsPage h3{animation:appear .15s ease-out}}

@@ -193,13 +193,7 @@ $('privacy').onclick = () => {
     api.sites();
     $('privacyInfo').showModal();
 };
-let joinMode = 'guest';
-for (const option of $('entryModes').children) option.onclick = () => {
-    joinMode = option.id === 'joinGuest' ? 'guest' : option.id;
-    for (const choice of $('entryModes').children) choice.ariaPressed = String(option === choice);
-    $('joinNow').textContent = joinMode === 'host' ? '登录入会' : '加入会议';
-    message();
-};
+window.resetJoinError = () => message();
 api.onSites((list,message)=>{
     $('siteResult').textContent = message || '';
     $('trusted').replaceChildren();
@@ -320,8 +314,7 @@ $('clear').onclick = () => {
     $('url').focus();
 };
 recent();
-$('join').onsubmit = event => {
-    event.preventDefault();
+window.submitRoom = joinMode => {
     const url = validateLink(true);
     if (!url) return $('url').focus();
     const name = $('name').value;

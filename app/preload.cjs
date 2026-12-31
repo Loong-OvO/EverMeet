@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('meeting', {
+    preference:(key,value)=>ipcRenderer.invoke('ui-preference',key,value),
     onBuild:fn=>ipcRenderer.on('build-label',(_,label)=>fn(label)),
     onDiagnostics: fn => ipcRenderer.on('show-diagnostics',()=>fn()),
     diagnosticsClosed: () => ipcRenderer.send('diagnostics-closed'),

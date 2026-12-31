@@ -8,6 +8,8 @@ files:
   - "!app/capture/windows.cs"
   - package.json
 extraResources:
+  - from: app/ui-dist/NOTICES.txt
+    to: licenses/frontend/NOTICES.txt
   - from: LICENSE
     to: licenses/LICENSE
   - from: NOTICE

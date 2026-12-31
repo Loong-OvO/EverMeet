@@ -449,6 +449,8 @@ app.whenReady().then(async () => {
         webPreferences: { ...sandbox, preload: path.join(__dirname, 'preload.cjs') }
     });
     const record = require('./diagnostics/main.cjs')(panel);
+    require('./preferences.cjs').install(panel.webContents,frame=>frame && frame===panel.webContents.mainFrame
+        && frame.url===pathToFileURL(home).href);
     panel.removeMenu();
     hotkeys.listen(panel.webContents);
     function fullscreen(enabled) {
