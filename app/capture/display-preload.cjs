@@ -15,26 +15,32 @@ function stop() {
     ipcRenderer.send('plus-ended');
 }
 
-contextBridge.exposeInMainWorld('start', async profile => {
+contextBridge.exposeInMainWorld('start', async (profile,portal) => {
     let stream;
     try { stream = await navigator.mediaDevices.getDisplayMedia({
-        video:{ displaySurface:'monitor' }, audio:false, systemAudio:'exclude', surfaceSwitching:'exclude'
+        video:portal ? true : { displaySurface:'monitor' }, audio:false, systemAudio:'exclude', surfaceSwitching:'exclude'
     }); } catch (err) {
         return {failure:['NotReadableError','NotAllowedError'].includes(err?.name)?err.name:'request'};
     }
+    const fail = failure => {
+        stream.getTracks().forEach(t=>t.stop());
+        return {failure};
+    };
     [track] = stream.getVideoTracks();
-    if (!track || track.readyState!=='live') return {failure:'ended'};
+    if (!track || track.readyState!=='live') return fail('ended');
+    if (stream.getTracks().length!==1 || (!portal && track.getSettings().displaySurface!=='monitor')) {
+        return fail('surface');
+    }
     track.onended = stop;
-    if (stream.getTracks().length !== 1 || track.getSettings().displaySurface !== 'monitor') return {failure:'surface'};
     if (profile) {
         const { width, height, fps } = profile;
         limits = {
             width:{ ideal:width, max:width }, height:{ ideal:height, max:height }, frameRate:{ ideal:fps, max:fps }
         };
         try { await track.applyConstraints(limits); }
-        catch { return {failure:'constraints'}; }
+        catch { return fail('constraints'); }
     }
-    if (track.readyState!=='live') return {failure:'ended'};
+    if (track.readyState!=='live') return fail('ended');
     reader = new MediaStreamTrackProcessor({ track, maxBufferSize:1 }).readable.getReader();
     timer = setTimeout(stop, 5000);
     return { settings:track.getSettings(), constraints:track.getConstraints() };

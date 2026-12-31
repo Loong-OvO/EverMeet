@@ -5,7 +5,7 @@ const { randomUUID } = require('node:crypto');
 const { setImmediate: next, setTimeout: delay } = require('node:timers/promises');
 const { profile, guestAddress, guestMedia, systemSession } = require('../app/capture/session.cjs');
 const { capture, capability } = require('../app/capture/audio.cjs');
-const { broker, screens } = require('../app/capture/display.cjs');
+const { broker, screens, systemPicker } = require('../app/capture/display.cjs');
 const { external, sources, verified } = require('../app/capture/pipewire.cjs');
 const { address, room } = require('../app/policy.cjs');
 const attach = require('../app/bridge.cjs');
@@ -61,7 +61,7 @@ test('unauthorized, parallel, stale and unplugged picker requests cannot open a 
     const wc = Object.assign(new EventEmitter(), { mainFrame:{url:origin},isDestroyed:()=>false,
         ipc:{handle:(_,f)=>{ wc.pick = () => f({senderFrame:wc.mainFrame},randomUUID()); }} });
     let allowed = false, resolve, attempts = 0;
-    const display = broker({wc,origin,allowed:()=>allowed,report:assert.fail,ended:assert.fail},{
+    const display = broker({wc,origin,platform:'win32',allowed:()=>allowed,report:assert.fail,ended:assert.fail},{
         screen,desktopCapturer:{ getSources:async () => [{id:'screen:0:0'}] },
         dialog:{ showMessageBox:(_,opts) => {
             attempts++;
@@ -235,7 +235,58 @@ test('a single portal selection keeps the original monitor even without a displa
     const source={id:'screen:-1:0',display_id:''}, monitors=[{id:1},{id:2}];
     assert.equal(screens([source],monitors,true)[0].source,source);
     assert.deepEqual(screens([source],monitors,false),[]);
-    for (const id of ['window:-1:0','screen:invalid','tab:1:0']) {
+    for (const id of ['window:-1:0','window:16:0','screen:2:0:s']) {
+        const chosen = {id};
+        assert.equal(screens([chosen],monitors,true)[0].source,chosen);
+        assert.deepEqual(screens([chosen,source],monitors,true),[]);
+        assert.deepEqual(screens([chosen],monitors,false),[]);
+    }
+    assert.deepEqual(screens([],monitors,true),[]);
+    for (const id of ['','screen:invalid','tab:1:0','window:1:2:x','window:42:0:1']) {
         assert.deepEqual(screens([{id}],monitors,true),[]);
     }
+});
+
+test('portal requests cannot be reused across a cancelled meeting and its replacement',async t=>{
+    assert.equal(systemPicker('win32',{WAYLAND_DISPLAY:'test'}),false);
+    assert.equal(systemPicker('linux',{XDG_SESSION_TYPE:'x11',WAYLAND_DISPLAY:'test'}),false);
+    const previous = process.env.XDG_SESSION_TYPE;
+    process.env.XDG_SESSION_TYPE='wayland';
+    t.after(()=>{
+        if (previous===undefined) delete process.env.XDG_SESSION_TYPE;
+        else process.env.XDG_SESSION_TYPE=previous;
+    });
+    let finish, calls=0, confirmations=0;
+    const screen = new EventEmitter();
+    const env = {screen,desktopCapturer:{getSources:({types})=>{
+        assert.deepEqual(types,['screen','window']);
+        calls++;
+        return new Promise(resolve=>{finish=resolve;});
+    }},dialog:{showMessageBox:async(_,opts)=>{
+        assert.equal(opts.cancelId,0);
+        confirmations++;
+        return {response:0};
+    }}};
+    function meeting() {
+        const wc=Object.assign(new EventEmitter(),{mainFrame:{url:origin},isDestroyed:()=>false,
+            ipc:{handle:(_,fn)=>{ wc.pick=()=>fn({senderFrame:wc.mainFrame},randomUUID()); }}});
+        wc.display=broker({wc,origin,platform:'linux',allowed:()=>true,report:()=>{},ended:assert.fail},env);
+        return wc;
+    }
+    const old=meeting(),fresh=meeting(),source={id:'window:5:0'};
+    const pending=old.pick();
+    old.display.stop();
+    assert.equal(await fresh.pick(),false);
+    assert.equal(calls,1);
+    finish([source]);
+    assert.equal(await pending,false);
+    for (const result of [[],[source,source],[source]]) {
+        const choice=fresh.pick();
+        screen.emit('display-added');
+        finish(result);
+        assert.equal(await choice,false);
+        assert.ok(!fresh.display.busy);
+    }
+    assert.equal(confirmations,1);
+    assert.equal(calls,4);
 });

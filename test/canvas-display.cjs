@@ -1,27 +1,30 @@
 const assert = require('node:assert/strict');
 const { BrowserWindow } = require('electron');
-module.exports = function canvasDisplay(granted = () => {}, choose = () => 1, failure=()=>false) {
+module.exports = function canvasDisplay(granted = () => {}, choose = () => 1, failure=()=>false, portal=false) {
     // Reach the real display permission and picker callbacks but never open
     // an OS screen. Only the local isolated world gets this canvas fallback.
+    const source = portal ? {id:'window:-1:0'} : {id:'screen:0:0',name:'虚拟屏幕'};
     class CaptureWindow extends BrowserWindow {
         async loadFile(file) {
             const page = this.webContents;
             const session = page.session;
             const handler = this.handler;
             session.setDisplayMediaRequestHandler((request, done) => handler(request, result => {
-                assert.equal(result.video.id,'screen:0:0');
+                assert.equal(result.video,source);
                 assert.equal(result.audio,undefined);
                 granted();
                 try { done({}); } catch (err) { assert.match(err.message,/no video stream/); }
             }));
             await super.loadFile(file);
             const mode = failure();
-            const surface = mode==='window'?'window':'monitor';
+            const surface = mode==='window' || portal ? 'window':'monitor';
             await page.executeJavaScriptInIsolatedWorld(999, [{code:`
                 const devices = navigator.mediaDevices;
                 const request = devices.getDisplayMedia.bind(devices);
                 devices.getDisplayMedia = async options => {
+                    if (options.audio!==false || (Boolean(options.video.displaySurface)===${portal})) throw Error();
                     await request(options).catch(() => {});
+                    if (${mode==='denied'}) throw new DOMException('private-test-marker','NotAllowedError');
                     if (${mode==='reader'}) throw new DOMException('private-test-marker','NotReadableError');
                     const canvas = document.createElement('canvas');
                     canvas.width = 960;
@@ -37,7 +40,9 @@ module.exports = function canvasDisplay(granted = () => {}, choose = () => 1, fa
                     const stream = canvas.captureStream(20);
                     const t = stream.getVideoTracks()[0];
                     const settings = t.getSettings.bind(t);
-                    t.getSettings = () => ({ ...settings(),displaySurface:'${surface}' });
+                    if (${mode!=='missing'}) t.getSettings = () => ({ ...settings(),displaySurface:'${surface}' });
+                    if (${mode==='extra'}) stream.addTrack(t.clone());
+                    if (${mode==='ended'}) t.stop();
                     return stream;
                 };
                 void 0;
@@ -55,7 +60,12 @@ module.exports = function canvasDisplay(granted = () => {}, choose = () => 1, fa
     }
     return {
         BrowserWindow:CaptureWindow,
-        desktopCapturer:{ getSources:async () => [{id:'screen:0:0',name:'虚拟屏幕'}] },
+        desktopCapturer:{ getSources:async ({types}) => {
+            if (portal) assert.deepEqual(types,['screen','window']);
+            if (failure()==='cancel') return [];
+            if (failure()==='multiple') return [source,{id:'screen:0:0'}];
+            return [source];
+        } },
         dialog:{ showMessageBox:async () => ({ response:choose() }) }
     };
 };

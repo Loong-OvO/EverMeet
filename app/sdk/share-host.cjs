@@ -3,7 +3,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const {preferences} = require('../share-audio.js');
 const {randomUUID} = require('node:crypto');
-const {broker,installDisplay} = require('../capture/display.cjs');
+const {broker,installDisplay,systemPicker} = require('../capture/display.cjs');
 const {profile,systemSession} = require('../capture/session.cjs');
 const {capability} = require('../capture/audio.cjs');
 const {transport} = require('./transport.cjs');
@@ -55,7 +55,7 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
     const picker = devices && broker({wc,win:panel,origin:local,site:target.origin,
         allowed:()=>Boolean(valid() && current.options.video),
         trace:code=>log('portal',code),
-        report:message=>stop(message),ended:message=>stop(message || '整屏采集已停止。')},devices);
+        report:message=>stop(message),ended:message=>stop(message || '画面采集已停止。')},devices);
     signal.addEventListener('abort',()=>{
         stop();
         viewer.close();
@@ -71,7 +71,7 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
         if (command === 'info') {
             let sound;
             try { sound = preferences(JSON.parse(fs.readFileSync(file,'utf8'))); } catch {}
-            return {...(fixture ? fixture.info() : capability()),sound};
+            return {...(fixture ? fixture.info() : capability()),sound,portal:systemPicker()};
         }
         if (command === 'quality') {
             try {

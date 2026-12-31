@@ -802,7 +802,7 @@ function clearTone() {
 $('tone').onclick = () => {
     if (!joined || mode || pendingScreen || !$('independent').checked) return;
     clearTone();
-    const tone = new Option('整屏和测试音','tone',false,true);
+    const tone = new Option('画面和测试音','tone',false,true);
     tone.id = 'testSource';
     $('source').add(tone);
     showPanel('share');
@@ -829,7 +829,7 @@ function quality() {
     for (const key of fields) $(key).disabled = !video;
     if (source !== 'tone') clearTone();
     soundLink();
-    $('scope').textContent = (video ? '所选整屏的窗口和通知都将可见。' : '')
+    $('scope').textContent = (video ? (capability.portal ? '在系统窗口中选择要共享的内容。' : '所选整屏的窗口和通知都将可见。') : '')
         + (wantsSound() ? capability.scope || '' : '')
         + (source === 'tone' ? '参会者将听到测试音，请先征得同意。' : '');
     $('audioReason').hidden = !independent || !capability.reason;
@@ -1219,6 +1219,8 @@ function controls(data) {
     if (mode) $('independent').checked = mode === 'guest';
     capability = data.systemAudioCapability || {};
     for (const option of $('source').options) {
+        if (capability.portal && option.value==='video') option.textContent = '由系统选择';
+        if (capability.portal && option.value==='both') option.textContent = '系统所选画面和系统声音';
         option.disabled = ['audio','both'].includes(option.value) && !capability.available;
     }
     $('stop').hidden = !data.sharing;

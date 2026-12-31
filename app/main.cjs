@@ -14,7 +14,7 @@ const { room, address, sameOrigin, canCapture } = require('./policy.cjs');
 const installProbe = require('./probe.cjs');
 const shareAudio = require('./share-audio.js');
 
-const { broker, installDisplay } = require('./capture/display.cjs');
+const { broker, installDisplay, systemPicker } = require('./capture/display.cjs');
 const { capability } = require('./capture/audio.cjs');
 const { profile, label, guestAddress, guestMedia, systemSession } = require('./capture/session.cjs');
 const { invoke, recentRoom, bindings } = require('./control.cjs');
@@ -338,9 +338,9 @@ function guestMenu(win, wc) {
     }
     win.setMenu(Menu.buildFromTemplate([{ label:'共享', submenu:[
         { label:'更换屏幕或模式需重新入会', enabled:false },
-        { label:'仅整屏', click:() => restart(true,false) },
+        { label:systemPicker()?'仅画面':'仅整屏', click:() => restart(true,false) },
         { label:'仅系统声音', enabled:info.available, click:() => restart(false,true) },
-        { label:'整屏和系统声音', enabled:info.available, click:() => restart(true,true) },
+        { label:systemPicker()?'画面和系统声音':'整屏和系统声音', enabled:info.available, click:() => restart(true,true) },
         { type:'separator' },
         { label:'停止共享', click:() => { if (wc === guest) stopGuest(); } }
     ] }]));
@@ -652,7 +652,7 @@ app.whenReady().then(async () => {
                 audioTarget:guest && shareProfile.systemAudio ? shareProfile.audio : undefined,
                 primaryScreen:primaryDisplay?.live, primaryPending:Boolean(restarting || (primaryDisplay?.busy && !primaryDisplay.live)),
                 captureError:failure,
-                systemAudioCapability:{ ...capability(), verified:audioSession?.live === true },
+                systemAudioCapability:{ ...capability(), portal:systemPicker(), verified:audioSession?.live === true },
                 message: notice || failure });
             notice = '';
         } catch {

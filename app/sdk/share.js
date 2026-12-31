@@ -218,8 +218,11 @@ function mediaControls(config) {
         if (!withSound) $('sound').value = '';
         if (!$('sound').value) $('picture').value = 'yes';
         $('picture').disabled = !withSound;
-        $('scope').textContent = !independent ? '常规共享仅发送画面。' : !support.available
+        const picker = support.portal && $('picture').value;
+        const hint = picker ? '点击“开启共享”，在系统窗口中选择要共享的内容。' : '';
+        const scope = !independent ? (picker ? '' : '常规共享仅发送画面。') : !support.available
             ? support.reason : $('sound').value ? support.scope : '';
+        $('scope').textContent = hint + scope;
         $('extra').hidden = !independent;
         $('soundLink').hidden = !$('sound').value;
         $('videoOptions').hidden = $('videoOptions').disabled = !$('picture').value;
@@ -287,6 +290,7 @@ function mediaControls(config) {
     client.share('info').then(info=>{
         if (!info || disposed) return;
         support = info;
+        if (info.portal) $('picture').options[0].textContent = '由系统选择';
         audio = shareAudio.preferences(info.sound);
         describeAudio();
         $('shareButton').disabled = false;
@@ -543,7 +547,7 @@ function mediaControls(config) {
                     const row = rows.find(r=>r.type==='outbound-rtp' && r.kind==='video' && r.mid===sender?.mid && sender);
                     if (active && row?.frameWidth) info.push(row.frameWidth+' × '+row.frameHeight);
                     if (active && row?.framesPerSecond!=null) info.push(row.framesPerSecond+' fps');
-                    describeStream('screenStats','整屏',info);
+                    describeStream('screenStats',support.portal?'画面':'整屏',info);
                 }
             }
         } catch {
@@ -575,7 +579,7 @@ function mediaControls(config) {
                 s.stream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
                 s.video = s.stream.getVideoTracks()[0];
                 if (s!==current) return s.video.stop();
-                s.video.onended = ()=>{ if (current===s) stop('整屏采集已停止。'); };
+                s.video.onended = ()=>{ if (current===s) stop('画面采集已停止。'); };
             }
             if (options.systemAudio) {
                 $('progress').textContent='正在验证系统声音';

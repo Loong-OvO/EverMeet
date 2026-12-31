@@ -7,7 +7,7 @@ const { pipewire } = require('./pipewire.cjs');
 const helper = path.join(process.resourcesPath && !process.defaultApp
     ? process.resourcesPath : path.resolve(__dirname,'../../out'), 'native','PlusLoopback.exe');
 const windowsScope = '共享所有输出设备的系统声音，排除本客户端整个进程树。其他程序的声音和通知也会发送。';
-const linuxScope = '仅共享当前可验证的原生 PipeWire 立体声，排除本客户端、代理和混音输出。新增来源需重新授权。';
+const linuxScope = '声音不限于所选窗口。仅共享当前可验证的原生 PipeWire 立体声，排除本客户端、代理和混音输出。新增来源需重新授权。';
 
 function capability(platform = process.platform, release = os.release(), exists = fs.existsSync) {
     if (platform === 'darwin') {

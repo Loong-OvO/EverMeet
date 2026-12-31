@@ -21,7 +21,13 @@ unshare --user --map-current-user --net --keep-caps sh -ec '
     bwrap --unshare-user --ro-bind / / --dev /dev --tmpfs /tmp --tmpfs /run --tmpfs /sys --proc /proc \
     --bind "$profile" "$profile" --bind "$EVERMEET_UI_SHOTS" "$EVERMEET_UI_SHOTS" -- \
 sh -ec '
-    for step in first restart wait promote cookies cleared media; do
+    export XDG_SESSION_TYPE=x11
+    for step in first restart wait promote cookies cleared media portal; do
+        if [ "$step" = portal ]; then
+            export XDG_SESSION_TYPE=wayland EVERMEET_UI_SHOTS="$EVERMEET_UI_SHOTS/portal"
+            mkdir -p "$EVERMEET_UI_SHOTS"
+            step=media
+        fi
         timeout 160s node_modules/.bin/electron --headless --ozone-platform=headless --disable-gpu --alsa-output-device=null \
     --use-fake-device-for-media-stream --user-data-dir="$HOME" . --offline-sdk "--step=$step"
     done

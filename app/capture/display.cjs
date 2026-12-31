@@ -6,11 +6,23 @@ const { sameOrigin } = require('../policy.cjs');
 const file = path.join(__dirname, 'display.html');
 const local = pathToFileURL(file).href;
 
-// The PipeWire picker can return a single synthetic monitor independent
-// of Electron's local display list. Keep the exact one-use source object.
+// Electron 45 combines simultaneous identical getSources calls, even for
+// unrelated sessions. Do not let a new broker adopt an outstanding grant.
+let selecting;
+function systemPicker(platform = process.platform, env = process.env) {
+    return platform==='linux' && (env.XDG_SESSION_TYPE==='wayland'
+        || (!env.XDG_SESSION_TYPE && Boolean(env.WAYLAND_DISPLAY)));
+}
+
+// A delegated PipeWire choice is a single DesktopMediaID. Electron's
+// generic capturer uses the window list even for screens. Never map the
+// choice back to a local monitor, or filter a mixed list down to one.
 function screens(sources, displays, portal=false) {
-    if (portal && sources.length===1 && /^screen:-?\d+:\d+$/.test(sources[0].id)) {
-        return [{source:sources[0],label:'系统选择的整屏'}];
+    if (portal) {
+        if (!Array.isArray(sources) || sources.length!==1) return [];
+        const [source] = sources;
+        if (typeof source?.id!=='string' || !/^(screen|window):-?\d+:-?\d+(:s)?$/.test(source.id)) return [];
+        return [{source,label:'系统所选画面'}];
     }
     return sources.filter(s => /^screen:-?\d+:\d+$/.test(s.id)
         && !(displays.length > 1 && s.id.startsWith('screen:-1:'))).map((source, i) => {
@@ -33,8 +45,8 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
             return access === 'granted' || (initial && access === 'not-determined');
         } catch { return false; }
     }
-    const portal = platform==='linux' && (process.env.XDG_SESSION_TYPE==='wayland' || !!process.env.WAYLAND_DISPLAY);
-    let pending, active, armed, selecting;
+    const portal = systemPicker(platform);
+    let pending, active, armed;
     function arm(target) {
         if (pending || active || armed || profile) throw Error('display in use');
         armed = { target, timer:setTimeout(() => {
@@ -65,8 +77,12 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
     function removed() {
         stop('显示器配置已改变，请重新选择整屏。');
     }
-    screen.on('display-removed', removed);
-    screen.on('display-added', removed);
+    // Virtual outputs can appear during the picker. The portal owns the
+    // lifetime of its stream, including revocation via track.onended.
+    if (!portal) {
+        screen.on('display-removed', removed);
+        screen.on('display-added', removed);
+    }
     wc.on('did-start-navigation', event => {
         if (event.isMainFrame && !event.isSameDocument) stop();
     });
@@ -96,7 +112,12 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
                 return false;
             }
             trace(portal?'PICKER_WAYLAND':'PICKER');
-            selecting = desktopCapturer.getSources({ types:['screen'], thumbnailSize:{width:0,height:0} });
+            // Request both types together to use Electron's single delegated
+            // picker. Never follow a refusal with another getSources call.
+            if (portal) issue = '系统选源已取消或不可用，请重试。';
+            selecting = desktopCapturer.getSources({
+                types:portal ? ['screen','window'] : ['screen'], thumbnailSize:{width:0,height:0}
+            });
             const sources = await selecting.finally(()=>{ selecting = undefined; });
             if (!current()) return false;
             if (!permitted()) {
@@ -111,18 +132,23 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
                     }
                 },500);
             }
-            const list = screens(sources, screen.getAllDisplays(),portal);
+            const list = screens(sources, portal ? [] : screen.getAllDisplays(),portal);
             trace(list.length?'SELECTED':sources.length?'UNMAPPED':'EMPTY');
             if (!list.length) {
-                report(sources.length ? '系统返回的来源无法确认为整屏，请重新选择显示器。' : '系统未返回画面，请重新选择整屏。');
+                report(!sources.length ? '未选择画面，可重新选择。' : portal
+                    ? '系统未返回唯一可用的画面，请重新选择。' : '无法确认整屏来源，请重新选择显示器。');
                 return false;
             }
             issue = '无法确认所选屏幕，请重试。';
             const { response } = await dialog.showMessageBox(win, {
-                message: site + ' 将看到所选整屏，包括通知和其他窗口',
+                // The environment only selects a route, never grants consent.
+                // Electron exposes no Linux portal flag. Require an explicit
+                // confirmation even when only one source was returned.
+                message: portal ? site + ' 将看到你刚在系统窗口选择的内容。若未选择，请取消。'
+                    : site + ' 将看到所选整屏，包括通知和其他窗口',
                 detail: target?.systemAudio ? '系统声音需要另外确认。'
                     : profile?.tone ? '将附带立体声诊断音，请先征得参会者同意。' : '仅共享画面，不采集系统声音。',
-                buttons:['取消', ...list.map(s => s.label)], defaultId:0, cancelId:0, signal:request.abort.signal
+                buttons:['取消', ...list.map(s => portal ? '共享所选画面' : s.label)], defaultId:0, cancelId:0, signal:request.abort.signal
             });
             if (!current()) return false;
             if (!permitted()) {
@@ -169,7 +195,7 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
                 if (pending===request) trace('NO_TRACK');
                 if (active===request) trace('CAPTURE_LOST');
                 if (pending===request) report('已选屏，但系统未建立画面通道，请重新选择。');
-                if (pending===request || active===request) stop('整屏采集已停止。');
+                if (pending===request || active===request) stop('画面采集已停止。');
             }
             page.ipc.once('plus-ended', lost);
             page.once('destroyed', lost);
@@ -178,11 +204,11 @@ function broker({ wc, win, origin, site=origin, profile, allowed, report, ended,
             await hidden.loadFile(file);
             if (!isLocal()) return false;
             issue = '已选屏，但系统未返回可用画面，请重新选择。';
-            const { settings, constraints, failure } = await page.executeJavaScript('window.start(' + JSON.stringify(target || null) + ')', true);
+            const { settings, constraints, failure } = await page.executeJavaScript('window.start(' + JSON.stringify(target || null) + ',' + portal + ')', true);
             if (!current()) return false;
             if (!isLocal() || !used || failure) {
                 const reasons = new Map([
-                    ['surface','无法确认整屏范围，请选择显示器。'],
+                    ['surface',portal ? '系统未提供单一视频轨，请重新选择。' : '无法确认整屏范围，请选择显示器。'],
                     ['constraints','画质目标不受支持，请降低分辨率或帧率。'],
                     ['ended','所选屏幕已停止输出，请重新选择。'],
                     ['NotReadableError','已选屏，但无法读取画面，请检查共享服务。'],
@@ -230,7 +256,7 @@ function installDisplay() {
                     constraints = event.data.constraints;
                     target = event.data.target;
                     resolve(event.ports[0]);
-                } else if (event.data.type === 'plus-denied') reject(new DOMException('未选择整屏', 'NotAllowedError'));
+                } else if (event.data.type === 'plus-denied') reject(new DOMException('未选择画面', 'NotAllowedError'));
                 else return;
                 window.removeEventListener('message', receive);
             }
@@ -300,4 +326,4 @@ function installDisplay() {
     };
     return true;
 }
-module.exports = { screens, broker, installDisplay };
+module.exports = { systemPicker, screens, broker, installDisplay };

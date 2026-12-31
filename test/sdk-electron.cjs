@@ -268,7 +268,7 @@ module.exports = async (win,view) => {
     console.log('WINDOW_RELEASE_OK');
 };
 module.exports.fixture = {
-    capture:{...require('electron'),...require('./canvas-display.cjs')(()=>{},()=>scenario.cancel ? 0 : 1,()=>scenario.displayError)},
+    capture:{...require('electron'),...require('./canvas-display.cjs')(()=>{},()=>scenario.cancel ? 0 : 1,()=>scenario.displayError,process.env.XDG_SESSION_TYPE==='wayland')},
     info:()=>({available:true,scope:'离线模拟，已排除会议回放'}),
     guestPost:async(url,signal,body)=>{
         if (url.searchParams.has('token') || / token="/.test(body.toString())) {

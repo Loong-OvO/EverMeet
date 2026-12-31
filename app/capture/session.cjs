@@ -29,9 +29,9 @@ function guestAddress(target, options, adapter = require('../bridge.cjs').guestA
 }
 
 function label(options) {
-    if (options.tone) return '整屏和诊断音';
+    if (options.tone) return '画面和诊断音';
     if (!options.video) return '仅系统声音';
-    return options.systemAudio ? '整屏和系统声音' : '仅整屏';
+    return options.systemAudio ? '画面和系统声音' : '仅画面';
 }
 
 // The host knows what it is capturing. Only the meeting bridge knows

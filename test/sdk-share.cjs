@@ -44,6 +44,12 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     const wc = view(), tap = id=>click(id,wc);
     assert.equal(await page("client.share('start',{independent:false,systemAudio:true})"),false);
     await tap('shareButton');
+    const portal = process.env.XDG_SESSION_TYPE==='wayland';
+    assert.equal(await page("$('picture').options[0].textContent"),portal?'由系统选择':'整屏');
+    if (portal) {
+        assert.ok(await page("$('scope').textContent.includes('系统窗口')"));
+        scenario.displayError='missing';
+    }
     await shot('create');
     await tap('independent');
     await shot('ordinary');
@@ -52,6 +58,7 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     await shot('capturing');
     await tap('stopShare');
     await wait(()=>page("!conference.getLocalTracks().length"),'release');
+    scenario.displayError=undefined;
     console.log('SCREEN_OK');
     await tap('audio');
     await wait(()=>page("local.has('audio')"),'mic');
@@ -197,7 +204,10 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
     await tap('shareStart');
     await wait(()=>page("!media.active && !!$('shareError').textContent"),'picker denial');
     scenario.cancel = false;
-    for (const [mode,label] of [['reader','无法读取'],['window','整屏']]) {
+    const cases = [['reader','无法读取'],['denied','未放行'],['ended','停止输出']];
+    if (portal) cases.push(['extra','单一视频轨'],['cancel','未选择画面'],['multiple','唯一']);
+    else cases.push(['window','整屏']);
+    for (const [mode,label] of cases) {
         scenario.displayError = mode;
         await tap('shareStart');
         await wait(()=>page("!media.active && $('shareError').textContent.includes('"+label+"')"),'source after selection');
@@ -205,7 +215,7 @@ module.exports = async function({win,view,js,page,wait,click,shot,size,scenario}
         await shot('portal-'+mode);
     }
     scenario.displayError = undefined;
-    console.log('POST_PICKER_OK');
+    console.log(portal?'PORTAL_FIXTURE_OK':'POST_PICKER_OK');
     await tap('shareStart');
     await wait(()=>page("media.active && !!$('screenStats').textContent"),'regular restart');
     await page('conference.eventEmitter.emit(sdk.events.conference.CONNECTION_INTERRUPTED);void 0');
