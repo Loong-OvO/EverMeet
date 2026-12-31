@@ -1,6 +1,7 @@
 // Runs inside the unprivileged conference page. No Electron bindings.
-function attach(preferred, createMedia) {
+function attach(preferred, createMedia, createMeetingStats, createNetwork) {
     const media = createMedia();
+    const meeting = createMeetingStats(createNetwork);
     const devices = navigator.mediaDevices;
     if (preferred.audioinput || preferred.videoinput) {
         const acquire = devices.getUserMedia.bind(devices);
@@ -76,7 +77,13 @@ function attach(preferred, createMedia) {
             try { unbind(); } catch { /* The next state read will invalidate the guest. */ }
             media.reset();
         }
-        for (const event of ['failed','left','kicked','connectionInterrupted','suspendDetected']) {
+        for (const event of ['left','kicked']) {
+            listen(room, 'conference.' + event, () => {
+                active.ended = true;
+                lost();
+            });
+        }
+        for (const event of ['failed','connectionInterrupted','suspendDetected']) {
             listen(room, 'conference.' + event, lost);
         }
         for (const event of ['connectionDisconnected','connectionFailed']) {
@@ -114,8 +121,11 @@ function attach(preferred, createMedia) {
         if (role === 'owner') media.tick(room, room.getParticipants(), {}, peer);
     }
     function offline() {
+        const room = current();
+        const meetingStats = meeting.offline(room,session?.ended,
+            Boolean(session?.lost || room?.isConnectionInterrupted?.()));
         reset();
-        return { joined:false };
+        return { joined:false, meetingStats };
     }
     const list = async () => (await devices.enumerateDevices()).map(d => ({
         kind: d.kind, id: d.deviceId, label: d.label
@@ -132,6 +142,7 @@ function attach(preferred, createMedia) {
         if (!session) start(room, id);
         const active = session;
         if (command === 'state') {
+            meeting.enter(room);
             if (!active.applied) {
                 active.applied = true;
                 if (data?.audiooutput) sink = (await list().catch(() => [])).find(d =>
@@ -143,7 +154,7 @@ function attach(preferred, createMedia) {
                 }
             }
             const tracks = room.getParticipants().flatMap(p => p.getTracks().map(track => ({ id:p.getId(), track })));
-            const stats = await media.stats(room, tracks).catch(() => []);
+            const reading = await meeting.read(room,tracks,media.stats).catch(() => ({ stats:[] }));
             if (session !== active) return { joined:false };
             if (active.lost || current() !== room || !room.isJoined() || room.myUserId() !== id
                 || room.isConnectionInterrupted?.()) return offline();
@@ -160,7 +171,8 @@ function attach(preferred, createMedia) {
             }
             const local = media.local(room, active.role === 'guest');
             return {
-                ...local, stats, joined:true, id, bindingConfirmed:Boolean(active.confirmed),
+                ...local, stats:reading.stats, meetingStats:meeting.joined(room,local,reading),
+                joined:true, id, bindingConfirmed:Boolean(active.confirmed),
                 transport:room.getActivePeerConnection?.() && typeof room.isP2PActive === 'function'
                     ? room.isP2PActive() ? 'P2P' : 'JVB' : undefined,
                 mic: !client.isLocalAudioMuted(), camera: !client.isLocalVideoMuted(),
@@ -227,7 +239,12 @@ function attach(preferred, createMedia) {
         }
     };
 }
-module.exports = attach;
+// Keep the host's existing two-argument install and inject only local functions.
+const createMeetingStats = require('./meeting-stats.cjs');
+const createNetwork = require('./meeting-network.cjs');
+module.exports = (preferred, media) => attach(preferred, media, createMeetingStats, createNetwork);
+module.exports.toString = () =>
+    `(preferred, media) => (${attach})(preferred, media, ${createMeetingStats}, ${createNetwork})`;
 
 // For the host before navigation. LJM's startSilent disables RTP in both directions.
 // Keep the guest WebContents muted and deny microphone/camera independently.
