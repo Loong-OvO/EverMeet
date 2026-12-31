@@ -439,6 +439,7 @@ app.whenReady().then(async () => {
         width: 1000, height: 795, minWidth: 400, minHeight: 490, autoHideMenuBar: true,
         webPreferences: { ...sandbox, preload: path.join(__dirname, 'preload.cjs') }
     });
+    const record = require('./diagnostics/main.cjs')(panel);
     panel.removeMenu();
     hotkeys.listen(panel.webContents);
     function fullscreen(enabled) {
@@ -488,7 +489,9 @@ app.whenReady().then(async () => {
             return state('请在会议页登录或以访客身份加入。');
         }
         sendSdk({origin:target.origin,login:target.mode === 'host'});
+        if (target.mode === 'host') record('login','BEGIN');
         sdk = sdkHost.open(panel,target,sites,notice=>{
+            record('release','END');
             sdk = undefined;
             sendSdk({notice});
         },fixture);

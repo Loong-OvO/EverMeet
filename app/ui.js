@@ -606,6 +606,7 @@ window.addEventListener('keydown', event => {
         event.preventDefault();
         return api.fullscreen(!full);
     }
+    if ($('diagnostics').open) return;
     if (event.key === 'Escape') {
         if (!active && !$('setup').hidden) prepare(false);
         else if (popup) showPopup(null,true);

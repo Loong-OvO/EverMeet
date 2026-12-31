@@ -1,0 +1,114 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { create, limit, trusted } = require('../app/diagnostics/store.cjs');
+
+function setup(t) {
+    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'plus-diag-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const open = (version='1.0.0-preview.2',build) => create(dir,version,'linux',build);
+    open.file = path.join(dir,'diagnostics.json');
+    return open;
+}
+
+test('channel defaults follow build metadata, explicit choices survive restart',t=>{
+    const open = setup(t);
+    assert.equal(open('1.0.0','ci').action('view').enabled,true);
+    const preview = open();
+    assert.equal(preview.action('view').rows[0].code,'LINUX');
+    const stable = open('1.0.0');
+    assert.deepEqual(stable.action('view').rows,[]);
+    stable.record('xmpp','DENIED');
+    assert.equal(stable.action('export').report,undefined);
+    assert.equal(stable.action('enable').enabled,true);
+    assert.equal(open('1.0.1').action('view').enabled,true);
+    const off = open().action('disable');
+    assert.equal(off.enabled,false);
+    assert.deepEqual(off.rows,[]);
+    assert.equal(open('2.0.0-preview.1').action('view').enabled,false);
+    assert.equal(open('2.0.0').action('view').enabled,false);
+});
+
+test('no reflection or implicit conversion, including on reload and export',t=>{
+    const open = setup(t);
+    const log = open();
+    const sample = 'SYNTHETIC_PRIVATE';
+    const attack = new Proxy({}, {get(){throw Error(sample);}});
+    for (const input of [sample,'<script>', 'Cookie: '+sample, 'eyJ.fake.fake',attack,Symbol(),null,[],Error(sample)]) {
+        log.record(input,'DENIED');
+        log.record('xmpp',input);
+    }
+    log.record('xmpp','DENIED',attack);
+    const state = open().action('export');
+    assert.equal(state.rows.at(1).code,'DENIED');
+    assert.equal(state.rows.at(2).code,'UNKNOWN');
+    assert.doesNotMatch(state.report,/SYNTHETIC|script|Cookie|eyJ/);
+    assert.equal(state.rows.length,21);
+    assert.doesNotMatch(fs.readFileSync(open.file,'utf8'),/SYNTHETIC|script|Cookie|eyJ/);
+    assert.equal(state.rows[0].version,'1.0.0-preview.2');
+    assert.ok(state.report.includes('DENIED'));
+    assert.equal(log.action(attack),null);
+});
+
+test('bounded history, disable blocks access and recording, clear also works while off',t=>{
+    const open = setup(t);
+    const log = open();
+    for (let i=0;i<limit+10;i++) log.record('media','MIC_ON');
+    assert.equal(log.action('view').rows.length,limit);
+    assert.ok(log.action('view').rows.every(row=>row.code==='MIC_ON'));
+    log.action('disable');
+    log.record('callback','INVALID');
+    assert.deepEqual(log.action('export').rows,[]);
+    assert.equal(log.action('enable').rows.length,limit);
+    assert.equal(log.action('view').rows.at(-2).code,'MIC_ON');
+    log.action('disable');
+    log.action('clear');
+    assert.equal(open().action('enable').rows.length,1);
+    assert.equal(log.action('clear').rows.length,0);
+});
+
+test('only the actual home main frame may invoke diagnostics',()=>{
+    const mainFrame = {url:'file:///index.html'};
+    const sender = {mainFrame};
+    const panel = {webContents:sender,isDestroyed:()=>false};
+    const allowed = (wc,frame)=>trusted(panel,{sender:wc,senderFrame:frame},mainFrame.url);
+    assert.ok(allowed(sender,mainFrame));
+    assert.ok(!allowed({},mainFrame));
+    assert.ok(!allowed(sender,{...mainFrame}));
+    assert.ok(!trusted(panel,{sender,senderFrame:mainFrame},'file:///other.html'));
+    assert.ok(!allowed(sender,null));
+});
+
+test('untrusted history is reconstructed, malformed and oversized files fail closed',t=>{
+    const open = setup(t);
+    const extra = 'SYNTHETIC_PRIVATE';
+    const events = [
+        [1,'start','WIN',extra,extra], [2,'xmpp','AUTH',extra],
+        [3,'__proto__','OK'], [4,'sdk','constructor'], [extra,'media','OK'],
+        [5,extra,'OK'], [6,'connect',extra], [7,['login'],'OK'], [8,'room',['OK']]
+    ];
+    fs.writeFileSync(open.file,JSON.stringify({events, preference:'auto',extra}));
+    const state = open().action('export');
+    assert.equal(state.rows.length,3);
+    assert.doesNotMatch(state.report,/SYNTHETIC/);
+    assert.doesNotMatch(fs.readFileSync(open.file,'utf8'),/SYNTHETIC/);
+    for (const bad of ['{',' '.repeat(65537)]) {
+        fs.writeFileSync(open.file,bad);
+        const log = open();
+        assert.deepEqual(log.action('export'),{enabled:false,fault:true,rows:[]});
+        assert.equal(log.action('clear').fault,false);
+        assert.equal(open().action('view').enabled,false);
+    }
+});
+
+test('storage errors never propagate to meeting code or disclose paths',t=>{
+    const open = setup(t);
+    const log = open();
+    fs.unlinkSync(open.file);
+    fs.mkdirSync(open.file);
+    log.record('xmpp','AUTH');
+    assert.equal(log.action('view').fault,true);
+    assert.deepEqual(log.action('disable'),{enabled:false,fault:true,rows:[]});
+    assert.ok(fs.statSync(open.file).isDirectory());
+});
