@@ -171,6 +171,7 @@ $('platform').textContent = navigator.platform.startsWith('Win')
 navigator.mediaDevices.ondevicechange = () => { if (!$('setup').hidden) refreshLocal(); };
 
 function prepare(show) {
+    api.preview(show);
     $('lobby').classList.toggle('preparing', show);
     $('prepare').hidden = show;
     $('setup').hidden = $('back').hidden = !show;

@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('meeting', {
     open: (url, name, devices) => ipcRenderer.send('join', url, name, devices),
+    preview: enabled => ipcRenderer.send('preview',enabled),
     trust: allow => ipcRenderer.send('trust',allow),
     cancel: () => ipcRenderer.send('cancel-sdk'),
     sites: origin => ipcRenderer.send('sites',origin),

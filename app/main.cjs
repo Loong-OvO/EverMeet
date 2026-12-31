@@ -465,9 +465,14 @@ app.whenReady().then(async () => {
     panel.on('close', leave);
 
     panel.on('closed', () => { if (!rehearsal) app.quit(); });
+    let previewing = false;
+    const previewAllowed = sender => previewing && !panel.isDestroyed() && sender === panel.webContents
+        && !primary && !sdk && !pendingTrust && sender.getURL() === pathToFileURL(home).href;
+    bind('preview',show=>{ previewing = show === true && !primary && !sdk && !pendingTrust; });
+    panel.webContents.on('did-start-navigation',()=>{ previewing = false; });
+    session.defaultSession.setPermissionCheckHandler((sender,perm)=>perm === 'media' && previewAllowed(sender));
     session.defaultSession.setPermissionRequestHandler((sender, perm, done, details) => {
-        done(sender === panel.webContents && !primary && !sdk && !pendingTrust && sender.getURL() === pathToFileURL(home).href
-            && canCapture(false, perm, details));
+        done(previewAllowed(sender) && canCapture(false,perm,details));
     });
     bind('layout', next => controls?.layout(next));
     sites = trustedSites(path.join(app.getPath('userData'),'trusted-sites.json'));

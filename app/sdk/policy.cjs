@@ -59,7 +59,7 @@ function authorization(target) {
     start.searchParams.set('state',JSON.stringify({room:name}));
     start.searchParams.set('room',name);
     const callback = target.origin + '/jitsi-openid/callback';
-    let state, phase = 'start', issuer;
+    let state, phase = 'start', issuer, returnUrl;
     const one = (url,key) => url.searchParams.getAll(key).length === 1 && url.searchParams.get(key);
     function secure(value) {
         const u = new URL(value);
@@ -83,6 +83,7 @@ function authorization(target) {
             if (phase !== 'login') return false;
             if (url.origin + url.pathname === callback) {
                 if (one(url,'state') !== state || !one(url,'code') || url.searchParams.has('error')) return false;
+                returnUrl = url.href;
                 phase = 'callback';
                 return true;
             }
@@ -90,12 +91,11 @@ function authorization(target) {
         },
         finish(source,location) {
             const request = secure(source);
-            if (phase !== 'callback' || request.origin+request.pathname !== callback || one(request,'state') !== state
-                || !one(request,'code')) throw Error('Unexpected callback');
+            if (phase !== 'callback' || request.href !== returnUrl) throw Error('Unexpected callback');
             phase = 'done';
             const url = new URL(location);
             const token = one(url,'jwt');
-            if (url.origin !== target.origin || url.username || url.password || decodeURIComponent(url.pathname) !== '/'+name
+            if (url.protocol !== 'https:' || url.origin !== target.origin || url.username || url.password || decodeURIComponent(url.pathname) !== '/'+name
                 || [...url.searchParams].length !== 1 || (url.hash && url.hash !== '#config.prejoinConfig.enabled=false')
                 || !token || token.length > 16384 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) throw Error('Invalid grant');
             // Shape and routing checks only. The meeting server verifies the signature and role.

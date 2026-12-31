@@ -52,6 +52,7 @@ test('bridge redirect is one shot, scoped to the original HTTPS callback, login 
     const gate = started();
     assert.throws(()=>gate.finish(callback,grant()));
     assert.ok(gate.allow(callback));
+    assert.throws(()=>gate.finish(callback.replace('code=fixture','code=other'),grant()));
     const valid = grant();
     assert.equal(gate.finish(callback,valid),new URL(valid).searchParams.get('jwt'));
     assert.throws(()=>gate.finish(callback,grant()));

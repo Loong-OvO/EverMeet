@@ -58,7 +58,19 @@ module.exports = async (win,view) => {
         return;
     }
     await shot('01-home');
+    assert.ok(await js("navigator.mediaDevices.getUserMedia({video:true}).then(s=>{s.getTracks().forEach(t=>t.stop());return false},()=>true)"));
+    await click('prepare');
+    await click('micTest');
+    await click('camTest');
+    await wait(()=>js("!!streams.audio && !!streams.video && $('preview').videoWidth>0 && $('audioinput').options.length>1"),'preview');
+    await js("window.previewAudio=streams.audio.getTracks()[0];$('audioinput').focus()");
+    await key(host,'End');
+    await wait(()=>js("previewAudio.readyState==='ended' && !!streams.audio"),'preview switch');
+    await js("window.previews=[...streams.audio.getTracks(),...streams.video.getTracks()];void 0");
+    await shot('01-preview');
     await click('joinNow');
+    assert.ok(await js("previews.every(t=>t.readyState==='ended')"));
+    console.log('PREVIEW_RELEASE_OK');
     await shot('02-trust');
     assert.equal(await js("$('trustSite').textContent"),'https://meet.invalid');
     await click('deny');
@@ -73,6 +85,7 @@ module.exports = async (win,view) => {
     assert.ok(await js("$('trust').open"));
     await click('trustClose');
     await click('joinGuest');
+    const selectedMic = await js("$('audioinput').selectedOptions[0].text");
     await click('joinNow');
     await shot('04-trust-narrow');
     await click('trustNow');
@@ -90,6 +103,7 @@ module.exports = async (win,view) => {
     await delay(600);
     const awaitPage = expr=>wait(()=>page(expr),expr);
     await awaitPage("local.size===2 && conference.getLocalTracks().length===2");
+    assert.equal(await page("local.get('audio').track.getTrack().label"),selectedMic);
     console.log('SDK_TRACKS_OK');
     await shot('05-tracks');
     await click('settings',view());
@@ -114,9 +128,9 @@ module.exports = async (win,view) => {
         const hasSecond = await page("$('"+kind+"input').options.length > 1");
         assert.ok(hasSecond,'fake device missing');
         await page("window.previous=local.get('"+kind+"').track.getTrack();$('"+kind+"input').focus()");
-        await key(view(),'End');
+        await key(view(),await page("$('"+kind+"input').selectedIndex > 0") ? 'Home' : 'End');
         await awaitPage("previous.readyState==='ended' && local.has('"+kind+"')");
-        assert.ok(await page("local.get('"+kind+"').track.getTrack().getSettings().deviceId === $('"+kind+"input').value"));
+        assert.ok(await page("!$('"+kind+"input').value || local.get('"+kind+"').track.getTrack().getSettings().deviceId === $('"+kind+"input').value"));
         console.log('SWITCH_OK',kind);
     }
     await click('dismiss',view());

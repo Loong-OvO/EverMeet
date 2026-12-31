@@ -12,8 +12,8 @@ video { width:100%; height:100%; position:absolute; object-fit:contain; backgrou
 .name { position:absolute; bottom:8px; left:8px; max-width:calc(100% - 16px); padding:3px 8px; background:#141414ce; border-radius:4px }
 nav { align-self:center; margin:2px 0 10px; background:#141414ed; border-radius:8px; padding:6px }
 nav button { padding:10px; height:44px; min-width:44px }
-nav button[aria-pressed=false] { background:#fff; color:#141414 }
-nav button[aria-pressed=false] img { filter:none }
+nav button:not(#pin)[aria-pressed=false] { background:#fff; color:#141414 }
+nav button:not(#pin)[aria-pressed=false] img { filter:none }
 img { filter:invert(1); width:22px; height:22px }
 #notice { padding:8px 12px; background:#43242a; margin:0 8px 6px; border-radius:6px }
 label { margin:12px 0 }

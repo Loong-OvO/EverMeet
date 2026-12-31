@@ -146,7 +146,7 @@ async function toggle(kind,replace=false) {
         track = undefined;
         await devices();
     } catch {
-        report((kind === 'audio' ? '麦克风' : '摄像头')+'不可用，请检查设备是否被占用及系统授权后重试。');
+        report((kind === 'audio' ? '麦克风' : '摄像头')+'不可用，请检查设备和系统授权后重试。');
     } finally {
         if (track) await discard(track);
         busy.delete(kind);
@@ -186,6 +186,7 @@ function enter(room) {
         if (closed || joined) return;
         joined = true;
         document.body.classList.add('joined');
+        reveal();
         client.state('joined');
         role();
         for (const kind of ['audio','video']) render(kind);

@@ -46,6 +46,7 @@ function request(url,signal,body) {
 function transport(target,name,signal,send=request) {
     const endpoint = new URL('/http-bind',target.origin);
     endpoint.searchParams.set('room',name.toLowerCase());
+    signal.addEventListener('abort',()=>endpoint.searchParams.delete('token'),{once:true});
     return {
         authorize(token) { endpoint.searchParams.set('token',token); },
         async post(body) {
@@ -108,7 +109,10 @@ function open(panel,target,sites,done,fixture) {
         const wc = view.webContents, session = wc.session;
         const requested = new Set();
         const trusted = frame => current() && !wc.isDestroyed() && frame === wc.mainFrame && frame.url === entry;
-        session.setPermissionCheckHandler((sender,p,origin)=>sender === wc && p === 'media' && ready && trusted(wc.mainFrame) && [local,local+'/'].includes(origin));
+        // Chromium checks for media permission to enumerate device labels.
+        // A capture still requires a one-use request of the matching kind.
+        session.setPermissionCheckHandler((sender,p,origin)=>sender === wc && p === 'media'
+            && ready && trusted(wc.mainFrame) && [local,local+'/'].includes(origin));
         session.setPermissionRequestHandler((sender,permission,accept,details) => {
             const allowed = sender === wc && trusted(wc.mainFrame) && ready && canCapture(false,permission,details)
                 && [local,local+'/'].includes(details.securityOrigin)

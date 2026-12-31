@@ -16,6 +16,9 @@ module.exports = function login(parent,target,signal,fixture) {
     session.setDevicePermissionHandler(() => false);
     session.on('will-download', e => e.preventDefault());
     wc.setWindowOpenHandler(() => ({ action:'deny' }));
+    wc.on('will-frame-navigate',event=>{
+        if (!event.isMainFrame || !event.url.startsWith('https://')) event.preventDefault();
+    });
     wc.on('page-title-updated',e => e.preventDefault());
     return new Promise((resolve,reject) => {
         let settled = false;
@@ -52,7 +55,8 @@ module.exports = function login(parent,target,signal,fixture) {
                 allow = !settled && details.webContentsId === wc.id
                     && (main ? gate.allow(details.url) : gate.phase === 'login'
                         && ['https:','data:','blob:'].includes(url.protocol)
-                        && !url.searchParams.has('jwt')
+                        && !url.searchParams.has('jwt') && !url.username && !url.password
+                        && details.resourceType !== 'subFrame'
                         && !(url.origin === target.origin && url.pathname.startsWith('/jitsi-openid/')));
             } catch { /* deny */ }
             done({cancel:!allow});
