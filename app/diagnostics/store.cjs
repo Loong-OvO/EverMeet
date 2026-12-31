@@ -3,6 +3,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
 const {errors} = require('../sdk/status.cjs');
+const {detail}=require('./messages.cjs');
 const limit = 300;
 const stages = {
     config:'会议配置', wait:'等待主持人', joined:'已入会', closed:'会话',
@@ -15,6 +16,7 @@ const stages = {
     ending:'结束原因', main:'主进程', helper:'辅助程序'
 };
 const codes = {
+    NATIVE:['进程排除采集'],NATIVE_ERROR:['原生音频异常'],STOP_REASON:['停止共享原因'],INBOUND:['入站统计'],
     INVALID_STATE:['InvalidStateError','检查采集轨是否已停止'], UNSUPPORTED:['NotSupportedError'],
     OPERATION:['OperationError'], SIGNATURE:['TypeError'], TRACK_SCOPE:['InvalidAccessError'],
     STALE:['过期请求已丢弃'], WAIT_CHANNEL:['发送未就绪','检查转发服务和网络'],
@@ -84,13 +86,13 @@ const sanitizedMeta = (meta={})=>{
     return {build:ci?'ci':'local',sha,channel,time};
 };
 const validVersion = value => typeof value === 'string' && versionPattern.test(value);
-function describe([time,stage,code,version,component,session,role,end,location]) {
+function describe([time,stage,code,version,component,session,role,end,location,message,attempt]) {
     const [status,tip] = codes[code];
-    const level = ['UNKNOWN','FAILED','CRASH','JS_ERROR','UNHANDLED','PAGE_ERROR','SDK_ERROR','DENIED','AUTH','EXPIRED','PICKER_FAILED','BOSH_DENIED','NO_TRACK','KICKED'].includes(code)
+    const level = ['NATIVE_ERROR','UNKNOWN','FAILED','CRASH','JS_ERROR','UNHANDLED','PAGE_ERROR','SDK_ERROR','DENIED','AUTH','EXPIRED','PICKER_FAILED','BOSH_DENIED','NO_TRACK','KICKED'].includes(code)
         ? 'error' : ['NETWORK','TRANSIENT','HALTED','INTERRUPTED','PAGE_WARN','HUNG','ISOLATION','NO_SOURCE','PROXY','NO_PROGRESS','AUDIO_LOST'].includes(code)
-            ? 'warn' : ['console','portal','bridge','rtc'].includes(stage)?'debug':'info';
+            ? 'warn' : ['console','portal','bridge','rtc','helper'].includes(stage)?'debug':'info';
     return { time, stage:stages[stage], code, status, tip, version, component, session, role,
-        level, endReason:end || undefined, stack:location || undefined };
+        level, message:message||undefined,attempt:attempt||undefined, endReason:end || undefined, stack:location || undefined };
 }
 
 // Decode a previous installation's file through the same allowlist. Never
@@ -104,10 +106,13 @@ function fields(component,session,role,end,location) {
         typeof location==='string' && /^(?:renderer|share|call|host|rtc|capture|main|sdk|pipewire|preload|vendor):[1-9]\d{0,5}$/.test(location)?location:null
     ];
 }
+function extra(stage,message,attempt){
+    return [detail(stage,message),Number.isSafeInteger(attempt)&&attempt>0&&attempt<=999999?attempt:0];
+}
 function restore(file) {
     const stat = fs.lstatSync(file,{throwIfNoEntry:false});
     if (!stat) return { preference:'auto', events:[] };
-    if (!stat.isFile() || stat.size > 65536) throw Error();
+    if (!stat.isFile() || stat.size > 262144) throw Error();
     const { preference, events } = JSON.parse(fs.readFileSync(file,'utf8'));
     if (!['auto','off','preview','stable'].includes(preference) || !Array.isArray(events)) throw Error();
     const safe = [];
@@ -117,7 +122,7 @@ function restore(file) {
         if (!Number.isSafeInteger(time) || time < 0 || time > 4102444800000
             || typeof stage !== 'string' || !Object.hasOwn(stages,stage)
             || typeof code !== 'string' || !Object.hasOwn(codes,code)) continue;
-        safe.push([time,stage,code,stage === 'start' && validVersion(version) ? version : null,...fields(...entry.slice(4,9))]);
+        safe.push([time,stage,code,stage === 'start' && validVersion(version) ? version : null,...fields(...entry.slice(4,9)),...extra(stage,entry[9],entry[10])]);
     }
     return { preference, events:safe };
 }
@@ -150,7 +155,7 @@ function create(directory,version,platform,build,meta={},write=null) {
             return false;
         }
     }
-    function record(stage,code,component,session,role,end,location) {
+    function record(stage,code,component,session,role,end,location,message,attempt) {
         if (!enabled || writing) return;
         if (typeof stage !== 'string' || !Object.hasOwn(stages,stage)) stage = 'exception';
         if (typeof code !== 'string' || !Object.hasOwn(codes,code) || stage === 'exception') code = 'UNKNOWN';
@@ -163,7 +168,7 @@ function create(directory,version,platform,build,meta={},write=null) {
             } else bucket.set(key,{time:now,count:1});
         }
         const entry = [now,stage,code,stage === 'start' && validVersion(version) ? version : null,
-            ...fields(component,session,role,end,location)];
+            ...fields(component,session,role,end,location),...extra(stage,message,attempt)];
         writing = true;
         try {
             save({preference:data.preference,events:[...data.events,entry].slice(-limit)});

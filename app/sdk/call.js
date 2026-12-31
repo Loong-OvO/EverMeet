@@ -375,7 +375,7 @@ function disconnect(hard=false) {
     if (!joined || staged) return finish(joined ? 'LOST':'CONNECT');
     if (!interrupted) {
         client.trace('ice',hard?'TERMINAL':'INTERRUPTED');
-        media?.stop('连接中断，共享已停止。');
+        media?.stop('连接中断，共享已停止。','network interrupted');
         client.state('NETWORK');
         interrupted = setTimeout(()=>retryCall(false),20000);
         mediaEpoch++;

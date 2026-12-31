@@ -41,4 +41,27 @@ test('Windows builds an x64 helper and checks the capture ABI without opening a 
         assert.equal(result.status,0,result.stderr);
         assert.equal(result.stdout.trim(),'PLUS_WASAPI_X64_OK');
         assert.equal(spawnSync(helper, ['0']).status,2);
+        const failure=spawnSync(helper,['--check-failure'],{encoding:'utf8',timeout:10000,windowsHide:true});
+        assert.equal(failure.status,1);
+        assert.equal(failure.stdout,'');
+        assert.equal(failure.stderr.trim(),'WASAPI CHECK HRESULT=0x88890008');
     });
+
+test('split helper errors retain only stage + HRESULT, never stderr or pre-handshake bytes',()=>{
+    {
+        const child={stdout:new PassThrough(),stderr:new PassThrough()};
+        const events=[];
+        let ready=false,pcm=false;
+        windows({launch:()=>child,ready:()=>{ready=true;},fail:()=>assert.fail(),
+            input:()=>()=>{pcm=true;},trace:(code,message)=>events.push({code,message})});
+        child.stderr.write('WASAPI EXCLUDE_TREE\r\nWASAPI ACTIV');
+        child.stderr.write('ATION HRESULT=0x88890008\r\nWASAPI CLIENT https://private.invalid\n');
+        child.stderr.write('WASAPI '+'X'.repeat(500)+'WASAPI START\n');
+        child.stdout.write('PLUS-S16');
+        assert.ok(!ready&&!pcm);
+        assert.deepEqual(events.slice(-2),[
+            {code:'NATIVE',message:'WASAPI EXCLUDE_TREE'},
+            {code:'NATIVE_ERROR',message:'WASAPI ACTIVATION HRESULT=0x88890008'}
+        ]);
+    }
+});

@@ -8,11 +8,12 @@ const sender = require('../capture/sender.cjs');
 const {bindings} = require('../control.cjs');
 
 // Only bundled, origin-independent helpers are served to the SDK main frame.
-const library = [installDisplay,sender,bindings].map(fn=>fn.toString()).join('\n');
+const {receiveGuard}=require('../capture/receive.cjs');
+const library = [installDisplay,sender,bindings,receiveGuard].map(fn=>fn.toString()).join('\n');
 function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,signal,log=()=>{}}) {
     const electron = require('electron');
     const devices = fixture ? fixture.capture : electron;
-    let current;
+    let current, attempt=0;
     const notify = (action,data)=>{
         if (!signal.aborted && !wc.isDestroyed() && trusted(wc.mainFrame)) wc.send('sdk-view',action,data);
     };
@@ -76,7 +77,7 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
             if (options.systemAudio && !(fixture ? fixture.info() : capability()).available) return false;
             const abort = new AbortController();
             const id = randomUUID();
-            current = {id,options,abort};
+            current = {id,options,abort,attempt:++attempt};
             if (data.independent) {
                 current.pipe = transport(target,name,abort.signal,fixture?.guestPost);
                 current.pipe.restrictGuest(domains);
@@ -97,7 +98,7 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
         const share = current;
         share.audio = systemSession({wc,win:panel,origin:local,site:target.origin,
             valid:()=>valid() && current === share, channelId:share.id,
-            trace:code=>log('sound',code),
+            trace:(code,message)=>log(code.startsWith('NATIVE')?'helper':'sound',code,null,message,share.attempt),
             failed:message=>loseSound(share,message)},devices,fixture?.pcm);
         return true;
     });

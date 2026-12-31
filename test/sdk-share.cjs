@@ -185,12 +185,44 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     assert.ok(await page("aux.getLocalTracks().length===1 && aux.getLocalTracks()[0].getType()==='audio'"));
     await tap('stopShare');
     await wait(()=>page("!media.active && !aux.getLocalTracks().length && local.size===1"),'stop guest');
+    // Model helper failure before PCM and a short burst before the JVB
+    // subscription takes effect. No Windows service or external bridge.
+    scenario.nativeDelay=portal?255:71;
+    const offset=scenario.states.length;
+    await tap('shareButton');
+    await tap('shareStart');
+    await wait(()=>page("media.active && !!$('screenStats').textContent && $('sendSound').hidden"),'video fallback');
+    await page(`(()=>{
+        const pc={getTransceivers:()=>[],getStats:async()=>[{type:'inbound-rtp',kind:'audio',id:'initial',bytesReceived:512}]};
+        aux.getActivePeerConnection=()=>({peerconnection:pc});
+        setTimeout(()=>{
+            const rtc=aux.rtc, old=rtc._channel;
+            rtc._channel={isOpen:()=>true,sendReceiverAudioSubscriptionMessage(){},sendReceiverVideoConstraintsMessage(){}};
+            try {aux.eventEmitter.emit(sdk.events.conference.DATA_CHANNEL_OPENED);}
+            finally {rtc._channel=old;}
+        },${portal?393:429});
+    })()`);
+    await wait(()=>scenario.states.slice(offset).some(e=>e.message?.startsWith('JVB idle')),'settled baseline');
+    assert.ok(await page("media.active && !aux.getLocalTracks().some(t=>t.getType()==='audio') && local.has('audio')"));
+    for(const code of ['NATIVE_ERROR','ISOLATION','DROP_ONLY','APPLIED','SHARE_ON']){
+        assert.ok(scenario.states.slice(offset).some(e=>e.code===code),code);
+    }
+    await tap('stopShare');
+    scenario.nativeDelay=0;
+    console.log('HELPER_FALLBACK_FIXTURE_OK');
     await tap('shareButton');
     await page("$('sound').value='';$('sound').dispatchEvent(new Event('change'))");
     assert.ok(await page("$('soundLink').hidden"));
     await tap('shareStart');
     await wait(()=>page("media.active && !!$('screenStats').textContent"),'screen only');
-    await page("aux.getActivePeerConnection=()=>({peerconnection:{getStats:async()=>[{type:'inbound-rtp',bytesReceived:42}]}});void 0");
+    await page(`(()=>{
+        let n=42;
+        const pc={getTransceivers:()=>[],getStats:async()=>[{type:'inbound-rtp',id:'demo',kind:'audio',bytesReceived:n+=window.forwarding?80:0}]};
+        aux.getActivePeerConnection=()=>({peerconnection:pc});
+    })()`);
+    await new Promise(done=>setTimeout(done,1650));
+    assert.ok(await page("media.active && !aux.isP2PEnabled()"));
+    await page("window.forwarding=true");
     await wait(()=>page("!media.active && $('shareError').textContent.includes('转发')"),'server ignored request');
     console.log('RECEIVE_GUARD_OK');
     await tap('shareStart');

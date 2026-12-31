@@ -15,7 +15,7 @@ contextBridge.exposeInMainWorld('client',{
     attempt:devices=>ipcRenderer.send('sdk-attempt',devices),
     handoff:fn=>ipcRenderer.on('sdk-handoff',(_,action,code)=>fn(action,code)),
     start:()=>ipcRenderer.invoke('sdk-start'),
-    trace:(stage,code)=>ipcRenderer.send('sdk-trace',stage,code),
+    trace:(stage,code,detail)=>ipcRenderer.send('sdk-trace',stage,code,detail),
     state:value=>ipcRenderer.send('sdk-state',value)
 });
 

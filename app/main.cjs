@@ -508,7 +508,7 @@ app.whenReady().then(async () => {
             sdk = undefined;
             sendSdk({notice,code});
         },fixture,event=>{
-            record(event.stage,event.code,event.component,event.session,event.role,event.end,event.frame);
+            record(event.stage,event.code,event.component,event.session,event.role,event.end,event.frame,event.message,event.attempt,event.level);
             fixture?.observe?.(event);
         });
     }

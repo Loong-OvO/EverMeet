@@ -90,7 +90,7 @@ function mediaControls(config) {
         if (selfShares.delete(id) && !disposed) {
             conference.setAudioSubscriptionMode({all:true,include:[],exclude:[...selfShares].map(key=>key+'-a0')});
         }
-        if (current?.guestId === id) stop('共享成员已离开。');
+        if (current?.guestId === id) stop('共享成员已离开。','participant left');
         queueMicrotask(regroup);
     });
     function adjust(node,value) {
@@ -204,7 +204,7 @@ function mediaControls(config) {
     client.shareEnded((id,message,kind)=>{
         if (current?.id!==id) return;
         if (kind==='audio') dropSound(current,message);
-        else stop(message);
+        else stop(message,'capture ended');
     });
     client.share('info').then(info=>{
         if (!info || disposed) return;
@@ -216,12 +216,14 @@ function mediaControls(config) {
     function guard(s) {
         if (current !== s || closed || !joined || interrupted) throw Error();
     }
-    function stop(message='') {
+    function stop(message='',reason) {
         const s = current;
         if (!s) return;
         current = undefined;
+        client.trace('share','STOP_REASON',reason || (closed?'session disposed':message?'share failure':'stop requested'));
         if (!message) $('sharing').close();
         clearInterval(s.timer);
+        clearTimeout(s.confirm);
         clearTimeout(s.timeout);
         s.reject?.(Error());
         s.port?.close();
@@ -242,7 +244,7 @@ function mediaControls(config) {
         refreshLogin();
     }
     function noReceive(room) {
-        client.trace('bridge','REQUESTED');
+        client.trace('bridge','REQUESTED','JVB lastN=0 maxHeight=0 audio.all=false');
         const video = {lastN:0,defaultConstraints:{maxHeight:0},constraints:{}};
         const audio = {all:false,include:[],exclude:[]};
         room.setLastN(0);
@@ -253,7 +255,7 @@ function mediaControls(config) {
         if (channel?.isOpen()) {
             channel.sendReceiverVideoConstraintsMessage(video);
             channel.sendReceiverAudioSubscriptionMessage(audio);
-            client.trace('bridge','APPLIED');
+            client.trace('bridge','APPLIED','JVB constraints sent');
         }
     }
     function guest(s) {
@@ -262,7 +264,7 @@ function mediaControls(config) {
             const fail = ()=>{
                 if (s!==current) return;
                 client.trace('guest','DISCONNECTED');
-                stop('共享成员连接中断，请重新开启。');
+                stop('共享成员连接中断，请重新开启。','guest disconnected');
             };
             const link = s.connection = new sdk.JitsiConnection(null,null,{
                 hosts:{...config.hosts},serviceUrl:location.origin+'/share-bind/'+s.id,enableWebsocketResume:false
@@ -284,7 +286,7 @@ function mediaControls(config) {
                         if ([errors.AUTHENTICATION_REQUIRED,errors.MEMBERS_ONLY_ERROR,errors.PASSWORD_REQUIRED,
                             errors.NOT_ALLOWED_ERROR,errors.CONFERENCE_ACCESS_DENIED].includes(reason) && typeof reason==='string') {
                             client.trace('guest','GUEST_AUTH');
-                            return stop('共享访客入会受限，可改用常规画面共享。');
+                            return stop('共享访客入会受限，可改用常规画面共享。','guest denied');
                         }
                         client.trace('guest','GUEST_REJECTED');
                         stop('共享成员未能入会，请稍后重试。');
@@ -292,7 +294,7 @@ function mediaControls(config) {
                     room.on(ev.KICKED,()=>{
                         if (current!==s) return;
                         client.trace('guest','GUEST_KICKED');
-                        stop('共享成员已被移出会议。');
+                        stop('共享成员已被移出会议。','guest kicked');
                     });
                     for (const key of [ev.CONFERENCE_LEFT,ev.CONNECTION_INTERRUPTED]) room.on(key,fail);
                     const suppress = ()=>{
@@ -300,6 +302,12 @@ function mediaControls(config) {
                         try { noReceive(room); } catch { fail(); }
                     };
                     for (const key of [ev.DATA_CHANNEL_OPENED,ev.CONNECTION_RESTORED]) room.on(key,suppress);
+                    room.on(ev.P2P_STATUS,()=>{
+                        if(s!==current)return;
+                        if(!room.isP2PActive())return suppress();
+                        client.trace('bridge','SHARE_P2P');
+                        stop('共享连接意外切换到直连，已停止共享。','guest P2P');
+                    });
                     room.on(ev.CONFERENCE_JOINED,()=>{
                         if (s!==current) return;
                         suppress();
@@ -410,25 +418,41 @@ function mediaControls(config) {
             const pc = s.room.getActivePeerConnection()?.peerconnection;
             if (s.guest && !s.bound()) {
                 client.trace('binding','BIND_LOST');
-                return stop('共享成员的绑定已失效，请重新开启。');
+                return stop('共享成员的绑定已失效，请重新开启。','binding lost');
             }
             if (s.guest && s.room.isP2PActive()) {
                 client.trace('bridge','SHARE_P2P');
-                return stop('共享连接意外切换到直连，已停止共享。');
+                return stop('共享连接意外切换到直连，已停止共享。','guest P2P');
             }
             const report = pc && await pc.getStats();
-            const output = await s.sample?.();
             if (s!==current) return;
+            if (pc!==s.room.getActivePeerConnection()?.peerconnection) {
+                client.trace('rtc','STALE');
+                return;
+            }
             const rows = [...(report?.values() || [])];
             if (!pc && !s.waitingForBridge) {
                 s.waitingForBridge = true;
                 client.trace('bridge','BRIDGE_WAIT');
             }
             if (s.guest && pc && !report) throw Error();
-            if (s.guest && rows.some(r=>r.type==='inbound-rtp' && r.bytesReceived>0)) {
-                client.trace('bridge','RECEIVING');
-                return stop('会议服务未停止向共享连接转发媒体，已停止共享。');
+            if (s.guest && pc) {
+                const {audio,video,baseline,other,action}=s.inbound(pc,rows);
+                if (action!==s.lastAction || action!=='idle') {
+                    client.trace('bridge','INBOUND','JVB '+action+' audio='+audio+' video='+video+' baseline='+baseline+' repair='+other);
+                    s.lastAction=action;
+                }
+                if (action==='invalid'||action==='receiving') {
+                    client.trace('bridge',action==='invalid'?'FAILED_STATS':'RECEIVING');
+                    return stop(action==='invalid'?'无法核实转发统计，已停止共享。':'会议服务未停止向共享连接转发媒体，已停止共享。',action==='invalid'?'unverified stats':'inbound media');
+                }
+                if (action==='verify') {
+                    clearTimeout(s.confirm);
+                    s.confirm=setTimeout(()=>stats(s),250);
+                }
             }
+            const output = await s.sample?.();
+            if (s!==current) return;
             for (const track of s.tracks) {
                 const raw = track.getTrack();
                 if (!raw || raw.readyState!=='live' || track.isMuted()) {
@@ -468,7 +492,7 @@ function mediaControls(config) {
                 }
             }
         } catch {
-            if (s===current && s.guest) stop('无法确认共享连接的接收状态，已停止共享。');
+            if (s===current && s.guest) stop('无法确认共享连接的接收状态，已停止共享。','unverified stats');
             else if (s===current) $('progress').textContent='暂时无法读取发送统计';
         }
         finally { s.reading = false; }
@@ -480,7 +504,7 @@ function mediaControls(config) {
             $('shareError').textContent = '请等待摄像头切换完成。';
             return;
         }
-        const s = current = {guest:options.independent,tracks:[]};
+        const s = current = {guest:options.independent,tracks:[],inbound:receiveGuard()};
         $('shareError').textContent = $('screenStats').textContent = $('soundStats').textContent = '';
         $('progress').textContent = '等待授权';
         state();
@@ -494,7 +518,7 @@ function mediaControls(config) {
                 s.stream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
                 s.video = s.stream.getVideoTracks()[0];
                 if (s!==current) return s.video.stop();
-                s.video.onended = ()=>{ if (current===s) stop('画面采集已停止。'); };
+                s.video.onended = ()=>{ if (current===s) stop('画面采集已停止。','screen ended'); };
             }
             if (options.systemAudio) {
                 $('progress').textContent='正在验证系统声音';
@@ -512,7 +536,7 @@ function mediaControls(config) {
             s.timeout = setTimeout(()=>{
                 if (s!==current) return;
                 client.trace(s.room?'publish':'guest',s.room?'PUBLISH_TIMEOUT':'TIMEOUT');
-                stop($('progress').textContent+'超时，请重试。');
+                stop($('progress').textContent+'超时，请重试。','share timeout');
             },30000);
             if (s.guest) {
                 $('progress').textContent='正在连接共享成员';

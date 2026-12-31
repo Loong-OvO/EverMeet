@@ -104,20 +104,23 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
     const pipe = transport(target,name,signal,fixture?.post);
     const sessionNumber = ++serial;
     let ending = 'WINDOW', closing=false;
+    let attempt=0;
     const sink = observe;
     observe = event=>{
         const {stage,code} = event;
         const group = ['guest','binding','bridge'].includes(stage) ? 'guest' :
-            ['portal','sound','helper'].includes(stage) ? 'capture' :
+            stage==='helper'?'helper':['portal','sound'].includes(stage) ? 'capture' :
             ['renderer','console'].includes(stage) ? stage :
             ['ice','conference','rtc','engine','xmpp','publish'].includes(stage) ? 'sdk' : 'main';
         sink?.({...event,component:group,session:sessionNumber,
             role:group==='guest'?'share':target.mode==='host'?'host':'visitor',
             end:code==='END'?ending:undefined});
     };
-    function log(stage,code,frame) {
+    function log(stage,code,frame,message,number) {
         if (signal.aborted) return;
-        try { observe({stage,code,frame}); } catch { /* diagnostics cannot own the call */ }
+        if (stage==='share'&&['COMBINED','AUDIO_ONLY','SCREEN_ONLY'].includes(code))attempt++;
+        const related=['guest','binding','bridge','publish','portal','sound','helper','rtc','share'].includes(stage);
+        try { observe({stage,code,frame,message,attempt:related?(number??attempt):0}); } catch { /* diagnostics cannot own the call */ }
     }
     const status = lifecycle(observe);
     let stage, leaving=false, recovering=false;
@@ -206,10 +209,10 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
             log(source==='vendor'?'engine':'console',source==='vendor'?'SDK_ERROR':
                 event.level==='error'?'PAGE_ERROR':'PAGE_WARN',source?source+':'+line:null);
         });
-        wc.ipc.on('sdk-trace',(e,stage,code)=>{
+        wc.ipc.on('sdk-trace',(e,stage,code,message)=>{
             if (trusted(e.senderFrame) && typeof code==='string'
                 && ['xmpp','ice','conference','recovery','share','binding','bridge','publish','guest','rtc','renderer','sound'].includes(stage)
-                && /^([A-Z_]{2,26})$/.test(code)) log(stage,code);
+                && /^([A-Z_]{2,26})$/.test(code)) log(stage,code,null,message);
         });
         const requested = new Set();
         const trusted = frame => current() && !wc.isDestroyed() && frame === wc.mainFrame && frame.url === entry;

@@ -339,7 +339,15 @@ module.exports.fixture = {
         }
         return require('./sdk-bosh.cjs')(body,signal,{guest:true,route:scenario.route});
     },
-    pcm({send,error}) {
+    pcm({send,error,trace}) {
+        if(scenario.nativeDelay){
+            trace('HELPER_STARTED');
+            const timeout=setTimeout(()=>{
+                trace('NATIVE_ERROR','WASAPI ACTIVATION HRESULT=0x88890008');
+                error('模拟音频初始化失败');
+            },scenario.nativeDelay);
+            return ()=>clearTimeout(timeout);
+        }
         scenario.lose = error;
         scenario.capturing = true;
         let n = 0;

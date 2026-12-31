@@ -32,7 +32,21 @@ function capability(platform = process.platform, release = os.release(), exists 
 }
 
 function windows({ launch, input, ready, fail, trace=()=>{} }) {
+    const build=Number(os.release().split('.')[2]);
+    if(process.platform==='win32' && Number.isInteger(build))trace('NATIVE','Windows build='+build+' arch=x64 exclude=tree');
     const child = launch(helper, [String(process.pid)], { cwd:path.dirname(helper) });
+    let line='',discard=false;
+    child.stderr?.on('data',chunk=>{
+        for(const byte of chunk){
+            if(byte===10){
+                const message=!discard && require('../diagnostics/messages.cjs').detail('helper',line.replace(/\r$/,''));
+                if(message)trace(message.includes('HRESULT')?'NATIVE_ERROR':'NATIVE',message);
+                line='';discard=false;
+            } else if(line.length>=96 || byte>127)discard=true;
+            else if(!discard)line+=String.fromCharCode(byte);
+        }
+    });
+    child.stderr?.once('error',()=>trace('NATIVE_ERROR','helper stderr error'));
     const header = Buffer.from('PLUS-S16LE-48000-2\n');
     let pending = Buffer.alloc(0);
     const receive = input();
@@ -44,6 +58,7 @@ function windows({ launch, input, ready, fail, trace=()=>{} }) {
             trace('PROTOCOL_ERROR');
             return fail('Windows 音频格式未确认。');
         }
+        trace('NATIVE','helper handshake S16LE 48000 stereo');
         ready();
         receive(pending.subarray(header.length));
         pending = undefined;
@@ -80,16 +95,24 @@ function capture({ send, error, excluded, trace=()=>{}, backend = process.platfo
         if (process.platform==='linux' && env.APPIMAGE) {
             delete env.LD_LIBRARY_PATH;
         }
-        const child = spawn(command,args,{ ...options,env, stdio:['pipe','pipe','ignore'], windowsHide:true });
+        const child = spawn(command,args,{ ...options,env, stdio:['pipe','pipe',command===helper?'pipe':'ignore'], windowsHide:true });
         children.push(child);
         const lost = () => fail(process.platform === 'win32'
             ? 'Windows 进程排除不可用或服务已中断，系统声音已停发。'
             : 'PipeWire 连接已中断，系统声音已停发。');
         child.once('spawn',()=>trace('HELPER_STARTED'));
         child.once('error',()=>{ trace('HELPER_FAILED'); lost(); });
+        const transport = message=>{
+            if(command===helper&&!signal.aborted)trace('NATIVE_ERROR','helper '+message);
+            lost();
+        };
         child.once('exit',lost);
-        child.stdout.once('error',lost);
-        child.stdout.once('end',lost);
+        child.stdout.once('error',()=>transport('stdout error'));
+        child.stdout.once('end',()=>transport('stdout closed'));
+        // Pipe close and process exit may be delivered in either order.
+        if(command===helper)child.once('close',code=>{
+            if(Number.isInteger(code))trace(code?'NATIVE_ERROR':'NATIVE','helper exit='+code);
+        });
         return child;
     }
     function input(stream) {
@@ -104,7 +127,10 @@ function capture({ send, error, excluded, trace=()=>{}, backend = process.platfo
         return receive;
     }
     function pump() {
-        if (performance.now()-last > (sent ? 2000 : 10000)) return fail('未收到可验证的立体声数据，已停止共享。');
+        if (performance.now()-last > (sent ? 2000 : 10000)) {
+            if (backend===windows) trace('NATIVE_ERROR','helper PCM timeout');
+            return fail('未收到可验证的立体声数据，已停止共享。');
+        }
         if (!verified || !queues.length || queues.some(q => q.data.length < size*4)) return;
         const frame = new Int16Array(size/2);
         for (let i=0; i<frame.length; i++) {
