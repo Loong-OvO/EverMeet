@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { developmentBuild } = require('../scripts/development-build.cjs');
+const { developmentBuild, verifyAssets } = require('../scripts/development-build.cjs');
 
 const build = {
     GITHUB_ACTIONS:'true', GITHUB_SHA:'ab12345'+'6'.repeat(33), GITHUB_REF_NAME:'dev',
@@ -18,6 +18,32 @@ test('development artifacts are platform-specific and independent of the release
             plusBuild:'ci',plusCommit:build.GITHUB_SHA,plusBranch:'dev',plusBuildTime:build.PLUS_BUILD_TIME
         });
     }
+});
+
+test('nested SDK and artwork must be present and byte-identical in the ASAR',async t=>{
+    const asar = require('@electron/asar');
+    const out = path.join(__dirname,'../out');
+    fs.mkdirSync(out,{recursive:true});
+    const dir = fs.mkdtempSync(path.join(out,'verify-asar-'));
+    const root = path.join(dir,'source');
+    const sdk = path.join(root,'app/sdk/vendor/dist/umd/lib-jitsi-meet.min.js');
+    const art = path.join(root,'app/assets/jitsi/welcome-background.png');
+    for (const file of [sdk,art]) fs.mkdirSync(path.dirname(file),{recursive:true});
+    fs.writeFileSync(sdk,'sdk');
+    const missing = path.join(dir,'missing.asar');
+    const complete = path.join(dir,'complete.asar');
+    t.after(()=>{
+        asar.uncache(missing);
+        asar.uncache(complete);
+        fs.rmSync(dir,{recursive:true,force:true});
+    });
+    await asar.createPackageFromFiles(root,missing,[sdk]);
+    fs.writeFileSync(art,Buffer.from([0,255,1]));
+    await asar.createPackageFromFiles(root,complete,[sdk,art]);
+    verifyAssets(complete,root);
+    assert.throws(()=>verifyAssets(missing,root),/welcome-background.*not found/);
+    fs.writeFileSync(sdk,'bad');
+    assert.throws(()=>verifyAssets(complete,root),/Asset mismatch: .*lib-jitsi-meet/);
 });
 
 test('the new product keeps the original Windows install key and ships license notices',()=>{

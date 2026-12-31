@@ -43,8 +43,16 @@ function verify(env) {
         const source = fs.readFileSync(from);
         assert.ok(source.length && source.equals(fs.readFileSync(path.join(root,'resources',to))),to);
     }
+    verifyAssets(archive);
+}
+
+function verifyAssets(archive, root = '.') {
+    const { extractFile } = require('@electron/asar');
+    // ASAR 3 splits archive directories on path.sep, even on Windows.
     for (const file of ['app/sdk/vendor/dist/umd/lib-jitsi-meet.min.js','app/assets/jitsi/welcome-background.png']) {
-        assert.ok(fs.readFileSync(file).equals(extractFile(archive,file)),file);
+        const original = fs.readFileSync(path.join(root,file));
+        const packed = extractFile(archive,path.normalize(file));
+        assert.ok(original.length && original.equals(packed),'Asset mismatch: '+file);
     }
 }
 
@@ -61,4 +69,4 @@ if (require.main === module) {
     } else throw Error('Expected prepare or verify');
 }
 
-module.exports = { developmentBuild };
+module.exports = { developmentBuild, verifyAssets };
