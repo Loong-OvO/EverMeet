@@ -6,21 +6,31 @@ const original = require('../package.json');
 
 function developmentBuild(env) {
     const channel = env.PLUS_CHANNEL ?? 'dev';
+    const target = env.PLUS_TARGET;
+    const release = env.RELEASE_TAG ? require('./release-plan.cjs').plan(channel,env.RELEASE_TAG,env) : null;
     const preview = channel === 'preview';
-    if (channel !== 'dev' && !preview) throw Error('Invalid build channel');
+    if (channel !== 'dev' && !preview && !release) throw Error('Invalid build channel');
     if (preview && (env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || env.GITHUB_REF_TYPE !== 'branch'
         || !['dev','main'].includes(env.GITHUB_REF_NAME))) throw Error('Invalid preview trigger');
-    const version = preview ? '1.0.0-preview.1' : original.version;
+    const version = release?.version ?? (preview ? '1.0.0-preview.1' : original.version);
     const { GITHUB_SHA:plusCommit, GITHUB_REF_NAME:plusBranch, PLUS_BUILD_TIME:plusBuildTime } = env;
-    if (env.GITHUB_ACTIONS !== 'true' || (env.RUNNER_ARCH !== undefined && env.RUNNER_ARCH !== 'X64')
+    if (env.GITHUB_ACTIONS !== 'true' || (env.RUNNER_ARCH !== undefined && env.RUNNER_ARCH !== (target?.startsWith('macos-')?'ARM64':'X64'))
         || typeof plusCommit !== 'string' || !/^[0-9a-f]{40}$/.test(plusCommit)
         || typeof plusBranch !== 'string' || !plusBranch || /[\x00-\x1f\x7f]/.test(plusBranch)
         || !Number.isFinite(Date.parse(plusBuildTime)) || new Date(plusBuildTime).toISOString() !== plusBuildTime) {
         throw Error('Invalid development build metadata');
     }
     const platform = { Linux:'linux', Windows:'windows' }[env.RUNNER_OS];
+    if (target) {
+        const [os] = target.split('-');
+        if (!release?.extra || !['windows-arm64','linux-arm64','macos-x64','macos-arm64'].includes(target)
+            || (os==='macos' ? env.RUNNER_OS!=='macOS' : os!==platform)) throw Error('Invalid secondary target');
+        const artifact='EverMeet-'+version+'-'+target;
+        return {artifact,version,label:version,channel,filename:artifact+({linux:'.AppImage',windows:'.exe',macos:'.zip'})[os],
+            metadata:{plusBuild:'ci',plusChannel:channel,plusCommit,plusBranch,plusBuildTime}};
+    }
     if (!['linux','windows'].includes(platform)) throw Error('Unsupported build platform');
-    const label = preview ? version : 'DEV-' + plusCommit.slice(0,7);
+    const label = release || preview ? version : 'DEV-' + plusCommit.slice(0,7);
     const artifact = 'EverMeet-' + label + '-' + platform + '-x64';
     return {
         artifact, version, label, channel,
@@ -44,7 +54,7 @@ function digest(filename) {
 function checksum(env,write=false,dir='dist') {
     const {filename} = developmentBuild(env);
     assert.equal(env.PLUS_PACKAGE,filename);
-    const list = path.join(dir,'SHA256-'+env.RUNNER_OS.toLowerCase()+'.txt');
+    const list = path.join(dir,'SHA256-'+(env.PLUS_TARGET || env.RUNNER_OS.toLowerCase())+'.txt');
     const line = digest(path.join(dir,filename))+'  '+filename+'\n';
     if (write) fs.writeFileSync(list,line,{flag:'wx'});
     assert.equal(fs.readFileSync(list,'utf8'),line,'Invalid SHA256 manifest or changed installer');
@@ -57,20 +67,31 @@ function verify(env) {
     assert.equal(build.version,env.EVERMEET_EXPECTED_VERSION);
     assert.equal(build.label,env.EVERMEET_EXPECTED_LABEL);
     assert.ok(fs.statSync(path.join('dist',build.filename)).size > 0);
-    const dir = env.RUNNER_OS === 'Linux' ? 'linux-unpacked' : 'win-unpacked';
-    const archive = path.join('dist',dir,'resources','app.asar');
+    const arm=env.PLUS_TARGET?.endsWith('-arm64');
+    const suffix=arm?'-arm64':'';
+    const mac=env.RUNNER_OS==='macOS';
+    const dir = mac ? 'mac'+suffix+'/EverMeet.app/Contents'
+        : (env.RUNNER_OS==='Linux'?'linux':'win')+suffix+'-unpacked';
+    const resources=mac?'Resources':'resources';
+    const archive = path.join('dist',dir,resources,'app.asar');
     verifyMetadata(JSON.parse(extractFile(archive,'package.json').toString()),build);
     const root = path.join('dist',dir);
-    const binary = env.RUNNER_OS === 'Linux' ? 'evermeet' : 'EverMeet.exe';
-    for (const name of [binary,'LICENSE.electron.txt','LICENSES.chromium.html']) {
+    const binary = mac?'MacOS/EverMeet':env.RUNNER_OS === 'Linux' ? 'evermeet' : 'EverMeet.exe';
+    for (const name of mac?[binary]:[binary,'LICENSE.electron.txt','LICENSES.chromium.html']) {
         assert.ok(fs.statSync(path.join(root,name)).size > 0);
     }
     const { extraResources, win } = require('js-yaml').load(fs.readFileSync('electron-builder.yml','utf8'));
-    for (const {from,to} of extraResources.concat(env.RUNNER_OS==='Windows'?win.extraResources:[])) {
+    for (const {from,to} of extraResources.concat(env.RUNNER_OS==='Windows'&&!arm?win.extraResources:[])) {
         const source = fs.readFileSync(from);
-        assert.ok(source.length && source.equals(fs.readFileSync(path.join(root,'resources',to))),to);
+        assert.ok(source.length && source.equals(fs.readFileSync(path.join(root,resources,to))),to);
     }
     verifyAssets(archive);
+    const installer=path.resolve('dist',build.filename);
+    const executable=path.join(root,binary);
+    const check = require('./verify-architecture.cjs');
+    check(executable,env.RUNNER_OS,arm);
+    if (env.RUNNER_OS==='Linux') check(installer,'Linux',arm);
+    if (arm && env.RUNNER_OS==='Windows') assert.ok(!fs.existsSync(path.join(root,'resources/native/PlusLoopback.exe')));
     checksum(env,true);
 }
 
@@ -88,6 +109,7 @@ function verifyAssets(archive, root = '.') {
 if (require.main === module) {
     const env = process.env;
     if (process.argv[2] === 'prepare') {
+        require('./release-plan.cjs').plan(env.PLUS_CHANNEL??'dev',env.RELEASE_TAG??'',env);
         const head = require('node:child_process').execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
         assert.equal(head,env.GITHUB_SHA,'Checkout differs from workflow commit');
         const time = new Date().toISOString();

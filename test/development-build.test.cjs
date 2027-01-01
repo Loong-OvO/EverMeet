@@ -161,7 +161,7 @@ test('workflow dispatch defaults to dev and checks both installers before upload
     const workflow=require('js-yaml').load(fs.readFileSync(path.join(__dirname,'../.github/workflows/preview.yml'),'utf8'));
     const {channel}=workflow.on.workflow_dispatch.inputs;
     assert.equal(channel.default,'dev');
-    assert.deepEqual(channel.options,['dev','preview']);
+    assert.deepEqual(channel.options,['dev','preview','stable']);
     const {steps}=workflow.jobs.package;
     const {env}=steps.find(s=>s.id==='development');
     assert.equal(env.PLUS_CHANNEL,"${{ inputs.channel || 'dev' }}");

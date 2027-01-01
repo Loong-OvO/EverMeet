@@ -10,7 +10,7 @@ on:
       - 'scripts/**'
       - 'package*.json'
       - 'electron-builder.yml'
-      - '.github/workflows/preview.yml'
+      - '.github/workflows/**'
   workflow_dispatch:
     inputs:
       channel:
@@ -18,13 +18,40 @@ on:
         type: choice
         required: false
         default: dev
-        options: [dev, preview]
+        options: [dev, preview, stable]
+      version:
+        description: 'Exact tag (v1.0.0 or v1.1.0-preview.1). Leave empty for DEV / 版本标签，开发构建留空'
+        type: string
+        default: ''
+      publish:
+        description: 'Publish on main only / 仅 main 显式发布'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+env:
+  RELEASE_TAG: ${{ inputs.version || '' }}
+
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      extra: ${{ steps.plan.outputs.extra }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          PLUS_CHANNEL: ${{ inputs.channel || 'dev' }}
+          PUBLISH: ${{ inputs.publish && 'true' || 'false' }}
+        run: node scripts/release-plan.cjs
+
   package:
+    needs: plan
+    name: Primary / 主平台 ${{ matrix.os }} x64
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +77,9 @@ jobs:
         env:
           PLUS_CHANNEL: ${{ inputs.channel || 'dev' }}
         run: node scripts/development-build.cjs prepare
+      - name: Check release plan matches packaged channel
+        shell: bash
+        run: test -z "$RELEASE_TAG" || test "v$EVERMEET_EXPECTED_VERSION" = "$RELEASE_TAG"
       - name: Build Linux x64
         if: runner.os == 'Linux'
         run: npx --no-install electron-builder --linux AppImage --x64 --publish never --config.artifactName="$PLUS_PACKAGE" --config.extraMetadata.version="$EVERMEET_EXPECTED_VERSION"
@@ -126,7 +156,120 @@ jobs:
         with:
           name: ${{ steps.development.outputs.artifact }}
           if-no-files-found: error
+          compression-level: 0
           retention-days: 7
           path: |
             dist/${{ env.PLUS_PACKAGE }}
             dist/SHA256-${{ runner.os == 'Linux' && 'linux' || 'windows' }}.txt
+
+  arm:
+    needs: plan
+    if: needs.plan.outputs.extra == 'true'
+    name: Non-primary ARM64 ${{ matrix.target }} / 非主要版本 仅轻测 可能有各种问题
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, target: linux-arm64}
+          - {os: windows-2025, target: windows-arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PLUS_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - if: runner.os == 'Linux'
+        run: |
+          mkdir -p out/tools
+          cd out/tools
+          apt-get download squashfs-tools
+          dpkg-deb -x squashfs-tools_*.deb .
+          echo "$PWD/usr/bin" >> "$GITHUB_PATH"
+      - id: prepare
+        env:
+          PLUS_CHANNEL: ${{ inputs.channel }}
+        run: node scripts/development-build.cjs prepare
+      - run: node scripts/secondary-build.cjs
+      - run: node scripts/development-build.cjs verify
+      - run: node scripts/development-build.cjs checksum
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.prepare.outputs.artifact }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: |
+            dist/${{ env.PLUS_PACKAGE }}
+            dist/SHA256-${{ matrix.target }}.txt
+
+  coordinate:
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.plan.outputs.extra == 'true'
+    name: Mac queue 15 min / Mac 排队上限 15 分钟
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions:
+      actions: write
+      contents: read
+    outputs:
+      mac: ${{ steps.queue.outputs.mac }}
+      worker: ${{ steps.queue.outputs.worker }}
+      title: ${{ steps.queue.outputs.title }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: queue
+        env:
+          PLUS_CHANNEL: ${{ inputs.channel }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/mac-queue.cjs
+
+  verify:
+    needs: [plan, package, arm, coordinate]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+          inputs.channel != 'dev' && !inputs.publish && needs.plan.result == 'success' && needs.package.result == 'success' &&
+          ((needs.plan.outputs.extra == 'false' && needs.arm.result == 'skipped' && needs.coordinate.result == 'skipped') ||
+          (needs.plan.outputs.extra == 'true' && needs.arm.result == 'success' && needs.coordinate.result == 'success')) }}
+    name: Verify full set / 仅校验全部安装包
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    steps: &finalize
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify source, installers and SHA256 before release / 发布前核验
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLUS_CHANNEL: ${{ inputs.channel }}
+          MAC_RESULT: ${{ needs.coordinate.outputs.mac || 'omitted' }}
+          MAC_RUN: ${{ needs.coordinate.outputs.worker }}
+          MAC_TITLE: ${{ needs.coordinate.outputs.title }}
+          PUBLISH: ${{ inputs.publish && 'true' || 'false' }}
+        run: node scripts/release.cjs
+
+  publish:
+    needs: [plan, package, arm, coordinate]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+          inputs.channel != 'dev' && inputs.publish == true && needs.plan.result == 'success' && needs.package.result == 'success' &&
+          ((needs.plan.outputs.extra == 'false' && needs.arm.result == 'skipped' && needs.coordinate.result == 'skipped') ||
+          (needs.plan.outputs.extra == 'true' && needs.arm.result == 'success' && needs.coordinate.result == 'success')) }}
+    name: Publish verified draft / 核验草稿后发布
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: evermeet-public-release
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: write
+    steps: *finalize
