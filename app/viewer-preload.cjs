@@ -1,11 +1,20 @@
 const { ipcRenderer } = require('electron');
 
-exports.attach = ui => ipcRenderer.once('viewer-port', (event,name) => {
+exports.attach = ui => ipcRenderer.once('viewer-port', (event,info) => {
+    const preview = typeof info==='object';
+    const name = preview ? info.name : info;
+    const en = preview && info.en;
     const [port] = event.ports;
     const canvas = document.querySelector('canvas');
     const ctx = canvas.getContext('2d',{alpha:false});
     const status = document.querySelector('p');
-    ui.start(name,amount => amount ? step(amount) : scale(0));
+    if (preview) {
+        document.title = name;
+        canvas.setAttribute('aria-label',name);
+        document.documentElement.lang = en?'en':'zh-CN';
+        if (en) status.textContent = 'Waiting for preview';
+    }
+    ui.start(name,amount => amount ? step(amount) : scale(0),en);
     let zoom = 0, stopped = false;
     const viewport = canvas.parentElement;
     // At fit the canvas is letterboxed. At an explicit zoom it has the
@@ -82,10 +91,11 @@ exports.attach = ui => ipcRenderer.once('viewer-port', (event,name) => {
     document.addEventListener('keydown', event => {
         if (event.key === 'Escape') window.close();
     });
-    const deadline = setTimeout(fail,12000);
+    let deadline = setTimeout(fail,12000);
     function stop() {
         if (stopped) return;
         stopped = true;
+        if (preview) canvas.width = 0;
         release();
         resize.disconnect();
         clearTimeout(deadline);
@@ -94,6 +104,7 @@ exports.attach = ui => ipcRenderer.once('viewer-port', (event,name) => {
     }
     function fail() {
         stop();
+        if (preview) return window.close();
         canvas.hidden = true;
         status.hidden = false;
         status.textContent = '无法接收画面，请关闭窗口后重试。';
@@ -103,7 +114,20 @@ exports.attach = ui => ipcRenderer.once('viewer-port', (event,name) => {
     port.addEventListener('close',() => { if (!stopped) window.close(); });
     port.onmessage = ({data}) => {
         if (stopped) return;
-        if (data === 'ended') return window.close();
+        if (data === 'ended') {
+            stop();
+            return window.close();
+        }
+        if (preview && data==='resumed') {
+            clearTimeout(deadline);
+            deadline = setTimeout(fail,12000);
+            return;
+        }
+        if (preview && data==='paused') {
+            clearTimeout(deadline);
+            ctx.clearRect(0,0,canvas.width,canvas.height);
+            return;
+        }
         let frame;
         try {
             const {bytes,init} = data;
@@ -121,6 +145,7 @@ exports.attach = ui => ipcRenderer.once('viewer-port', (event,name) => {
             }
             ctx.drawImage(frame,0,0,canvas.width,canvas.height);
             clearTimeout(deadline);
+            if (preview) deadline = setTimeout(fail,12000);
             requestAnimationFrame(() => { if (!stopped) port.postMessage('next'); });
         } catch { fail(); }
         finally { frame?.close(); }

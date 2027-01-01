@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {captureApp} = require('./interaction.cjs');
 let posts = 0, authorized = false;
-const scenario = { states:[], wrongDomain:false, attempts:[], joined:0, blocked:false };
+const scenario = { captures:new Set(),grants:0,picks:0,guestJoins:0,states:[], wrongDomain:false, attempts:[], joined:0, blocked:false };
 
 module.exports = async (win,view) => {
     const host = win.webContents;
@@ -86,7 +86,7 @@ module.exports = async (win,view) => {
     if (process.argv.includes('--step=moderation')) return require('./sdk-moderation.cjs')({view,page,js,wait,click,key,shot,size,scenario});
     if (process.argv.includes('--step=chat')) return require('./sdk-chat.cjs')({host,view,page,js,wait,click,key,shot,size,scenario});
     if (process.argv.includes("--step=bar")) return require("./sdk-native-bar.cjs")({win,view,page,js,click,wait,size,key,output});
-    if (process.argv.includes("--step=media")) return require("./sdk-share.cjs")({win,host,view,js,page,wait,click,key,shot,size,scenario});
+    if (process.argv.includes("--step=media") || process.argv.includes("--step=recovery")) return require("./sdk-share.cjs")({win,host,view,js,page,wait,click,key,shot,size,scenario});
     if (process.argv.includes('--step=wait')) {
         return require('./sdk-wait.cjs')({win,view,js,page,click,key,wait,shot,size,scenario});
     }
@@ -358,14 +358,21 @@ module.exports = async (win,view) => {
     console.log('WINDOW_RELEASE_OK');
 };
 module.exports.fixture = {
-    capture:{...require('electron'),...require('./canvas-display.cjs')(()=>{},()=>scenario.cancel ? 0 : 1,()=>scenario.displayError,process.env.XDG_SESSION_TYPE==='wayland')},
+    capture:{...require('electron'),...require('./canvas-display.cjs')(capture=>{
+        scenario.grants++;
+        scenario.captures.add(capture);
+        capture.once('closed',()=>scenario.captures.delete(capture));
+    },()=>{ scenario.picks++; return scenario.cancel ? 0 : 1; },()=>scenario.displayError,
+        process.env.XDG_SESSION_TYPE==='wayland',process.argv.includes('--step=recovery'))},
     info:()=>({available:true,scope:'离线模拟，已排除会议回放'}),
     guestPost:async(url,signal,body)=>{
+        if (!body.toString().includes(' sid=')) scenario.guestJoins++;
         if (url.searchParams.has('token') || / token="/.test(body.toString())) {
             scenario.leaked = true;
             throw Error('unexpected credential');
         }
-        return require('./sdk-bosh.cjs')(body,signal,{guest:true,route:scenario.route});
+        const reply=()=>require('./sdk-bosh.cjs')(body,signal,{guest:true,route:scenario.route});
+        return scenario.guestRequest ? scenario.guestRequest(body,signal,reply) : reply();
     },
     pcm({send,error,trace}) {
         if(scenario.nativeDelay){

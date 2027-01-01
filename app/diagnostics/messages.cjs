@@ -6,7 +6,8 @@ const forms = {
         /^helper (?:exit=-?\d{1,10}|signal|stdout closed|stderr error|stdout error|spawn failed|invalid handshake|handshake S16LE 48000 stereo|PCM timeout)$/],
     bridge:[/^JVB (?:constraints sent|lastN=0 maxHeight=0 audio\.all=false)$/,
         /^JVB (?:idle|verify|receiving|invalid) audio=\d{1,16} video=\d{1,16} baseline=\d{1,16} repair=\d{1,16}$/],
-    share:[/^(?:session disposed|share failure|stop requested|capture ended|guest disconnected|guest kicked|participant left|inbound media|unverified stats|binding lost|guest P2P|network interrupted|screen ended|guest denied|authorization failed|publish failed|share timeout)$/]
+    guest:[/^POST (?:opening|joining|published) (?:connect|timeout|reset|truncated|size|transport|http|auth|denied|request|scope|response|terminated|local|ok) status=(?:0|[1-5]\d{2}) ms=\d{1,9} hasSid=(?:yes|no) retry=[01] (?:retry|recovered|exhausted|stop)$/],
+    share:[/^(?:session disposed|share failure|stop requested|capture ended|guest disconnected|guest kicked|participant left|inbound media|unverified stats|binding lost|guest P2P|network interrupted|screen ended|guest (?:auth|denied|connect|timeout|reset|truncated|size|transport|http|request|scope|response|terminated|local)|authorization failed|publish failed|share timeout)$/]
 };
 function detail(stage,value){
     if(typeof value!=='string'||value.length>160||/[\r\n]/.test(value))return null;

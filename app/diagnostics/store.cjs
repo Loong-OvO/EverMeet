@@ -24,6 +24,7 @@ const codes = {
     GUEST_REJECTED:['共享成员未获准入会'], GUEST_KICKED:['共享成员被移出会议'],
     GUEST_AUTH:['共享成员需要登录'], SHARE_P2P:['共享连接进入直连'], BIND_LOST:['共享成员身份失效'],
     APPIMAGE:['Linux AppImage'], NATIVE:['Linux 本地安装'],
+    GUEST_RETRY:['共享信令请求待重试'], GUEST_RECOVERED:['共享信令请求重试成功'],
     GUEST_POST:['共享信令请求失败'], BRIDGE_WAIT:['等待桥通道'],
     RESTART_PICKER:['上次选屏仍在进行'],
     PROTOCOL_ERROR:['辅助进程返回的格式不符'], CAPTURE_LOST:['画面输入已停止'],

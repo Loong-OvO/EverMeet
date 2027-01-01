@@ -242,9 +242,9 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         wc.on('render-process-gone',()=>{ log('renderer','CRASH'); failed(); });
         wc.on('unresponsive',()=>log('renderer','HUNG'));
         wc.once('destroyed',failed);
-        const share = shareHost.install({wc,panel,local,target,name,domains,trusted,fixture,signal,log,
-            enabled:()=>ready && !staged && current()});
         let offline=false;
+        const share = shareHost.install({wc,panel,local,target,name,domains,trusted,fixture,signal,log,
+            enabled:()=>ready && !staged && current(),canPreview:()=>!offline&&!leaving&&!recovering});
         const closeMembers=require('./member-window.cjs').install({wc,panel,signal,origin:local,
             allowed:()=>ready&&!staged&&!leaving&&!recovering&&!offline&&trusted(wc.mainFrame)});
         panel.on('minimize',visibility);
@@ -343,6 +343,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
             if (!trusted(event.senderFrame)) return;
             if (['NETWORK','leaving','retired','retiringTransport'].includes(value)){
                 offline=true;
+                share.closePreview();
                 closeMembers(value!=='NETWORK');
             } else if(value==='RESTORED')offline=false;
             if (value==='leaving' || value==='retired') {

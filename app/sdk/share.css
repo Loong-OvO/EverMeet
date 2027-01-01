@@ -6,7 +6,7 @@
 #sharing .row button,#soundPage .row button,#mixer .row button { margin:0 }
 #soundLink { display:flex; width:100%; justify-content:space-between; padding-inline:0 }
 #shareError { color:#ffcb92; margin-top:8px }
-#shareStart,#stopShare { width:100%; margin-top:16px }
+#shareStart,#selfView,#stopShare { width:100%; margin-top:16px }
 #shareLive p { margin:12px 0 }
 #qualityPage { width:100%; margin-top:10px; justify-content:space-between }
 #sharing input[type=number],#sharing select,#soundPage input[type=number],#soundPage select { width:100%; margin-top:4px }

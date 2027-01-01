@@ -116,6 +116,7 @@ export function Share(){
         <p id="progress" role="status"></p>
         <p id="screenStats"></p><p id="soundStats"></p>
         <SendLevel id="sendSound"/>
+        <button id="selfView" hidden>{t('查看我的共享','View my share')}</button>
         <button id="stopShare" onClick={()=>window.controls.stop()} className="danger">{t('停止共享','Stop sharing')}</button>
     </div>
 </dialog>

@@ -3,27 +3,41 @@ const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { sameOrigin } = require('./policy.cjs');
 
-module.exports = function viewer(tell, hotkeys, visibility) {
+module.exports = function viewer(tell, hotkeys, visibility, preview=false) {
     let current;
     function close() {
         if (current && !current.isDestroyed()) current.destroy();
     }
-    async function open(wc, origin, {id,identity,owner,name,floating=false}) {
+    async function open(wc, origin, {id,identity,owner,name,floating=false,en=false,valid}) {
         const frame = wc.mainFrame;
         if (typeof id !== 'string' || !id || typeof name !== 'string' || !sameOrigin(frame.url,origin)) throw Error();
+        if (preview && current && !current.isDestroyed()) {
+            if (current.webContents.isLoading()) return;
+            if (current.isMinimized()) current.restore();
+            current.show();
+            current.focus();
+            return;
+        }
         close();
         const nonce = randomUUID();
         const win = current = new BrowserWindow({
             width:960, height:610, minWidth:380, minHeight:280, show:false, autoHideMenuBar:true,
             backgroundColor:'#141414', webPreferences:{
                 partition:'viewer-' + nonce, sandbox:true, contextIsolation:true, nodeIntegration:false,
-                webSecurity:true, preload:path.join(__dirname,'ui-dist/viewer.js')
+                webSecurity:true, ...(preview?{devTools:false}:{}), preload:path.join(__dirname,'ui-dist/viewer.js')
             }
         });
         win.removeMenu();
         const page = win.webContents;
         require('./diagnostics/main.cjs').bindViewer(wc,page);
         page.setAudioMuted(true);
+        if (preview) {
+            const {pathToFileURL} = require('node:url');
+            const files = new Set(['viewer.html','style.css','viewer.css'].map(file=>pathToFileURL(path.join(__dirname,file)).href));
+            page.session.webRequest.onBeforeRequest((request,done)=>done({cancel:!files.has(request.url)}));
+            page.session.setDevicePermissionHandler(()=>false);
+            page.session.setDisplayMediaRequestHandler((_request,done)=>done({}));
+        }
         hotkeys?.listen(page);
         if (visibility) {
             if (floating) {
@@ -43,22 +57,29 @@ module.exports = function viewer(tell, hotkeys, visibility) {
         page.on('render-process-gone',end);
         page.on('unresponsive',end);
         wc.once('destroyed',end);
-        const connected = () => win === current && !wc.isDestroyed() && frame === wc.mainFrame && sameOrigin(frame.url,origin);
+        if (preview) {
+            wc.once('render-process-gone',end);
+            wc.once('unresponsive',end);
+        }
+        const connected = () => win === current && (!preview || valid()) && !wc.isDestroyed() && frame === wc.mainFrame && sameOrigin(frame.url,origin);
         win.once('closed', () => {
             wc.off('destroyed',end);
+            wc.off('render-process-gone',end);
+            wc.off('unresponsive',end);
             if (win === current) current = undefined;
             if (!wc.isDestroyed() && frame === wc.mainFrame) tell(wc,'endView',nonce).catch(() => {});
         });
         try {
             await win.loadFile(path.join(__dirname,'viewer.html'));
             if (!connected()) return end();
+            if (preview) page.on('did-start-navigation',end);
             await tell(wc,'detach',{id,identity,owner,nonce});
             if (!connected()) return end();
             // Only a video frame port crosses from the remote page. No second
             // conference, sound output, IPC commands or navigation rights.
             const {port1,port2} = new MessageChannelMain();
-            frame.postMessage('plus-port',{origin,type:'plus-view',id:nonce},[port1]);
-            page.postMessage('viewer-port',name.slice(0,120),[port2]);
+            frame.postMessage('plus-port',{origin,type:preview?'plus-self':'plus-view',id:nonce},[port1]);
+            page.postMessage('viewer-port',preview?{name,en}:name.slice(0,120),[port2]);
             win.show();
         } catch (err) {
             end();

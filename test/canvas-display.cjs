@@ -1,9 +1,10 @@
 const assert = require('node:assert/strict');
 const { BrowserWindow } = require('electron');
-module.exports = function canvasDisplay(granted = () => {}, choose = () => 1, failure=()=>false, portal=false) {
+module.exports = function canvasDisplay(granted = () => {}, choose = () => 1, failure=()=>false, portal=false, tagFrames=false) {
     // Reach the real display permission and picker callbacks but never open
     // an OS screen. Only the local isolated world gets this canvas fallback.
     const source = portal ? {id:'window:-1:0'} : {id:'screen:0:0',name:'虚拟屏幕'};
+    let captures=0;
     class CaptureWindow extends BrowserWindow {
         async loadFile(file) {
             const page = this.webContents;
@@ -12,11 +13,12 @@ module.exports = function canvasDisplay(granted = () => {}, choose = () => 1, fa
             session.setDisplayMediaRequestHandler((request, done) => handler(request, result => {
                 assert.equal(result.video,source);
                 assert.equal(result.audio,undefined);
-                granted();
+                granted(this);
                 try { done({}); } catch (err) { assert.match(err.message,/no video stream/); }
             }));
             await super.loadFile(file);
             const mode = failure();
+            const tag=tagFrames ? ++captures : 0;
             const surface = mode==='window' || portal ? 'window':'monitor';
             await page.executeJavaScriptInIsolatedWorld(999, [{code:`
                 const devices = navigator.mediaDevices;
@@ -38,6 +40,9 @@ module.exports = function canvasDisplay(granted = () => {}, choose = () => 1, fa
                         ctx.fillStyle='#ecf4ff';
                         ctx.font='bold 46px sans-serif';
                         ctx.fillText('Ocean palette',68,97);
+                        // In the paired test each capture lights a different slot.
+                        const tag=${tag};
+                        if (tag) ctx.fillRect(700+tag*48,64,32,32);
                         ctx.font='24px monospace';
                         ['#3259BC','#5285EC','#55BCCD','#74DFBF','#FFD195'].forEach((color,i)=>{
                             const left=68+168*i;
