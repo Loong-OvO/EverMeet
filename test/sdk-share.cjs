@@ -381,8 +381,11 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     }
     assert.ok(view()===stale && await page('joined && !closed && !detached'));
     console.log('BOSH_TRANSIENT_OK');
-    await page(`for(let i=0;i<2;i++) connection._connectionEmitter?.emit(sdk.events.connection.CONNECTION_DISCONNECTED);
+    await page(`for(let i=0;i<2;i++) connection.xmpp.eventEmitter.emit(sdk.events.connection.CONNECTION_DISCONNECTED);
         conference.eventEmitter.emit(sdk.events.conference.CONNECTION_INTERRUPTED);void 0`);
+    await wait(()=>page("detached && $('retryCall').textContent==='重新加入'"),'explicit rejoin only');
+    await delay(2100);
+    assert.ok(view()===stale && !stale.isDestroyed());
     await click('retryCall',stale);
     await wait(async()=>view() && view()!==stale && stale.isDestroyed() && await page("typeof joined!=='undefined' && joined && !staged"),'new guest admitted');
     assert.ok(await page("!local.size && !media.active && !interrupted"));

@@ -86,6 +86,7 @@ module.exports = async (win,view) => {
         return require('./sdk-promote.cjs')({win,host,view,js,page,wait,click,key,shot,size,scenario});
     }
     if (process.argv.includes('--step=moderation')) return require('./sdk-moderation.cjs')({view,page,js,wait,click,key,shot,size,scenario});
+    if (process.argv.includes('--step=reconnect')) return require('./sdk-reconnect.cjs')({view,page,js,wait,click,key,shot,size,scenario});
     if (process.argv.includes('--step=chat')) return require('./sdk-chat.cjs')({host,view,page,js,wait,click,key,shot,size,scenario});
     if (process.argv.includes("--step=bar")) return require("./sdk-native-bar.cjs")({win,view,page,js,click,wait,size,key,output,scenario,shot});
     if (process.argv.includes("--step=media") || process.argv.includes("--step=recovery") || process.argv.includes("--step=pw")) return require("./sdk-share.cjs")({win,host,view,js,page,wait,click,key,shot,size,scenario});
@@ -419,6 +420,7 @@ module.exports.fixture = {
             scenario.failedRid = rid;
             throw Error('private-test-marker');
         }
+        if (scenario.holdPost) await scenario.holdPost(body);
         if (scenario.networkError) throw Error('private-test-marker');
         const token = url.searchParams.get('token');
         const expected = token ? 'meet.invalid' : 'guest.meet.invalid';

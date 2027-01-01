@@ -127,7 +127,7 @@ export function ChatPanel(){
             e.clipboardData.setData('text/plain',selected);
         }
     }
-    return <aside id="chatPanel" aria-label={t('聊天','Chat')} onCopy={guard} onCut={guard}
+    return <aside id="chatPanel" inert={!enabled} aria-label={t('聊天','Chat')} onCopy={guard} onCut={guard}
         onDragStart={e=>e.preventDefault()} onKeyDown={e=>{
             if(e.key==='Escape'&&!e.nativeEvent.isComposing){e.stopPropagation();close();}
         }}>
@@ -169,7 +169,7 @@ export function ChatPanel(){
             {rows.map(item=><Entry key={item.key} item={item} mine={item.sender===timeline.self}/>)}
         </div>
         {!bottom&&<button id="chatLatest" onClick={jump}>{count?count+t(' 条新消息',' new messages'):t('回到底部','Latest')}</button>}
-        {(!allowed||error)&&<small role="alert" className="chatWarning">
+        {enabled&&(!allowed||error)&&<small role="alert" className="chatWarning">
             {!allowed?t('当前无法发送给此对象','Recipient unavailable'):
                 t('消息发送出错，请检查后重试','Message error. Check before retrying.')}
         </small>}

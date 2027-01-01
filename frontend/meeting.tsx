@@ -97,6 +97,7 @@ function Conference(){
 </div>
 <p id="loginResult" role="status" hidden></p>
 <div id="recovery" hidden>
+    <div role="status"><strong id="recoveryTitle"/><span id="recoveryHelp"/></div>
     <button id="retryCall">{t('重试连接','Retry')}</button>
     <button id="leaveCall" className="danger">{t('离会','Leave')}</button>
 </div>

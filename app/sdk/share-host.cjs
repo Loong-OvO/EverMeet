@@ -85,7 +85,7 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,canPreview,
         }
         if (command === 'quality') return !!data && !!soundPreference(data);
         if (command === 'start') {
-            if (current || !data || data.tone || typeof data.independent !== 'boolean') return false;
+            if (!canPreview() || current || !data || data.tone || typeof data.independent !== 'boolean') return false;
             let options;
             try { options = profile(data); } catch { return false; }
             if (options.systemAudio && !(fixture ? fixture.info() : capability()).available) return false;

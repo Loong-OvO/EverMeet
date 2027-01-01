@@ -24,9 +24,10 @@ sh -ec '
     # The member lifecycle test terminates its own isolated renderer.
     ulimit -c 0
     export XDG_SESSION_TYPE=x11
-    steps="first restart wait promote cookies cleared chat moderation media portal"
+    steps="first restart wait promote cookies cleared chat moderation reconnect media portal"
     case "$EVERMEET_SDK_CASE" in
         recovery) steps=recovery ;;
+        reconnect) steps=reconnect ;;
         sharing) steps="media portal" ;;
     esac
     for step in $steps; do

@@ -23,7 +23,8 @@ export function createNotices(render, send) {
         if (kind === 'online' && !interrupted) return;
         if (kind === 'offline' && interrupted) return;
         if (kind === 'offline' || kind === 'online') interrupted = kind === 'offline';
-        const [group,type,label,ttl] = kinds.get(kind);
+        const [group,type,defaultLabel,ttl] = kinds.get(kind);
+        const label=kind==='online' && globalThis.document?.documentElement.lang==='en'?'Reconnected':defaultLabel;
         const previous = items.get(group);
         const batch = kind === 'joined' || kind === 'left';
         const now = performance.now();
@@ -146,7 +147,7 @@ export function mountNotices(send = ()=>{}) {
 }
 
 // Attach once in enter(), before CONFERENCE_JOINED. Ignore the initial roster.
-export function watchConference(room, events, notices) {
+export function watchConference(room, events, notices, watchConnection=true) {
     let joined = false;
     const hasHost = () => room.isModerator() || room.getParticipants().some(p=>!p.isHidden?.() && p.isModerator());
     const role = () => { if (joined) notices.host(hasHost()); };
@@ -194,8 +195,8 @@ export function watchConference(room, events, notices) {
         [events.USER_JOINED,(id,p)=>participant(id,p,true)],
         [events.USER_LEFT,(id,p)=>participant(id,p,false)],
         [events.USER_ROLE_CHANGED,role],
-        [events.CONNECTION_INTERRUPTED,()=>{ if (joined) notices.emit('offline'); }],
-        [events.CONNECTION_RESTORED,()=>{ if (joined && !room.isConnectionInterrupted?.()) notices.emit('online'); }],
+        [events.CONNECTION_INTERRUPTED,()=>{ if (watchConnection && joined) notices.emit('offline'); }],
+        [events.CONNECTION_RESTORED,()=>{ if (watchConnection && joined && !room.isConnectionInterrupted?.()) notices.emit('online'); }],
         [events.KICKED,()=>notices.emit('error')],
         [events.CONFERENCE_FAILED,()=>{ if (joined && !room.isConnectionInterrupted?.()) notices.emit('error'); }]
     ];

@@ -111,11 +111,10 @@ module.exports=async function({view,page,js,wait,click,key,shot,size,scenario,se
     await key(wc,'Enter');
     await check("!$('barPopup')&&$('chatEdit').textContent==='私聊草稿'&&$('tiles').dataset.layout==='speaker'",'keyboard layout with chat');
     await page("conference.eventEmitter.emit(sdk.events.conference.CONNECTION_INTERRUPTED);void 0");
-    await until("!!interrupted && !$('chatPanel') && $('chatButton').disabled",'chat paused');
+    await until("!!interrupted && $('chatPanel').inert && $('chatSend').disabled && $('chatButton').disabled",'chat paused');
     await page("conference.eventEmitter.emit(sdk.events.conference.CONNECTION_RESTORED);void 0");
     await until("!interrupted && !$('chatButton').disabled",'chat restored');
-    await tap('chatButton');
-    await check("$('chatEdit').textContent==='私聊草稿' && $('chatPeer').value!==''",'draft after ICE');
+    await check("!$('chatPanel').inert && $('chatEdit').textContent==='私聊草稿' && $('chatPeer').value!==''",'draft after ICE');
     await page("conference.eventEmitter.emit(sdk.events.conference.PERMISSIONS_RECEIVED,{'send-private-message':'false'});void 0");
     await until("$('chatSend').disabled",'private permission revoked');
     await page("conference.eventEmitter.emit(sdk.events.conference.PERMISSIONS_RECEIVED,{'send-private-message':'true'});void 0");
