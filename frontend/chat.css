@@ -44,7 +44,12 @@ body:has(#chatPanel,#mixer[open]){--bottom:60px}
 #mixer h2{font-size:17px}
 #mixer .level {gap:4px}
 #mixer .level button {padding:4px 6px}
-#mixer output {white-space:nowrap}
+.copyTip,.levelTip {position:fixed;z-index:700;transform:translate(-50%,calc(-100% - 4px));pointer-events:none;
+    background:#373737;color:white;font-size:12px;line-height:18px;padding:4px 8px;border-radius:6px;
+    box-shadow:0 2px 8px #0007;white-space:nowrap;font-variant-numeric:tabular-nums}
+.copyTip {transform:translate(-72%,calc(-100% - 3px))}
+/* The space between adjacent 32px sliders keeps both tracks visible. */
+.levelTip {transform:translate(-50%,calc(-100% + 2px));padding:1px 7px}
 #tiles {margin-inline:var(--left) var(--right)}
 body:has(#mixer[open]) .meeting-notices{right:calc(var(--right) + 8px)}
 body:has(#chatPanel,#mixer[open]) nav {opacity:1!important;transform:none!important;pointer-events:auto!important}

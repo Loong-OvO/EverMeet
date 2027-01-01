@@ -21,6 +21,10 @@ function refreshLogin() {
     $('tryHost').hidden = !joined || !offer;
     for (const id of ['tryHost','waitLogin']) {
         $(id).disabled = attempting || !offer || !!busy.size || !!media?.active;
+        if (id==='tryHost') {
+            $(id).setAttribute('aria-busy',String(attempting));
+            continue;
+        }
         $(id).textContent = attempting ? wording('正在登录','Signing in') : wording('尝试主持人登录','Try host sign-in');
     }
     if (attempting && !offer) client.state('withdraw');

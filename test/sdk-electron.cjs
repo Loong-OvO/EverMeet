@@ -135,6 +135,10 @@ module.exports = async (win,view) => {
     await key(host,'Enter');
     await wait(()=>js("document.documentElement.lang==='zh-CN'"),'chinese');
     await click('settingsDone');
+    await click('homeSettings');
+    await wait(()=>js("document.querySelector('.settingsPage h3').textContent==='音频与视频'"),'home default');
+    await shot('home-reopened');
+    await click('settingsDone');
     assert.ok(await js("!$('homeDevices').open && !streams.audio && !streams.video"));
     console.log('HOME_SETTINGS_OK');
     assert.ok(await js("navigator.mediaDevices.getUserMedia({video:true}).then(s=>{s.getTracks().forEach(t=>t.stop());return false},()=>true)"));
@@ -186,7 +190,14 @@ module.exports = async (win,view) => {
     console.log('SDK_TRACKS_OK');
     await shot('05-tracks');
     await click('settings',view());
+    const devicesPage="document.querySelector('.settingsPage h3').textContent==='音频与视频'";
+    assert.ok(await page(devicesPage));
     await shot('06-settings');
+    await page("document.querySelector('#devices .settingsPage .route').id='showCategories';void 0");
+    await click('showCategories',view());
+    await page("document.querySelector('#devices li:last-child').id='aboutChoice';void 0");
+    await click('aboutChoice',view());
+    assert.ok(await page("document.querySelector('.settingsPage h3').textContent==='诊断与关于'"));
     await click('openDiagnostics',view());
     await wait(()=>js("$('diagnostics').open && $('diagToggle').checked"),'settings diagnostics');
     await shot('diagnostics-setting');
@@ -227,6 +238,7 @@ module.exports = async (win,view) => {
     await click('incoming',view());
     await wait(()=>page("document.querySelectorAll('.trackRow').length===2 && /[1-9]\\d* kbps/.test($('mixRows').textContent)"),'measured inbound');
     await shot('people');
+    assert.ok(await page("!$('memberFloat') && !!$('compactMembers')"));
     await key(view(),'Escape');
     assert.ok(await page("!$('mixer').open && originalRoom===conference && originalTiles.length===2 && originalTiles.every(t=>t.isConnected&&t.srcObject.active)"));
     console.log('LAYOUT_STABLE_OK');
@@ -260,6 +272,7 @@ module.exports = async (win,view) => {
     await page('endLoop()');
     assert.equal(await page('remote.size'),0);
     await click('settings',view());
+    await wait(()=>page(devicesPage),'meeting default');
     console.log('DEVICE_COUNTS',await page("[$('audioinput').options.length,$('videoinput').options.length]"));
     for (const kind of ['audio','video']) {
         const hasSecond = await page("$('"+kind+"input').options.length > 1");

@@ -73,11 +73,34 @@ function Volume({channel}:{channel:Channel}){
     const [value,setValue]=useState(channel.value);
     const prior=useRef(1);
     const slider=useRef<HTMLInputElement>(null);
-    const label=channel.shared?t('共享声音','Shared audio'):t('人声','Voice');
+    const label=channel.shared?t('共享声','Shared audio'):t('人声','Voice');
+    const mute=value?t('静音','Mute'):t('恢复声音','Unmute');
+    const reset=t('复位','Reset');
+    const [tip,show]=useState<{left:number;top:number}>();
+    const dragging=useRef(false);
+    function position(x?:number){
+        const input=slider.current!;
+        const rect=input.getBoundingClientRect();
+        const thumb=rect.left+8+(rect.width-16)*input.valueAsNumber/100;
+        show({left:Math.max(rect.left,Math.min(x??thumb,rect.right)),top:rect.top+6});
+    }
+    function leave(){
+        if(!dragging.current)show(undefined);
+    }
     const change=(next:number)=>{
         if(next>0)prior.current=next;
         setValue(next);channel.set(next);
     };
+    useLayoutEffect(()=>{
+        if(!tip)return;
+        const hide=()=>show(undefined);
+        window.addEventListener('resize',hide);
+        document.addEventListener('scroll',hide,true);
+        return ()=>{
+            window.removeEventListener('resize',hide);
+            document.removeEventListener('scroll',hide,true);
+        };
+    },[!!tip]);
     // Native input also handles non-bubbling range updates.
     useLayoutEffect(()=>{
         const input=slider.current!;
@@ -86,10 +109,21 @@ function Volume({channel}:{channel:Channel}){
         return ()=>{input.oninput=null;};
     });
     return <div className="level">
-        <label>{label} <output>{Math.round(value*100)}%</output>
-            <input ref={slider} type="range" min="0" max="100" aria-label={label}/></label>
-        <button onClick={()=>change(value?0:prior.current)}>{value?t('静音','Mute'):t('恢复','Unmute')}</button>
-        <button className="plain" onClick={()=>change(1)}>{t('复位','Reset')}</button>
+        <span>{label}</span>
+        <input ref={slider} type="range" min="0" max="100" aria-label={label} aria-valuetext={Math.round(value*100)+'%'}
+            onPointerDown={e=>{dragging.current=true;position(e.clientX);}}
+            onPointerMove={e=>position(e.clientX)} onPointerEnter={e=>position(e.clientX)}
+            onPointerLeave={leave} onPointerCancel={()=>{dragging.current=false;show(undefined);}}
+            onPointerUp={e=>{dragging.current=false;if(e.pointerType!=='mouse'||!e.currentTarget.matches(':hover'))show(undefined);}}
+            onKeyUp={()=>position()} onFocus={e=>{if(e.target.matches(':focus-visible'))position();}}
+            onBlur={()=>show(undefined)}/>
+        {tip&&createPortal(<span className="levelTip" style={tip}>{Math.round(value*100)}%</span>,document.body)}
+        <button className="plain" title={mute} aria-label={label+' '+mute} onClick={()=>change(value?0:prior.current)}>
+            <img alt="" src={'/assets/jitsi/volume-'+(value?'up':'off')+'.svg'}/>
+        </button>
+        <button className="plain" title={reset} aria-label={label+' '+reset} onClick={()=>change(1)}>
+            <img alt="" src="/assets/jitsi/replay.svg"/>
+        </button>
     </div>;
 }
 function Status({person:p}:{person:Person}){
@@ -98,11 +132,8 @@ function Status({person:p}:{person:Person}){
         {p.self&&<span>{t('本人','You')}</span>}
         {p.host&&<span>{t('主持人','Host')}</span>}
         {p.sharing&&<span>{t('共享中','Sharing')}</span>}
-        {p.speaking&&<span className="speakerFlag">{t('发言人','Speaker')}</span>}
         {p.connection==='interrupted'&&<span>{t('连接中断','Interrupted')}</span>}
         {p.connection==='active'&&<span>{t('已连接','Connected')}</span>}
-        <img alt={p.mic?t('麦克风开','Mic on'):t('麦克风关','Mic off')} src={'/assets/jitsi/'+(p.mic?'mic':'mic-slash')+'.svg'}/>
-        <img alt={p.camera?t('摄像头开','Camera on'):t('摄像头关','Camera off')} src={'/assets/jitsi/'+(p.camera?'video':'video-off')+'.svg'}/>
     </div>;
 }
 const identities=new WeakMap<HTMLElement,number>();
@@ -133,8 +164,18 @@ export function Members(){
             <img alt="" src="/assets/jitsi/sliders.svg"/>
         </button>,p.box.querySelector('.memberTools')!,String(key(p.box))))}
         {createPortal(<><HostPanel/>{list.map(p=><div className="member" key={key(p.box)} tabIndex={-1} id={'member-'+key(p.box)}>
-            <div className="memberName"><span>{Array.from(p.name)[0]}</span><b dir="auto">{p.self?p.name.replace(/（我）$/,''):p.name}</b>
+            <div className="memberName"><span>{Array.from(p.name)[0]}</span><b dir="auto" data-speaking={p.speaking}
+                    aria-label={p.speaking?p.name+t('，正在发言',', speaking'):undefined}>{p.self?p.name.replace(/（我）$/,''):p.name}</b>
                 {!p.self&&<span>#{key(p.box)}</span>}
+                <div className="memberDevices">
+                    {['video','mic'].map(kind=>{
+                        const camera=kind==='video';
+                        const title=camera?(p.camera?t('摄像头开','Camera on'):t('摄像头关','Camera off')):
+                            (p.mic?t('麦克风开','Mic on'):t('麦克风关','Mic off'));
+                        const icon=camera?(p.camera?'video':'video-off'):(p.mic?'mic':'mic-slash');
+                        return <img key={kind} alt={title} title={title} src={'/assets/jitsi/'+icon+'.svg'}/>;
+                    })}
+                </div>
             </div>
             <Status person={p}/>
             {!p.self&&<TrackStats box={p.box}/>}

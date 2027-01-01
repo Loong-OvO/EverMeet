@@ -31,6 +31,9 @@ module.exports=async function({win,wc,at,page,wait,click,snap,input,output,scena
     })()`);
     const preview=await require('./sdk-compact-preview.cjs')({win,wc,click,wait,scenario,page,shot});
     await snap('compact-before');
+    await at('mixButton');
+    assert.ok(await page("$('mixer').open && !$('memberFloat')"));
+    await click('mixClose',wc);
     const open=async()=>{
         await at('compactMembers');
         await wait(()=>win.isMinimized()&&windows().length===1,'compact ready');
@@ -64,14 +67,16 @@ module.exports=async function({win,wc,at,page,wait,click,snap,input,output,scena
     await back('return to maximized');
     await snap('compact-return');
     await preview.stop();
-    // Both entrances must resolve to one Window and one set of receivers.
-    await click('mixButton',wc);
-    await click('memberFloat',wc);
-    await wait(()=>windows().length===1,'panel window');
-    const existing=windows()[0];
-    assert.ok(!win.isMinimized());
+    // Return, then re-enter through the sole meeting control.
+    assert.ok(await page("!$('memberFloat') && document.querySelectorAll('#compactMembers').length===1"));
     const reused=await open();
-    assert.equal(existing,reused);
+    assert.notEqual(floating,reused);
+    win.restore();
+    await wait(()=>!win.isMinimized()&&win.isVisible(),'task switch to main meeting');
+    await delay(500);
+    await at('compactMembers');
+    await wait(()=>windows().length===1&&win.isMinimized(),'reuse from top bar');
+    assert.equal(windows()[0],reused);
     reused.close();
     await back('direct close');
     const crash=await open();

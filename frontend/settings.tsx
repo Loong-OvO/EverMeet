@@ -51,7 +51,7 @@ export function Settings({meeting=false,onName,version}:{meeting?:boolean;onName
     const close=()=>dialog(panel).close();
     const name=useRef<HTMLInputElement>(null);
     const soundReady=useSound(s=>s.ready);
-    return <><dialog id={panel} className="preferencesPanel" aria-labelledby="devicesTitle" onClose={()=>{setReset(false);setChanged(false);setQuery('');setList(false);}}>
+    return <><dialog id={panel} className="preferencesPanel" aria-labelledby="devicesTitle" onClose={()=>{setTab(categories[0]);setReset(false);setChanged(false);setQuery('');setList(false);}}>
         <div className="row"><h2 id="devicesTitle">{t('设置','Settings')}</h2>
             <button className="plain" id={meeting?"dismiss":"settingsDone"} onClick={close}>{t('完成','Done')}</button></div>
         <div className="settingsBody">

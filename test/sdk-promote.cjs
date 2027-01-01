@@ -103,6 +103,7 @@ module.exports = async function({win,host,view,js,page,wait,click,key,shot,size,
     await connected();
     const old = view();
     await wait(()=>page("!$('tryHost').hidden"),'member login available');
+    assert.ok(await page("!$('tryHost').innerText.trim() && $('tryHost').title==='尝试主持人登录' && $('tryHost').ariaLabel===$('tryHost').title && !!$('tryHost').querySelector('svg')"));
     await shot('member-small');
     await size(1024,720);
     await shot('member');

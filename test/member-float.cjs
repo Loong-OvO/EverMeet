@@ -4,8 +4,7 @@ const {BrowserWindow}=require('electron');
 const {setTimeout:delay}=require('node:timers/promises');
 function find(){return BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('/members.html'));}
 async function open({tap,wait,click,shot,key}){
-    await tap('mixButton');
-    await tap('memberFloat');
+    await tap('compactMembers');
     await wait(()=>find()?.isVisible(),'member window visible');
     const win=find(),wc=win.webContents;
     const read=source=>wc.executeJavaScript(source);
@@ -44,6 +43,8 @@ async function basic(api){
     await wait(()=>page("!local.size&&!busy.size"),'float camera off');
     await v.touch('layout');
     await wait(()=>v.read('!document.querySelector(".tile")'),'strip');
+    if(main.isMinimized())main.restore();
+    await wait(()=>!main.isMinimized()&&main.isVisible(),'task switch to meeting');
     main.focus();
     if(require('electron').app.commandLine.hasSwitch('headless')){
         // Headless Ozone has no window manager and may keep both windows focused.
@@ -89,6 +90,10 @@ module.exports.scene=async api=>{
     const {page,wait}=api;
     sample('viewer');
     const v=await open(api);
+    // Restore the main window while keeping the member consumer alive.
+    api.win.restore();
+    api.win.focus();
+    await wait(()=>!api.win.isMinimized(),'main with member window');
     await wait(v.ready,'member shared frame');
     await v.hover();
     sample('both',v.win);
@@ -148,5 +153,5 @@ module.exports.crash=async(v,{wait,page})=>{
     v.wc.once('render-process-gone',()=>console.log('MEMBER_PROCESS_GONE'));
     v.wc.forcefullyCrashRenderer();
     await wait(()=>v.win.isDestroyed(),'crashed window destroyed');
-    await wait(()=>page("!local.size&&joined&&$('memberFloat').getAttribute('aria-pressed')==='false'"),'crash releases frame consumer');
+    await wait(()=>page("!local.size&&joined&&$('compactMembers').getAttribute('aria-pressed')==='false'"),'crash releases frame consumer');
 };
