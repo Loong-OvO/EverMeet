@@ -7,7 +7,7 @@ const {pixels}=require('./sdk-share-pair.cjs');
 // Both main conference tracks are already live. Send a separate synthetic
 // screen to an actual receiver and watch its local copy across minimization.
 module.exports=async function({win,wc,click,wait,scenario,page,shot}){
-    require('./sdk-share.cjs').routeShares(scenario);
+    require('./sdk-share.cjs').routeShares(scenario,{relayGuestLeave:true});
     const tap=id=>click(id,wc);
     await page(`const prop=conference.constructor.prototype.setLocalParticipantProperty;
         conference.constructor.prototype.setLocalParticipantProperty=function(...args){
@@ -63,6 +63,7 @@ module.exports=async function({win,wc,click,wait,scenario,page,shot}){
         async stop(){
             await tap('liveStop');
             await wait(()=>!scenario.captures.size && page('!media.active && selfTest.ended() && !aux.getLocalTracks().length'),'native share stop');
+            await wait(()=>page('!conference.getParticipants().length && !conference.p2pJingleSession'),'sharing guest left');
             await page('selfTest.cleanup();closeVideo()');
         }
     };

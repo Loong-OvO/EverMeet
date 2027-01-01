@@ -1,12 +1,16 @@
 const assert = require('node:assert/strict');
 const {setTimeout:delay} = require('node:timers/promises');
-function routeShares(scenario) {
+function routeShares(scenario,{relayGuestLeave=false}={}) {
     const inbox = ['',''];
     const sent = ['',''];
     scenario.route = (xml,jid,index)=>{
         const from = xml.match(/<presence [^>]*to="([a-z0-9.]+@conference.meet.invalid\/[a-zA-Z0-9_-]+)"/)?.[1];
         const prop = xml.match(/<jitsi_participant_plusShare[^>]*>[a-z0-9:_-]+<\/jitsi_participant_plusShare>/i)?.[0];
-        if (from && prop && prop!==sent[index]) {
+        // Real MUCs notify the remaining participant when the guest leaves.
+        // Without this, an unanswered P2P offer can stall the SDK track queue.
+        if (relayGuestLeave && index===1 && from && /<presence [^>]*type="unavailable"/.test(xml)) {
+            inbox[0] += '<presence xmlns="jabber:client" type="unavailable" from="'+from+'"><x xmlns="http://jabber.org/protocol/muc#user"><item role="none" affiliation="none"/></x></presence>';
+        } else if (from && prop && prop!==sent[index]) {
             sent[index] = prop;
             inbox[1-index] += '<presence xmlns="jabber:client" from="'+from+'"><x xmlns="http://jabber.org/protocol/muc#user"><item role="participant" affiliation="member" jid="'+jid+'"/></x>'+prop+'</presence>';
         }
