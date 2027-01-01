@@ -9,6 +9,7 @@ function mediaControls(config) {
     const selfShares = new Set();
     const videoViews = new Map();
     const viewer = watchWindow(subscriptions);
+    const preview = selfView($('selfView'),client,()=>current);
     const members=memberWindow(roster,subscriptions);
     const owners = ()=>bindings(conference.getParticipants().map(p=>({
         id:p.getId?.(),link:p.getProperty?.('plusShare')
@@ -227,6 +228,7 @@ function mediaControls(config) {
         const s = current;
         if (!s) return;
         current = undefined;
+        preview.clear();
         client.trace('share','STOP_REASON',reason || (closed?'session disposed':message?'share failure':'stop requested'));
         if (!message) $('sharing').close();
         clearInterval(s.timer);
@@ -434,6 +436,7 @@ function mediaControls(config) {
             const report = pc && await pc.getStats();
             if (s!==current) return;
             if (pc!==s.room.getActivePeerConnection()?.peerconnection) {
+                preview.clear();
                 client.trace('rtc','STALE');
                 return;
             }
@@ -495,12 +498,16 @@ function mediaControls(config) {
                     const row = rows.find(r=>r.type==='outbound-rtp' && r.kind==='video' && r.mid===sender?.mid && sender);
                     if (active && row?.frameWidth) info.push(row.frameWidth+' × '+row.frameHeight);
                     if (active && row?.framesPerSecond!=null) info.push(row.framesPerSecond+' fps');
+                    preview.update(s,pc,active && sent>0);
                     describeStream('screenStats',support.portal?'画面':'整屏',info);
                 }
             }
         } catch {
             if (s===current && s.guest) stop('无法确认共享连接的接收状态，已停止共享。','unverified stats');
-            else if (s===current) $('progress').textContent='暂时无法读取发送统计';
+            else if (s===current) {
+                preview.clear();
+                $('progress').textContent='暂时无法读取发送统计';
+            }
         }
         finally { s.reading = false; }
     }
@@ -577,7 +584,7 @@ function mediaControls(config) {
                 : '未能开启共享，请检查当前选项后重试。'); }
     }
     function ready() { subscriptions(); roster(); }
-    function dispose() { disposed=true; members.dispose(); observer.disconnect(); viewer.close(); stop(); }
+    function dispose() { disposed=true; preview.dispose(); members.dispose(); observer.disconnect(); viewer.close(); stop(); }
     return {gain,openShare,begin,mixOpen,roster,ready,regroup,watch,unwatch,own,auxiliary:id=>own(id)||Object.hasOwn(owners(),id),microphone,stop,dispose,
         get active(){return !!current;},get regular(){return current && !current.guest;}};
 }

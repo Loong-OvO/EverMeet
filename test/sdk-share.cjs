@@ -57,8 +57,14 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     await tap('shareStart');
     await wait(()=>page("conference.getLocalTracks().some(t=>t.getVideoType()==='desktop')"),'desktop');
     await shot('capturing');
+    const checkSelf = require('./sdk-selfview.cjs');
+    const selfApi = {page,tap,wait,shot,click,scenario,wc};
+    assert.ok(await page("$('selfView').hidden"));
+    const preview = await checkSelf(selfApi);
     await tap('stopShare');
     await wait(()=>page("!conference.getLocalTracks().length"),'release');
+    await wait(()=>preview.isDestroyed(),'stop closes preview');
+    await page('window.selfTest.cleanup();void 0');
     scenario.displayError=undefined;
     console.log('SCREEN_OK');
     await tap('audio');
@@ -135,6 +141,9 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     await click('close',large.webContents);
     await wait(()=>large.isDestroyed(),'viewer close');
     const floating = await watch('float');
+    await tap('shareButton');
+    await checkSelf(selfApi,floating);
+    await tap('shareClose');
     assert.ok(await floating.webContents.executeJavaScript(`document.getElementById('fit').textContent==='适应'
         && document.querySelector('main').scrollLeft===0 && document.querySelector('main').scrollTop===0`));
     const members=require('./member-float.cjs');
@@ -226,6 +235,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     scenario.cancel = false;
     await tap('shareStart');
     await wait(()=>page("media.active && !!$('soundStats').textContent"),'sound only');
+    assert.ok(await page("$('selfView').hidden"));
     assert.ok(await page("aux.getLocalTracks().length===1 && aux.getLocalTracks()[0].getType()==='audio'"));
     await tap('stopShare');
     await wait(()=>page("!media.active && !aux.getLocalTracks().length && local.size===1"),'stop guest');

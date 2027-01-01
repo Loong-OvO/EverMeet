@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {captureApp} = require('./interaction.cjs');
 let posts = 0, authorized = false;
-const scenario = { states:[], wrongDomain:false, attempts:[], joined:0, blocked:false };
+const scenario = { grants:0,picks:0,guestJoins:0,states:[], wrongDomain:false, attempts:[], joined:0, blocked:false };
 
 module.exports = async (win,view) => {
     const host = win.webContents;
@@ -339,9 +339,10 @@ module.exports = async (win,view) => {
     console.log('WINDOW_RELEASE_OK');
 };
 module.exports.fixture = {
-    capture:{...require('electron'),...require('./canvas-display.cjs')(()=>{},()=>scenario.cancel ? 0 : 1,()=>scenario.displayError,process.env.XDG_SESSION_TYPE==='wayland')},
+    capture:{...require('electron'),...require('./canvas-display.cjs')(()=>scenario.grants++,()=>{ scenario.picks++; return scenario.cancel ? 0 : 1; },()=>scenario.displayError,process.env.XDG_SESSION_TYPE==='wayland')},
     info:()=>({available:true,scope:'离线模拟，已排除会议回放'}),
     guestPost:async(url,signal,body)=>{
+        if (!body.toString().includes(' sid=')) scenario.guestJoins++;
         if (url.searchParams.has('token') || / token="/.test(body.toString())) {
             scenario.leaked = true;
             throw Error('unexpected credential');

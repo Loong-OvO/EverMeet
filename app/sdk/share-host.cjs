@@ -10,8 +10,9 @@ const {bindings} = require('../control.cjs');
 // Only bundled, origin-independent helpers are served to the SDK main frame.
 const {receiveGuard}=require('../capture/receive.cjs');
 const {literal,safeFrame,exception}=require('../diagnostics/messages.cjs');
-const library = [installDisplay,sender,bindings,receiveGuard,literal,safeFrame,exception].map(fn=>fn.toString()).join('\n');
-function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,signal,log=()=>{}}) {
+const selfView = require('./self-view.cjs');
+const library = [selfView,installDisplay,sender,bindings,receiveGuard,literal,safeFrame,exception].map(fn=>fn.toString()).join('\n');
+function install({wc,panel,local,target,name,domains,trusted,enabled,canPreview,fixture,signal,log=()=>{}}) {
     const electron = require('electron');
     const devices = fixture ? fixture.capture : electron;
     let current, attempt=0;
@@ -20,6 +21,9 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
     };
     const viewer = require('../viewer.cjs')(async(_,action,data)=>notify(action,data),null,
         (nonce,visible)=>notify('visible',{nonce,visible}));
+    // Independent window and port. Never replace a remote watch session.
+    const preview = require('../viewer.cjs')(async(_,action,data)=>notify('self-'+action,data),null,
+        (nonce,visible)=>notify('self-visible',{nonce,visible}),true);
     // Release media immediately. Permit only the old BOSH session to send
     // unavailable/terminate while the SDK leaves, never a new allocation.
     const retiring = new Map();
@@ -42,6 +46,7 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
         if (!old) return;
         log('share',message?'HALTED':'SHARE_OFF');
         current = undefined;
+        preview.close();
         if (old.pipe && !signal.aborted && enabled()) {
             retiring.set(old.id,old);
             old.timeout = setTimeout(()=>release(old),1200);
@@ -62,6 +67,13 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
     },{once:true});
     wc.ipc.handle('sdk-share',(event,command,data)=>{
         if (!trusted(event.senderFrame) || !enabled() || !devices) return false;
+        if (command === 'selfView') {
+            if (event.sender!==wc || event.senderFrame!==wc.mainFrame || !canPreview() || !valid()
+                || data?.id!==current.id || typeof data.en!=='boolean' || !current.options.video || !picker.live) return false;
+            const share=current;
+            return preview.open(wc,local,{id:share.id,en:data.en,name:data.en?'My share (local preview)':'我的共享（本机预览）',
+                valid:()=>current===share && canPreview() && valid() && !!picker.live}).then(()=>true,()=>false);
+        }
         if (command === 'watch') {
             if (!/^[a-f0-9-]{36}$/.test(data?.id) || typeof data.floating!=='boolean') return false;
             return viewer.open(wc,local,{id:data.id,name:'共享画面',floating:data.floating}).then(()=>true,()=>false);
@@ -121,6 +133,6 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
         }
         return new Response(null,{status:403});
     }
-    return {post,stop};
+    return {post,stop,closePreview:preview.close};
 }
 module.exports = {install,library};
