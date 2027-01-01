@@ -212,7 +212,22 @@ function mediaControls(config) {
     client.shareEnded((id,message,kind)=>{
         if (current?.id!==id) return;
         if (kind==='audio') dropSound(current,message);
-        else stop(message,'capture ended');
+        else if (kind==='signaling') {
+            const failures={
+                auth:wording('共享访客认证失败。','Sharing guest authentication failed.'),
+                denied:wording('共享连接被拒绝，请检查权限。','Sharing access was denied. Check permissions.'),
+                scope:wording('共享请求超出授权范围。','The sharing request was outside its authorized scope.'),
+                request:wording('共享信令请求无效。','Invalid sharing request.'),
+                response:wording('共享信令响应无效。','Invalid sharing response.'),
+                terminated:wording('共享信令会话已结束。','The sharing session ended.'),
+                size:wording('共享信令响应过大。','The sharing response was too large.'),
+                timeout:wording('共享信令请求超时，请重新共享。','Sharing timed out. Start sharing again.'),
+                http:wording('共享信令服务响应异常，请重新共享。','Unexpected HTTP response. Start sharing again.'),
+                local:wording('无法处理共享信令请求。','Could not process the sharing request.')
+            };
+            stop(failures[message] || wording('共享信令传输失败，请重新共享。','Sharing connection failed. Start sharing again.'),
+                'guest '+message);
+        } else stop(message,'capture ended');
     });
     client.share('info').then(info=>{
         if (!info || disposed) return;
@@ -273,7 +288,7 @@ function mediaControls(config) {
             const fail = ()=>{
                 if (s!==current) return;
                 client.trace('guest','DISCONNECTED');
-                stop('共享成员连接中断，请重新开启。','guest disconnected');
+                stop(wording('共享成员连接中断，请重新开启。','Sharing disconnected. Start sharing again.'),'guest disconnected');
             };
             const link = s.connection = new sdk.JitsiConnection(null,null,{
                 hosts:{...config.hosts},serviceUrl:location.origin+'/share-bind/'+s.id,enableWebsocketResume:false
@@ -295,7 +310,7 @@ function mediaControls(config) {
                         if ([errors.AUTHENTICATION_REQUIRED,errors.MEMBERS_ONLY_ERROR,errors.PASSWORD_REQUIRED,
                             errors.NOT_ALLOWED_ERROR,errors.CONFERENCE_ACCESS_DENIED].includes(reason) && typeof reason==='string') {
                             client.trace('guest','GUEST_AUTH');
-                            return stop('共享访客入会受限，可改用常规画面共享。','guest denied');
+                            return stop(wording('共享访客入会受限，可改用常规画面共享。','Guest access denied. Try standard screen sharing.'),'guest denied');
                         }
                         client.trace('guest','GUEST_REJECTED');
                         stop('共享成员未能入会，请稍后重试。');
@@ -569,6 +584,7 @@ function mediaControls(config) {
             guard(s);
             clearTimeout(s.timeout);
             s.published=true;
+            if (s.guest) client.share('published',s.id).catch(()=>{});
             state();
             client.trace('share','SHARE_ON');
             $('progress').textContent = '正在采集，以下为本机发送状态';

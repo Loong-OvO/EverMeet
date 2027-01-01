@@ -24,7 +24,8 @@ async function probe(guest) {
     const tracks = tx.getSenders().map(s=>s.track);
     const clones = [], clone = raw.clone, PC = window.RTCPeerConnection;
     const rooms = guest ? [conference,aux] : [conference];
-    const constraints = rooms.map(r=>r.setReceiverConstraints);
+    const controls = rooms.flatMap(r=>['setReceiverConstraints','setAudioSubscriptionMode','setLastN']
+        .map(key=>({room:r,key,method:r[key]})));
     let peers = 0, subscriptions = 0;
     raw.clone = function(){
         const copy = clone.call(this);
@@ -35,13 +36,14 @@ async function probe(guest) {
         peers++;
         return new target(...args);
     }});
-    rooms.forEach((r,i)=>r.setReceiverConstraints=function(...args){
+    controls.forEach(({room,key,method})=>room[key]=function(...args){
         subscriptions++;
-        return constraints[i].apply(this,args);
+        return method.apply(this,args);
     });
     window.selfTest = {
         // Simulate the bridge withdrawing and restoring a video sender.
         publish:enabled=>tx.getSenders()[0].replaceTrack(enabled?raw:null),
+        ended:()=>raw.readyState==='ended',
         active:()=>clones.filter(c=>c.readyState==='live').length,
         async sample(){
             const sums = {video:0,audio:0};
@@ -60,7 +62,7 @@ async function probe(guest) {
             }
             delete raw.clone;
             window.RTCPeerConnection = PC;
-            rooms.forEach((r,i)=>r.setReceiverConstraints=constraints[i]);
+            controls.forEach(({room,key,method})=>room[key]=method);
             delete window.selfTest;
         }
     };
@@ -149,3 +151,5 @@ module.exports = async function check({page,tap,wait,shot,click,scenario,wc},rem
     await wait(()=>viewers()[0]?.isVisible() && page('selfTest.active()===1'),'fresh preview');
     return viewers()[0];
 };
+
+module.exports.probe = probe;

@@ -8,7 +8,7 @@ profile=$(mktemp -d "$PWD/out/sdk-XXXXXXXX")
 output=${EVERMEET_UI_SHOTS:-"$profile"}
 mkdir -p "$output"
 export EVERMEET_UI_SHOTS="$(realpath "$output")"
-env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u XDG_RUNTIME_DIR TMPDIR="$profile" HOME="$profile" PLUS_SDK_TEST=isolated \
+EVERMEET_SDK_CASE="${1:-all}" env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u XDG_RUNTIME_DIR TMPDIR="$profile" HOME="$profile" PLUS_SDK_TEST=isolated \
 unshare --user --map-current-user --net --keep-caps sh -ec '
     ip link set lo up
     ip link add stats0 type veth peer name stats1
@@ -24,7 +24,13 @@ sh -ec '
     # The member lifecycle test terminates its own isolated renderer.
     ulimit -c 0
     export XDG_SESSION_TYPE=x11
-    for step in first restart wait promote cookies cleared chat moderation media portal; do
+    steps="first restart wait promote cookies cleared chat moderation media portal"
+    case "$EVERMEET_SDK_CASE" in
+        recovery) steps=recovery ;;
+        sharing) steps="media portal" ;;
+    esac
+    for step in $steps; do
+        if [ "$step" = recovery ]; then export XDG_SESSION_TYPE=wayland; fi
         if [ "$step" = portal ]; then
             export XDG_SESSION_TYPE=wayland EVERMEET_UI_SHOTS="$EVERMEET_UI_SHOTS/portal"
             mkdir -p "$EVERMEET_UI_SHOTS"
