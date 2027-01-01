@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const {setTimeout:delay}=require('node:timers/promises');
 const {BrowserWindow}=require('electron');
-module.exports=async function({win,wc,at,page,wait,input,snap,size,click,shot}){
+module.exports=async function({win,wc,at,page,wait,input,snap,size,click,shot,key}){
     const check=async(expr,why)=>assert.ok(await page(expr),why);
     const until=(expr,why)=>wait(()=>page(expr),why);
     async function point(selector,window=win){
@@ -119,5 +119,6 @@ module.exports=async function({win,wc,at,page,wait,input,snap,size,click,shot}){
     await at('unpinMember');
     await check("conference===pinsRoom && testSources.every(t=>t.readyState==='live')",'unchanged session');
     console.log('PIN_MINI_OK main-independent');
+    await require('./sdk-dock.cjs')({win,page,input,point,snap,dbl,at,check,until,size,wc,key});
     await click('exit',wc);
 };

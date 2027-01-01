@@ -28,8 +28,21 @@ label { margin:12px 0 }
 nav { z-index:2; transition:opacity .16s ease-out, transform .16s ease-out; box-shadow:inset 0 0 0 1px #ffffff14 }
 .joined:not(.fixed) nav { position:absolute; bottom:6px }
 .joined:not(.fixed) nav.idle { opacity:0; transform:translateY(8px); pointer-events:none }
-.fixed nav { width:100%; margin:0; justify-content:center; border-radius:0 }
-.fixed #pin { background:var(--action) }
+.fixed nav { position:relative; width:100%; margin:0; justify-content:center; border-radius:0 }
+/* A child touches the right edge, so crossing onto it keeps nav:hover.
+   Remain tabbable without intercepting clicks over the meeting. */
+html body nav button#pin {
+    position:absolute;right:-26px;top:0;width:26px;height:26px;min-width:0;min-height:0;
+    padding:5px;border-radius:6px;background:#30343b;opacity:0;pointer-events:none
+}
+body nav #pin img {width:16px;height:16px}
+body.fixed nav #pin {right:4px;top:4px;background:var(--action)}
+body nav:is(:hover,:has(:focus-visible)) #pin {opacity:1;pointer-events:auto}
+body nav #pin:hover {background:#425779}
+@media(any-hover:none),(pointer:coarse){
+    body nav:not(.idle) #pin,body.fixed nav #pin {opacity:1;pointer-events:auto}
+}
+@media(prefers-reduced-motion:no-preference){body nav #pin {transition:opacity .12s}}
 .joined:not(.fixed) .name { bottom:auto; top:8px }
 @media(max-width:360px) {
     nav { gap:5px }

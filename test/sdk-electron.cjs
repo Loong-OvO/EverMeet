@@ -252,9 +252,16 @@ module.exports = async (win,view) => {
     assert.ok(await page("document.querySelector('#tiles .lead').getBoundingClientRect().top>document.querySelector('#tiles section:not(.lead)').getBoundingClientRect().top"));
     await click('layout',view());
     await click('layout-grid',view());
+    async function hoverBar(){
+        const [x,y]=await page("(()=>{const r=$('exit').getBoundingClientRect();return [Math.round(r.x+5),Math.round(r.y+8)]})()");
+        view().sendInputEvent({type:'mouseMove',x,y});
+        await wait(()=>page("getComputedStyle($('pin')).pointerEvents==='auto'"),'dock corner');
+    }
+    await hoverBar();
     await click('pin',view());
     assert.ok(await page("$('tiles').getBoundingClientRect().bottom <= bar.getBoundingClientRect().top"));
     await shot('07-pinned');
+    await hoverBar();
     await click('pin',view());
     await require('./sdk-orientation.cjs')({page,view,size,wait,shot});
     await page('endLoop()');

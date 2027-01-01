@@ -64,7 +64,7 @@ function Toolbar(){
         window.addEventListener('keydown',key);
         return ()=>window.removeEventListener('keydown',key);
     },[]);
-    const pinText=fixed?t('恢复悬浮','Float toolbar'):t('固定到底栏','Dock toolbar');
+    const pinText=fixed?t('取消固定底栏','Undock toolbar'):t('固定底栏','Dock toolbar');
     return <>
         <nav aria-label={t('会议控制','Meeting controls')}>
             {action('audio','mic-slash',t('开启麦克风','Unmute'))}
@@ -73,11 +73,11 @@ function Toolbar(){
             {action('mixButton','sliders',t('成员与音量','People and volume')+(waiting?t('，等待入会 ', ', waiting ')+waiting:''))}
             <ChatButton/>
             {action('settings','gear',t('设置','Settings'))}
+            <button id="exit" aria-label={t('离开','Leave')} className="danger" onClick={()=>window.controls.exit()}><img alt="" src="/assets/jitsi/hangup.svg"/>{t('离开','Leave')}</button>
             <button id="pin" aria-pressed={fixed} title={pinText} aria-label={pinText}
                 onClick={()=>pin(document.body.classList.toggle('fixed'))}>
                 <img alt="" src={'/assets/jitsi/'+(fixed?'pinned':'pin')+'.svg'}/>
             </button>
-            <button id="exit" aria-label={t('离开','Leave')} className="danger" onClick={()=>window.controls.exit()}><img alt="" src="/assets/jitsi/hangup.svg"/>{t('离开','Leave')}</button>
         </nav>
         <dialog id="keyHelp"><h2>{t('快捷键','Shortcuts')}</h2>
             <p>{t('M 麦克风，V 摄像头，P 成员，C 聊天，W 布局，D 共享，Shift+D 停止共享，S 全屏，F6 聚焦会控。','M microphone, V camera, P people, C chat, W layout, D share, Shift+D stop sharing, S full screen, F6 controls.')}</p>
