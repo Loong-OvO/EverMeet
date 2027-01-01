@@ -76,3 +76,10 @@ body.joined:not(.fixed):has(#chatPanel,#mixer[open]) #tiles{margin-bottom:var(--
     body:has(#mixer[open],#chatPanel) .meeting-notice {flex:none;padding-block:10px;min-height:46px}
     #chatPanel {overflow:auto}
 }
+@media(max-width:659px){
+    body:has(#mixer[open],#chatPanel):has(.meeting-notice.pin) :is(#mixer[open],#chatPanel){bottom:calc(var(--bottom) + 80px)}
+    body:has(#mixer[open],#chatPanel) .meeting-notices:has(.pin){max-height:80px}
+}
+@media(min-width:660px) and (max-width:960px){
+    body:has(#mixer[open]):has(#chatPanel) .meeting-notices:has(.pin){right:8px}
+}

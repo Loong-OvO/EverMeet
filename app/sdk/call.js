@@ -135,8 +135,14 @@ function tile(id,name) {
         const tools=document.createElement('div');
         tools.className='memberTools';
         el.append(avatar,tools,label);
+        el.tabIndex=0;
+        el.setAttribute('aria-keyshortcuts','Enter');
+        el.onkeydown=event=>{
+            if(event.target===el && event.key==='Enter' && !event.isComposing && !event.repeat
+                && !event.altKey && !event.ctrlKey && !event.metaKey)window.meetingUI.focus(el);
+        };
         el.ondblclick=event=>{
-            if (!event.target.closest('button,input')) window.meetingUI.focus(el);
+            if (!event.target.closest('button,input,.memberTools,.watchControls')) window.meetingUI.focus(el);
         };
         $('tiles').append(el);
         tiles.set(id,el);
@@ -579,6 +585,7 @@ window.controls = {
         $('phase').textContent=phaseLabel(conference);
         refreshLogin();
     },
+    pinNotice:(name,on)=>notices?.pin(name,on),
     gain:(shared,value)=>media?.gain(shared,value),
     summary:()=>({
         room:setup.name,link:setup.origin+'/'+encodeURIComponent(setup.name),name:setup.nickname,

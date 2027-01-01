@@ -28,6 +28,7 @@ module.exports=async function({win,view,page,js,click,wait,size,key,output,scena
         input(Math.round(p.x+r[0]*wc.getZoomFactor()),Math.round(p.y+r[1]*wc.getZoomFactor()),'down','up');
         await delay(320);
     };
+    if(process.env.PLUS_PIN_TEST==='1')return require('./sdk-pins.cjs')({win,wc,at,page,wait,input,snap,size,key,click,shot});
     await snap('native');
     await at('overview');
     await snap('native-info');

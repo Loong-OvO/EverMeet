@@ -2,7 +2,7 @@ import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {el,useText} from './state';
 import {MainRates} from './metrics';
 import {useSummary} from './session';
-import {LayoutOptions,layoutName,useCount} from './people';
+import {PinButton,LayoutOptions,layoutName,useCount} from './people';
 
 type Panel='overview'|'duration'|'network'|'layout';
 const clock=(ms:number)=>[3600,60,1].map((unit,i)=>String(Math.floor(ms/1000/unit)%(i?60:Infinity)).padStart(2,'0')).join(':');
@@ -164,6 +164,7 @@ export function MeetingBar(){
                 {button('duration',<time id="clock">{meeting?(meeting.start?clock(Math.max(0,Date.now()-meeting.start)):t('本机 ','You ')+clock(joined)):''}</time>)}
                 {button('network',<span className={'signal '+main?.status}/>)}
                 {button('layout',<svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" fill="currentColor"><path d="M1 1h8v8H1zm10 0h8v8h-8zM1 11h8v8H1zm10 0h8v8h-8z"/></svg>)}
+                <PinButton/>
                 <button id="compactMembers" title={tip} aria-label={tip} disabled={!meeting?.connected}>
                     <img src="/assets/jitsi/pip.svg" alt=""/><span>{compact}</span>
                 </button>

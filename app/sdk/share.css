@@ -160,3 +160,16 @@ body.cinema:has(#meetingBar:not(.asleep)) :is(#chatPanel,#mixer[open]){top:var(-
 @media(max-width:760px){
     #compactMembers span {display:none}
 }
+.memberHeading {cursor:pointer;border-radius:5px}
+.memberHeading:focus-visible,#tiles section:focus-visible {outline:2px solid var(--focus);outline-offset:1px}
+.memberName .disclose {margin-left:auto;color:var(--muted)}
+.memberName img {width:16px;height:16px}
+#meetingBar #unpinMember {color:#bdd9ff;background:#24364d;gap:4px}
+@media(max-width:1020px){#unpinMember span{display:none}}
+@media(max-width:480px){
+    #meetingBar:has(#unpinMember) #overview img {display:none}
+    #meetingBar:has(#unpinMember) #clock {font-size:12px}
+}
+@media(min-width:920px) and (max-width:1130px){
+    #meetingBar:has(#unpinMember) :is(#example,#phase,#compactMembers span){display:none}
+}

@@ -61,3 +61,8 @@
 .meeting-notice span { unicode-bidi:plaintext }
 
 .interrupted .meeting-notice:not(.warning:has(button[hidden])) { display:none }
+.meeting-notice.pin {order:-1}
+.meeting-notice.pin i {mask-image:url(../../assets/jitsi/pinned.svg)}
+.meeting-notice.pin small {display:block;color:#454b55;font-size:12px;font-weight:400}
+.meeting-notice.pin span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meeting-notice.pin small {white-space:normal}

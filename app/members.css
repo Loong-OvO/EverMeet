@@ -33,3 +33,9 @@ section:is([data-count="5"],[data-count="6"]){grid-template-columns:repeat(3,min
 @media(prefers-reduced-motion:reduce){nav{animation:none}}
 .shell{display:flex;flex-direction:column;height:100%;min-height:0}
 .tile span img{height:14px;width:14px;vertical-align:middle;margin-right:4px}
+#unpin {background:#264576}
+#hideTile {font-size:12px}
+.pinFeedback{position:absolute;bottom:6px;right:6px;max-width:calc(100% - 12px);border-radius:6px;
+    background:white;color:#141414;padding:7px 12px;font-size:13px;font-weight:600;pointer-events:none}
+.pinFeedback bdi{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pinFeedback small{display:block;font-size:12px;color:#454b55;font-weight:400}

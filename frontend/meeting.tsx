@@ -20,6 +20,7 @@ declare global {
         client:{checkpoint(value:number[]):void;invite():Promise<boolean>;fullscreen(cb:(value:boolean)=>void):void;preference:Preference;share(action:'quality',value:Sound):Promise<boolean>};
         controls:Record<Action|'stop'|'begin',()=>void> & {rename(value:string):void;refreshLabels():void;
             gain(shared:boolean,value:number):void;
+            pinNotice(name:string,on:boolean):void;
             summary():Snapshot;
             connection():RTCPeerConnection|undefined;
             source(id:string):{box:HTMLElement;desktop:boolean}|undefined};
@@ -115,7 +116,7 @@ window.meetingUI={
     connectRoom(meeting,offset){stopStats=measure(trackMeter(),offset);activeMeeting=meeting;connectChat(meeting);bindHost(meeting);},
     pauseRoom(){pauseChat();closeHost();},
     resumeRoom(){resumeChat();if(activeMeeting)bindHost(activeMeeting);},
-    closeRoom(){stopStats?.();stopStats=undefined;activeMeeting=undefined;closeChat();closeHost();},
+    closeRoom(){people([]);stopStats?.();stopStats=undefined;activeMeeting=undefined;closeChat();closeHost();},
     prepareShare,shareOptions,
     loadSound:value=>useSound.setState({value,ready:true}),
     sound:()=>useSound.getState().value,

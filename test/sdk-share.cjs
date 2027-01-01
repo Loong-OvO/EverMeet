@@ -153,10 +153,22 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     await tap('layout-speaker');
     assert.equal(await page("$('tiles').dataset.layout"),'speaker');
     await shot('speaker-share');
+    const [px,py]=await page(`(()=>{
+        const video=tiles.get('sample').querySelector('video:not([hidden])');
+        const r=video.getBoundingClientRect();
+        return [Math.floor(r.x+r.width/2),Math.floor(r.y+r.height/2)];
+    })()`);
+    for(const clickCount of [1,2])for(const type of ['mouseDown','mouseUp'])
+        wc.sendInputEvent({type,x:px,y:py,button:'left',clickCount});
+    await wait(()=>page("!!$('unpinMember') && tiles.get('sample').classList.contains('lead') && tiles.get('cast').hidden"),'pinned bound screen owner');
     const large = await watch('detach');
+    assert.ok(await page("!!$('unpinMember') && media.active"));
     if (portal) await require('./viewer-pan.cjs')({large,click,shot,wait});
     await click('close',large.webContents);
     await wait(()=>large.isDestroyed(),'viewer close');
+    await tap('unpinMember');
+    assert.equal(await page("$('tiles').dataset.layout"),'speaker');
+    console.log('PIN_BOUND_VIEWER_OK');
     const floating = await watch('float');
     await tap('shareButton');
     await checkSelf(selfApi,floating);

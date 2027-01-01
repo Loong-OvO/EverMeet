@@ -27,14 +27,27 @@ interface Person {
 type Layout=Prefs['layout'];
 const useRoom=create<{list:Person[];layout?:Layout;top?:boolean;focus?:HTMLElement}>(()=>({list:[]}));
 export function people(list:Person[]){
-    useRoom.setState(s=>({list,focus:list.some(p=>p.box===s.focus)?s.focus:undefined}));
+    const previous=useRoom.getState();
+    const focus=list.find(p=>p.box===previous.focus)?.box;
+    if(previous.focus&&!focus&&list.length){
+        const gone=previous.list.find(p=>p.box===previous.focus);
+        if(gone)window.controls.pinNotice(targetName(gone,previous.list),false);
+    }
+    useRoom.setState({list,focus});
 }
 function useLayout(){
     const preferred=useUI(s=>s.layout);
     const current=useRoom(s=>s.layout);
-    return current??preferred;
+    const focused=useRoom(s=>!!s.focus);
+    const selected=current??preferred;
+    return focused&&selected==='grid'?'speaker':selected;
 }
-useUI.subscribe((s,old)=>{if(s.layout!==old.layout)useRoom.setState({layout:undefined,top:false,focus:undefined});});
+useUI.subscribe((s,old)=>{
+    if(s.layout===old.layout)return;
+    const {focus}=useRoom.getState();
+    if(s.layout==='grid'&&focus)focusPerson(focus);
+    useRoom.setState({layout:undefined,top:false});
+});
 export const useCount=()=>useRoom(s=>s.list.length);
 export function LayoutOptions(){
     const current=useLayout(),top=useRoom(s=>s.top);
@@ -55,12 +68,34 @@ export function LayoutOptions(){
     }}>
         {choices.map(([key,label])=><button id={'layout-'+key} role="menuitemradio" key={key}
             aria-checked={key===(current==='speaker'&&top?'top':current)}
-            onClick={()=>useRoom.setState({layout:key==='top'?'speaker':key,top:key==='top',focus:undefined})}>{label}</button>)}
+            onClick={()=>{
+                const {focus}=useRoom.getState();
+                if(key==='grid'&&focus)focusPerson(focus);
+                useRoom.setState({layout:key==='top'?'speaker':key,top:key==='top'});
+            }}>{label}</button>)}
     </div>;
 }
+function targetName(p:Person,list:Person[]){
+    return displayName(p.name)+(list.some(other=>other!==p&&other.name===p.name)?' #'+key(p.box):'');
+}
 export function focusPerson(box:HTMLElement){
-    const undo=useRoom.getState().focus===box;
-    useRoom.setState({layout:undo?'grid':'speaker',focus:undo?undefined:box});
+    const {focus,list}=useRoom.getState();
+    const person=list.find(p=>p.box===box);
+    if(!person||!box.isConnected||box.hidden)return;
+    const undo=focus===box;
+    useRoom.setState({focus:undo?undefined:box});
+    window.controls.pinNotice(targetName(person,list),!undo);
+}
+export function PinButton(){
+    const {focus,list}=useRoom();
+    const t=useText();
+    const pinned=list.find(p=>p.box===focus);
+    if(!pinned)return null;
+    const tip=t('解除固定 ','Unpin ')+targetName(pinned,list);
+    return <button id="unpinMember" title={tip} aria-label={tip} onClick={()=>{
+        focusPerson(pinned.box);
+        el('layout').focus();
+    }}><img alt="" src="/assets/jitsi/pinned.svg"/><span>{t('已固定','Pinned')}</span></button>;
 }
 export function layoutName(){
     const t=useText();
@@ -115,10 +150,48 @@ function open(box:HTMLElement){
     if(!dialog('mixer').open)el('mixButton').click();
     requestAnimationFrame(()=>el('member-'+key(box))?.focus());
 }
+function MemberRow({p,pinned}:{p:Person;pinned:boolean}){
+    const t=useText();
+    const [expanded,expand]=useState(true);
+    const timer=useRef<number>(undefined);
+    const cancel=()=>window.clearTimeout(timer.current);
+    useLayoutEffect(()=>cancel,[]);
+    const hint=pinned?t('解除固定','Unpin'):t('固定画面','Pin video');
+    return <div className="member" tabIndex={-1} id={'member-'+key(p.box)}
+        onFocus={e=>{if(e.target===e.currentTarget)expand(true);}}>
+        <div className="memberHeading" role="button" tabIndex={0} aria-expanded={expanded}
+            aria-keyshortcuts="Enter Space" title={t('双击或按 Enter ','Double-click or press Enter to ')+hint}
+            onClick={e=>{
+                cancel();
+                if(!e.detail)expand(v=>!v);
+                else if(e.detail===1)timer.current=window.setTimeout(()=>expand(v=>!v),500);
+            }}
+            onDoubleClick={()=>{cancel();focusPerson(p.box);}}
+            onKeyDown={e=>{
+                if(e.nativeEvent.isComposing||e.repeat||e.altKey||e.ctrlKey||e.metaKey)return;
+                if(e.key==='Enter'||e.key===' '){
+                    e.preventDefault();cancel();
+                    if(e.key==='Enter')focusPerson(p.box);else expand(v=>!v);
+                }
+            }}>
+            <div className="memberName"><span>{Array.from(p.name)[0]}</span><b dir="auto">{p.self?p.name.replace(/（我）$/,''):p.name}</b>
+                {!p.self&&<span>#{key(p.box)}</span>}
+                {pinned&&<img src="/assets/jitsi/pinned.svg" alt={t('已固定','Pinned')}/>}
+                <span className="disclose" aria-hidden="true">{expanded?'⌃':'⌄'}</span>
+            </div>
+            <Status person={p}/>
+        </div>
+        <div hidden={!expanded}>
+            {!p.self&&<TrackStats box={p.box}/>}
+            {p.channels.map(channel=><Volume key={channel.identity} channel={channel}/>)}
+            {!p.self&&<MemberActions box={p.box} label={displayName(p.name)+' #'+key(p.box)}/>}
+        </div>
+    </div>;
+}
 export function Members(){
     const {list,focus,top}=useRoom();
     const layout=useLayout();
-    const t=useText();
+    const en=useUI(s=>s.language==='en');
     useLayoutEffect(()=>{
         const lead=focus??list.find(p=>p.sharing&&!p.self)?.box??list.find(p=>p.speaking)?.box??list.find(p=>!p.self)?.box??list[0]?.box;
         el('tiles').classList.toggle('above',!!top);
@@ -126,20 +199,13 @@ export function Members(){
         for(const p of list){
             p.box.classList.toggle('lead',p.box===lead);
             p.box.classList.toggle('activeSpeaker',p.speaking);
+            p.box.setAttribute('aria-label',targetName(p,list)+' '+(focus===p.box?(en?'Unpin':'解除固定'):(en?'Pin video':'固定画面')));
         }
-    },[list,layout,focus,top]);
+    },[list,layout,focus,top,en]);
     return <>
-        {list.map(p=>createPortal(<button className="quickVolume" aria-label={p.name+' '+t('音量','Volume')} onClick={()=>open(p.box)}>
+        {list.map(p=>createPortal(<button className="quickVolume" aria-label={p.name+' '+(en?'Volume':'音量')} onClick={()=>open(p.box)}>
             <img alt="" src="/assets/jitsi/sliders.svg"/>
         </button>,p.box.querySelector('.memberTools')!,String(key(p.box))))}
-        {createPortal(<><HostPanel/>{list.map(p=><div className="member" key={key(p.box)} tabIndex={-1} id={'member-'+key(p.box)}>
-            <div className="memberName"><span>{Array.from(p.name)[0]}</span><b dir="auto">{p.self?p.name.replace(/（我）$/,''):p.name}</b>
-                {!p.self&&<span>#{key(p.box)}</span>}
-            </div>
-            <Status person={p}/>
-            {!p.self&&<TrackStats box={p.box}/>}
-            {p.channels.map(channel=><Volume key={channel.identity} channel={channel}/>)}
-            {!p.self&&<MemberActions box={p.box} label={displayName(p.name)+' #'+key(p.box)}/>}
-        </div>)}</>,el('mixRows'))}
+        {createPortal(<><HostPanel/>{list.map(p=><MemberRow key={key(p.box)} p={p} pinned={focus===p.box}/>)}</>,el('mixRows'))}
     </>;
 }
