@@ -135,6 +135,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     });
     await wait(()=>page("!!window.loopReady"),'loopback');
     await tap('mixButton');
+    await require('./sdk-trim.cjs')({page,wait,wc,tap,key,shot,size});
     await shot('remote-mix');
     await tap('mixClose');
     await require('./sdk-bar.cjs')({tap,wc,page,wait,shot,key,size});

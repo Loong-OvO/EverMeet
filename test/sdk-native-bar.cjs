@@ -73,7 +73,10 @@ module.exports=async function({win,view,page,js,click,wait,size,key,output,scena
     input(700,500);
     await wait(()=>page("document.body.classList.contains('cinema')"),"fullscreen state");
     await delay(2200);
-    await key(wc,'F6');
+    await wait(()=>win.isFocused()&&win.isVisible(),'meeting focused before F6');
+    input('key',64); // KEY_F6 through the isolated Wayland seat
+    await delay(300);
+    console.log('TRIM_FOCUS',await page("['audio','video','duration','compactMembers'].includes(document.activeElement.id)?document.activeElement.id:'other'"),await page("$('meetingBar').classList.contains('asleep')"));
     assert.ok(await page("!$('meetingBar').classList.contains('asleep')&&document.activeElement===$('audio')"));
     const members=()=>require('electron').BrowserWindow.getAllWindows().filter(w=>w.webContents.getURL().endsWith('/members.html'));
     await delay(300);
@@ -92,7 +95,17 @@ module.exports=async function({win,view,page,js,click,wait,size,key,output,scena
     await key(wc,'End');
     await key(wc,'Enter');
     await wait(()=>page("document.documentElement.lang==='en'"),'english');
+    await wait(()=>page("document.querySelector('.settingsPage h3').textContent==='General'"),'keep manual choice');
+    await snap('trim-general');
     await at('dismiss');
+    await at('settings');
+    assert.ok(await page("document.querySelector('.settingsPage h3').innerText==='Audio & video'"));
+    await at('dismiss');
+    await at('mixButton');
+    await page("tile('remote','Autumn Mountain 长名称 Audrey Example Participant 1234567890');conference.eventEmitter.emit(sdk.events.conference.DOMINANT_SPEAKER_CHANGED,'remote');void 0");
+    await wait(()=>page("!!document.querySelector('.memberName b[data-speaking=true]')"),'english speaker');
+    await snap('trim-english');
+    await at('mixClose');
     await at('network');
     assert.ok(await page("$('networkStats').textContent.includes('Estimated uplink')"));
     await snap('native-english');

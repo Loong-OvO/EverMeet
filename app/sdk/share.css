@@ -60,20 +60,25 @@
 #tiles .name {max-width:calc(100% - 56px)}
 .member {padding:12px 0;border-top:1px solid #444;margin-top:10px}
 .memberName,.badges,.level {display:flex;align-items:center;gap:7px}
-.memberName b {overflow-wrap:anywhere}
+.memberName b {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:23px;
+    text-decoration:underline 2px transparent;text-underline-offset:3px;text-decoration-skip-ink:none}
+.memberName b[data-speaking=true] {text-decoration-color:#43cf8d}
+.memberName>span {flex:none}
+.memberDevices {margin-left:auto;display:flex;gap:8px;flex:none}
+.memberDevices img,.level img {width:18px;height:18px}
+.badges:empty {display:none}
+#mixRows .level {display:grid;grid-template-columns:4em minmax(0,1fr) 32px 32px;margin-top:6px}
+#mixRows .level>span {font-size:13px;color:var(--muted);line-height:16px}
+#mixRows .level input {margin:0;min-width:0;height:32px}
+#mixRows .level button {width:32px;padding:0}
 .memberName span:first-child {display:grid;place-items:center;background:#2962b0;width:30px;height:30px;border-radius:50%;flex:none}
 .badges {margin-top:8px;flex-wrap:wrap}
 .badges span {background:#393939;padding:3px 6px;border-radius:5px;font-size:12px}
-.badges .speakerFlag {color:#95e5c5;background:#1a352d}
 .level button {padding:4px 8px;min-height:32px;flex:none}
-.level label {flex:1;min-width:0}
 @media(max-width:420px){nav {gap:3px}nav button{min-width:32px;padding:5px}}
 @media(max-width:580px){
     #tiles[data-layout=speaker] {grid-template-columns:minmax(0,3fr) minmax(82px,1fr)}
 }
-#memberFloat {display:flex;align-items:center;gap:7px;padding:6px 8px;color:#adceff;background:#24364d}
-#memberFloat::before {content:"";width:17px;height:17px;background:currentColor;mask:url('/assets/jitsi/pip.svg') center/contain no-repeat}
-#memberFloat:hover {background:#314e72}
 #tiles[data-layout=speaker].above {grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:minmax(72px,1fr) minmax(0,4fr)}
 #tiles[data-layout=speaker].above section.lead {grid-row:2;grid-column:1/-1}
 #tiles[data-layout=speaker].above section:not(.lead){grid-column:auto;grid-row:1}
@@ -133,7 +138,7 @@ body.cinema:has(#meetingBar:not(.asleep)) :is(#chatPanel,#mixer[open]){top:var(-
     #meetingSummary {gap:1px}
     #meetingBar #meetingSummary button{padding-inline:6px;font-size:13px}
     #meetingBar #overview{gap:3px}
-    #meetingBar #tryHost {position:absolute;bottom:38px;left:32px}
+    #meetingBar #tryHost {position:absolute;bottom:38px;left:38px}
     #meetingBar:has(#tryHost:not([hidden]):enabled) :is(.brand b,#example){display:none}
     #meetingBar:has(#tryHost:not([hidden]):enabled){padding-right:128px}
 }
@@ -144,7 +149,6 @@ body.cinema:has(#meetingBar:not(.asleep)) :is(#chatPanel,#mixer[open]){top:var(-
 }
 @media(max-width:370px){
     #meetingBar #meetingSummary button{padding-inline:3px}
-    #meetingBar #tryHost{font-size:12px;max-width:118px}
     #meetingBar #meetingSummary #overview {min-width:24px}
     #meetingBar #meetingSummary #liveStop {font-size:12px}
     #meetingBar .brand b{display:none}
@@ -162,7 +166,7 @@ body.cinema:has(#meetingBar:not(.asleep)) :is(#chatPanel,#mixer[open]){top:var(-
 }
 .memberHeading {cursor:pointer;border-radius:5px}
 .memberHeading:focus-visible,#tiles section:focus-visible {outline:2px solid var(--focus);outline-offset:1px}
-.memberName .disclose {margin-left:auto;color:var(--muted)}
+.memberName .disclose {color:var(--muted)}
 .memberName img {width:16px;height:16px}
 #meetingBar #unpinMember {color:#bdd9ff;background:#24364d;gap:4px}
 @media(max-width:1020px){#unpinMember span{display:none}}

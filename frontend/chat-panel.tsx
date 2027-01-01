@@ -1,3 +1,4 @@
+import {createPortal} from 'react-dom';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import {clearChat,useChat,readChat,selectChat} from './chat';
@@ -6,24 +7,31 @@ import {parts,copyable} from './chat-text';
 import {Composer} from './chat-editor';
 import {el,useText} from './state';
 
-function Entry({item,mine}:{item:ChatEntry;mine:boolean}){
+type Feedback={key:number;message:string;left:number;top:number};
+function Entry({item,mine,report}:{item:ChatEntry;mine:boolean;report:(value:Feedback)=>void}){
     const t=useText();
-    const [copy,setCopy]=useState('');
     const name=mine?t('我','Me'):item.name||t('参会者','Participant');
     const time=new Date(item.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false});
     if(item.text===undefined)return <p className="chatEvent chatMessageEvent"><bdi>{name}</bdi>
         {item.kind==='join'?t(' 加入了会议',' joined'):t(' 离开了会议',' left')} {time}</p>;
     const text=item.text;
-    function copySource(){
+    function copySource(e:React.MouseEvent<HTMLButtonElement>){
+        const rect=e.currentTarget.getBoundingClientRect();
+        const setCopy=(message:string)=>report({key:item.key,message,left:rect.left+rect.width/2,top:rect.top});
+        let written=false;
         if(!copyable(text)){setCopy(t('链接或敏感信息不可复制','Links or sensitive text blocked'));return;}
         const transfer=(event:ClipboardEvent)=>{
             event.preventDefault();
-            event.clipboardData?.setData('text/plain',text);
+            if(event.clipboardData){
+                event.clipboardData.setData('text/plain',text);
+                written=true;
+            }
         };
         document.addEventListener('copy',transfer,{once:true});
         try{
-            setCopy(document.execCommand('copy')?t('已复制','Copied'):t('复制失败','Copy failed'));
-        }finally{document.removeEventListener('copy',transfer);}
+            setCopy(document.execCommand('copy')&&written?t('已复制','Copied'):t('复制失败','Copy failed'));
+        }catch{setCopy(t('复制失败','Copy failed'));}
+        finally{document.removeEventListener('copy',transfer);}
     }
     return <article className={mine?'ownMessage':''}>
         <span className="chatAvatar">{Array.from(name)[0]}</span>
@@ -34,10 +42,9 @@ function Entry({item,mine}:{item:ChatEntry;mine:boolean}){
                 </button>
             </div>
             <div dir="auto" className="chatText">{parts(text).map(({tag:Tag,text},i)=><Tag key={i}>{text}</Tag>)}</div>
-            {item.status&&<small className={item.status==='failed'?'chatWarning':''}>
-                {{unconfirmed:t('已尝试，未确认','Attempted, unconfirmed'),echoed:t('已收到本人回声','Room echo received'),failed:t('发送失败','Send failed')}[item.status]}
+            {item.status&&item.status!=='echoed'&&<small className={item.status==='failed'?'chatWarning':''}>
+                {{unconfirmed:t('已尝试，未确认','Attempted, unconfirmed'),failed:t('发送失败','Send failed')}[item.status]}
             </small>}
-            {copy&&<small role="status">{copy}</small>}
         </div>
     </article>;
 }
@@ -117,6 +124,20 @@ export function ChatPanel(){
             document.removeEventListener('close',visible,true);
         };
     },[open,peer]);
+    const [feedback,report]=useState<Feedback>();
+    useLayoutEffect(()=>report(undefined),[open,peer]);
+    useLayoutEffect(()=>{
+        if(!feedback)return;
+        const hide=()=>report(undefined);
+        const timer=setTimeout(hide,1400);
+        window.addEventListener('resize',hide);
+        document.addEventListener('scroll',hide,true);
+        return ()=>{
+            clearTimeout(timer);
+            window.removeEventListener('resize',hide);
+            document.removeEventListener('scroll',hide,true);
+        };
+    },[feedback]);
     if(!timeline||!open)return null;
     const badge=(key:string|null)=>unread(key)?' ('+unread(key)+')':'';
     function guard(e:React.ClipboardEvent){
@@ -131,6 +152,8 @@ export function ChatPanel(){
         onDragStart={e=>e.preventDefault()} onKeyDown={e=>{
             if(e.key==='Escape'&&!e.nativeEvent.isComposing){e.stopPropagation();close();}
         }}>
+        {feedback&&rows.some(row=>row.key===feedback.key)&&createPortal(
+            <span className="copyTip" role="status" style={{left:feedback.left,top:feedback.top}}>{feedback.message}</span>,document.body)}
         <div className="chatTop">
             <h2>{t('聊天','Chat')}</h2>
             <button className="plain" id="chatClear" onClick={()=>setClearing(!clearing)}>{t('清空记录','Clear history')}</button>
@@ -166,7 +189,7 @@ export function ChatPanel(){
                 if(follow.current&&!document.hidden&&!document.querySelector('dialog:modal'))readChat(peer);
             }}>
             {!rows.length&&<p className="chatEvent">{t('暂无消息','No messages yet')}</p>}
-            {rows.map(item=><Entry key={item.key} item={item} mine={item.sender===timeline.self}/>)}
+            {rows.map(item=><Entry report={report} key={item.key} item={item} mine={item.sender===timeline.self}/>)}
         </div>
         {!bottom&&<button id="chatLatest" onClick={jump}>{count?count+t(' 条新消息',' new messages'):t('回到底部','Latest')}</button>}
         {enabled&&(!allowed||error)&&<small role="alert" className="chatWarning">

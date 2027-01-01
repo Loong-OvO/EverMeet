@@ -161,6 +161,7 @@ module.exports = async function streams() {
         }
         rows.playback=sliders.length===2 && remote.get(adapters[0]).volume===.2
             && remote.get(adapters[1]).volume===.7 && tiles.get('cast').hidden;
+        window.mixReady=true;
         for (let i=0;i<500 && !window.viewerReady;i++) await delay(100);
         if (!window.viewerReady) throw Error('missing viewer');
         el.hidden = true;

@@ -3,7 +3,7 @@
 // Only local, short-lived numeric references cross this private port. A
 // processor taps a clone of an existing video source, never another receiver.
 function memberWindow(refresh,subscriptions) {
-    const button=$('memberFloat'),compact=$('compactMembers'),ev=sdk.events.conference;
+    const compact=$('compactMembers'),ev=sdk.events.conference;
     const numbers=new WeakMap();
     let serial=0,active,roster=[],available=new Map(),revision=0,last='',timer,queued;
     const levels=new Map(),pipes=new Map();
@@ -13,10 +13,7 @@ function memberWindow(refresh,subscriptions) {
     }
     function usable(){return joined&&!closed&&!staged&&!interrupted&&!detached;}
     function label(){
-        const en=document.documentElement.lang==='en';
-        button.setAttribute('aria-pressed',String(!!active));
-        button.textContent=active?(en?'Close member window':'关闭成员悬浮窗'):(en?'Float members':'成员悬浮窗');
-        button.disabled=!usable();
+        compact.setAttribute('aria-pressed',String(!!active));
     }
     function release(id){
         const pipe=pipes.get(id);
@@ -153,27 +150,25 @@ function memberWindow(refresh,subscriptions) {
             if(cmd===kind+(local.has(kind)?'Off':'On')&&!$(kind).disabled)window.controls[kind]();
         }
     });
-    async function open(e,mini){
+    async function open(e){
         if(!e.isTrusted||!usable())return;
         if(active){
-            if(!mini)return stop();
             const prior=active;
             if(!await client.members(prior.id,'compact').catch(()=>false)&&active===prior)failure();
             return;
         }
         const view=active={id:crypto.randomUUID(),visible:true,at:performance.now(),count:0};
         label();
-        if(!await client.members(view.id,mini?'compact':true).catch(()=>false)&&active===view){
+        if(!await client.members(view.id,'compact').catch(()=>false)&&active===view){
             stop(false);failure();
-        } else if(active===view&&!mini)$('mixer').close();
+        }
     }
-    compact.onclick=e=>open(e,true);
-    button.onclick=e=>open(e,false);
+    compact.onclick=open;
     return {update,shows:source=>[...pipes.values()].some(p=>p.sourceName===source),stop,
         dispose(){
             // On exit, the host discards the window via leaving/retired.
             // Sending a normal close first would briefly restore the old call.
             stop(!closed);
-            roster=[];button.onclick=compact.onclick=null;window.removeEventListener('message',portEvent);
+            roster=[];compact.onclick=null;window.removeEventListener('message',portEvent);
             if(ev.TRACK_AUDIO_LEVEL_CHANGED)conference.off(ev.TRACK_AUDIO_LEVEL_CHANGED,level);}};
 }

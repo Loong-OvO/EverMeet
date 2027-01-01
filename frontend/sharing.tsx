@@ -127,7 +127,6 @@ export function Share(){
     <div className="row"><h2>{t("成员与音量","People and volume")}</h2><button id="mixClose" onClick={()=>dialog("mixer").close()} className="plain">{t('完成','Done')}</button></div>
     <SendLevel id="sendVoice"/>
     <SendLevel id="mixShare"/>
-    <button className="plain route" id="memberFloat">{t('成员悬浮窗','Float members')}</button>
     <div id="mixRows"></div>
 </dialog>
     </>;
