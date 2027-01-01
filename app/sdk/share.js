@@ -171,7 +171,21 @@ function mediaControls(config) {
         window.meetingUI.people(list);
     }
     function mixOpen(){ mix(); $('mixer').showModal(); }
+    client.view((action,id)=>{
+        if (action!=='mixed' || !current || current.id!==id || current.silent) return;
+        current.mixed=true;
+        state();
+    });
+    $('stopMix').onclick=()=>{
+        if (current?.mixed) dropSound(current,wording('已停止混音。','Mixed audio stopped.'));
+    };
     function state() {
+        const mixed=current?.mixed && !current.silent;
+        $('stopMix').hidden=!mixed;
+        if (mixed || $('liveStop').hasAttribute('data-mixed')) {
+            $('liveStop').toggleAttribute('data-mixed',!!mixed);
+            $('liveStop').textContent=mixed?wording('停止混音共享','Stop mixed sharing'):wording('停止共享','Stop sharing');
+        }
         const live = !!current;
         $('liveStop').hidden = $('shareLive').hidden = !live;
         $('shareForm').hidden = live;
@@ -204,7 +218,7 @@ function mediaControls(config) {
         }
         client.share('mute',s.id).catch(()=>{});
         $('soundStats').replaceChildren();
-        $('shareError').textContent = message+' 画面继续共享。';
+        $('shareError').textContent = message+wording(' 画面继续共享。',' Video sharing continues.');
         if (!$('sharing').open) notices.emit('device',$('shareError').textContent);
         state();
     }
@@ -485,17 +499,17 @@ function mediaControls(config) {
                 }
                 if (!active && s[raw.kind+'Active']!==false) client.trace('rtc','WAIT_CHANNEL');
                 s[raw.kind+'Active']=!!active;
-                const info = [active?'发送通道已启用':'等待发送通道'];
+                const info = [active?wording('发送通道已启用','Sender enabled'):wording('等待发送通道','Waiting for sender')];
                 if (raw.kind==='audio') {
-                    if (output?.cap) info.push('上限 '+Math.round(output.cap/1000)+' kbps');
-                    if (output?.stereo!==undefined) info.push(output.stereo?'协商立体声':'协商单声道');
-                    if (output?.kbps!=null) info.push('发送 '+output.kbps+' kbps');
-                    describeStream('soundStats','系统声音',info);
+                    if (output?.cap) info.push(wording('上限 ','Cap ')+Math.round(output.cap/1000)+' kbps');
+                    if (output?.stereo!==undefined) info.push(output.stereo?wording('协商立体声','Stereo'):wording('协商单声道','Mono'));
+                    if (output?.kbps!=null) info.push(wording('发送 ','Sending ')+output.kbps+' kbps');
+                    describeStream('soundStats',s.mixed?wording('输出混音','Mixed output'):wording('系统声音','System audio'),info);
                 } else {
                     const row = rows.find(r=>r.type==='outbound-rtp' && r.kind==='video' && r.mid===sender?.mid && sender);
                     if (active && row?.frameWidth) info.push(row.frameWidth+' × '+row.frameHeight);
                     if (active && row?.framesPerSecond!=null) info.push(row.framesPerSecond+' fps');
-                    describeStream('screenStats',support.portal?'画面':'整屏',info);
+                    describeStream('screenStats',support.portal?wording('画面','Video'):wording('整屏','Screen'),info);
                 }
             }
         } catch {
@@ -528,7 +542,7 @@ function mediaControls(config) {
                 s.video.onended = ()=>{ if (current===s) stop('画面采集已停止。','screen ended'); };
             }
             if (options.systemAudio) {
-                $('progress').textContent='正在验证系统声音';
+                $('progress').textContent=wording('正在验证系统声音','Checking system audio');
                 try {
                     const stream = await system(s);
                     if (!s.silent) s.audio = stream;
@@ -564,7 +578,7 @@ function mediaControls(config) {
             s.published=true;
             state();
             client.trace('share','SHARE_ON');
-            $('progress').textContent = '正在采集，以下为本机发送状态';
+            $('progress').textContent = wording('正在采集，以下为本机发送状态','Capturing. Local send status');
             stats(s);
             s.timer = setInterval(()=>stats(s),1000);
         } catch (error) {

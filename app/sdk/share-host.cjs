@@ -61,14 +61,14 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
         for (const share of retiring.values()) release(share);
     },{once:true});
     wc.ipc.handle('sdk-share',(event,command,data)=>{
-        if (!trusted(event.senderFrame) || !enabled() || !devices) return false;
+        if (event.sender!==wc || !trusted(event.senderFrame) || !enabled() || !devices) return false;
         if (command === 'watch') {
             if (!/^[a-f0-9-]{36}$/.test(data?.id) || typeof data.floating!=='boolean') return false;
             return viewer.open(wc,local,{id:data.id,name:'共享画面',floating:data.floating}).then(()=>true,()=>false);
         }
         if (command === 'info') {
             const sound = soundPreference();
-            return {...(fixture ? fixture.info() : capability()),sound,portal:systemPicker()};
+            return {...(fixture ? fixture.info() : capability()),sound,portal:systemPicker(),linux:process.platform==='linux' && !fixture};
         }
         if (command === 'quality') return !!data && !!soundPreference(data);
         if (command === 'start') {
@@ -78,7 +78,7 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
             if (options.systemAudio && !(fixture ? fixture.info() : capability()).available) return false;
             const abort = new AbortController();
             const id = randomUUID();
-            current = {id,options,abort,attempt:++attempt};
+            current = {id,options,abort,attempt:++attempt,en:data.en===true};
             if (data.independent) {
                 current.pipe = transport(target,name,abort.signal,fixture?.guestPost);
                 current.pipe.restrictGuest(domains);
@@ -97,8 +97,13 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
         if (command !== 'sound' || !current.options.systemAudio || current.audio || current.muted
             || (current.options.video && !picker.live)) return false;
         const share = current;
+        const active=()=>valid() && current===share && share.attempt===attempt && !share.muted
+            && !panel.isDestroyed() && (!share.options.video || picker.live);
         share.audio = systemSession({wc,win:panel,origin:local,site:target.origin,
-            valid:()=>valid() && current === share, channelId:share.id,
+            valid:active, channelId:share.id,
+            linux:process.platform==='linux'?{video:share.options.video,en:share.en,mode:type=>{
+                if (active() && type==='PW_MIX') notify('mixed',share.id);
+            }}:undefined,
             trace:(code,message)=>log(code.startsWith('NATIVE')?'helper':'sound',code,null,message,share.attempt),
             failed:message=>loseSound(share,message)},devices,fixture?.pcm);
         return true;
