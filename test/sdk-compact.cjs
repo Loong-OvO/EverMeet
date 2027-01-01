@@ -95,7 +95,11 @@ module.exports=async function({win,wc,at,page,wait,click,snap,input,output,scena
         await snap('compact-failure');
     } finally {BrowserWindow.prototype.loadFile=original;}
     await page('endLoop()');
-    await click('video',wc);await click('audio',wc);
-    await wait(()=>page('!local.size'),'virtual tracks stopped');
+    // stop() deletes the local map entry before the SDK finishes disposing.
+    // Finish each toggle before the next one and before testing F6 focus.
+    await click('video',wc);
+    await wait(()=>page("!local.has('video') && !busy.has('video')"),'camera released');
+    await click('audio',wc);
+    await wait(()=>page("!local.size && !busy.size && !$('audio').disabled"),'virtual tracks stopped');
     console.log('COMPACT_RECOVERY_OK');
 };

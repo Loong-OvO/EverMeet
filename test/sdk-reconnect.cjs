@@ -2,6 +2,7 @@ const assert=require('node:assert/strict');
 const {setTimeout:delay}=require('node:timers/promises');
 
 module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
+    const locale=await js("meeting.preference().then(p=>p.language)");
     await click('joinNow');
     if(await js("$('trust').open"))await click('trustNow');
     await wait(async()=>view()&&!view().isLoading()&&await page("typeof joined!=='undefined' && joined"),'joined');
@@ -104,5 +105,7 @@ module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
         await delay(400);
         assert.ok(!view()&&scenario.joined===count);
     }
+    // Subsequent media checks run against the same disposable profile.
+    assert.ok(await js("meeting.preference('language','"+locale+"').then(p=>p.language==='"+locale+"')"));
     console.log('REVOKE_KICK_LATE_OK');
 };
