@@ -3,7 +3,7 @@ const path=require('node:path');
 const {pathToFileURL}=require('node:url');
 const file=path.resolve(__dirname,'../members.html');
 const url=pathToFileURL(file).href;
-const commands=new Set(['audioOn','audioOff','videoOn','videoOff','back','close',
+const commands=new Set(['ready','audioOn','audioOff','videoOn','videoOff','back','close',
     'strip','stripTools','grid','gridTools']);
 
 function authorize(event,page,generation,id,command) {
@@ -15,8 +15,11 @@ function authorize(event,page,generation,id,command) {
 function install({wc,panel,signal,allowed,origin}) {
     const {BrowserWindow,MessageChannelMain}=require('electron');
     let current,last=-Infinity;
-    function close(){
-        if(current&&!current.win.isDestroyed())current.win.destroy();
+    function close(discard=false){
+        if(current&&!current.win.isDestroyed()){
+            if(discard===true)current.discard=true;
+            current.win.destroy();
+        }
     }
     signal.addEventListener('abort',close,{once:true});
     wc.once('destroyed',close);
@@ -25,7 +28,9 @@ function install({wc,panel,signal,allowed,origin}) {
         if(event.sender!==wc||event.senderFrame!==wc.mainFrame||!allowed()||
             typeof id!=='string'||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id))return false;
         if(open===false&&current?.id===id){close();return true;}
-        if(open!==true||current||performance.now()-last<350)return false;
+        const compact=open==='compact';
+        if(compact&&current?.id===id)return current.compact();
+        if((open!==true&&!compact)||current||performance.now()-last<350)return false;
         last=performance.now();
         const generation=randomUUID(),frame=event.senderFrame;
         const win=new BrowserWindow({
@@ -36,7 +41,31 @@ function install({wc,panel,signal,allowed,origin}) {
                 nodeIntegration:false,webSecurity:true,preload:path.resolve(__dirname,'../ui-dist/floating.js')
             }
         });
-        current={win,id};
+        let ready=false,requested=compact,collapsed=false,returning=false,restoreFull=false;
+        const token=current={win,id,compact(){
+            if(!owns()||win.isDestroyed())return false;
+            if(win.isMinimized())win.restore();
+            requested=true;
+            switchWindow();
+            return true;
+        }};
+        function switchWindow(){
+            if(!ready||!requested||!owns()||panel.isDestroyed()||!win.isVisible()||win.isMinimized())return;
+            requested=false;
+            collapsed=true;
+            // KWin ignores minimize while the owning window is fullscreen.
+            // Let the WM finish that transition before folding the meeting.
+            if(panel.isFullScreen()){
+                restoreFull=true;
+                panel.once('leave-full-screen',fold);
+                panel.setFullScreen(false);
+            } else fold();
+        }
+        function fold(){
+            if(!owns()||win.isDestroyed()||panel.isDestroyed())return;
+            panel.minimize();
+            win.focus();
+        }
         const page=win.webContents;
         const owns=()=>current?.win===win&&!wc.isDestroyed()&&frame===wc.mainFrame&&!signal.aborted&&allowed();
         const notify=action=>{
@@ -55,10 +84,28 @@ function install({wc,panel,signal,allowed,origin}) {
         page.on('render-process-gone',terminate);
         page.on('unresponsive',terminate);
         page.on('did-start-navigation',e=>{if(e.isMainFrame&&e.url!==url)terminate();});
+        const startup=setTimeout(()=>{
+            if(!ready){if(owns())notify('failed');terminate();}
+        },8000);
         win.once('closed',()=>{
+            clearTimeout(startup);
+            panel.off('leave-full-screen',fold);
             if(current?.win!==win)return;
             current=undefined;
             notify('closed');
+            if((collapsed||returning)&&!token.discard&&!signal.aborted&&!wc.isDestroyed()
+                &&frame===wc.mainFrame&&!panel.isDestroyed()){
+                const full=()=>{
+                    if(!current&&!signal.aborted&&!wc.isDestroyed()&&frame===wc.mainFrame&&!panel.isDestroyed())
+                        panel.setFullScreen(true);
+                };
+                const minimized=panel.isMinimized();
+                if(restoreFull&&minimized)panel.once('restore',full);
+                if(minimized)panel.restore();
+                panel.show();
+                panel.focus();wc.focus();
+                if(restoreFull&&!minimized)full();
+            }
         });
         let tools=false,grid=false,videoHeight=220,stamp=0,count=0,control=-Infinity;
         function fit(hasVideo,expanded){
@@ -72,7 +119,10 @@ function install({wc,panel,signal,allowed,origin}) {
             win.setContentSize(w,bar+(grid?videoHeight:0));
         }
         for(const name of ['minimize','restore','show','hide'])win.on(name,()=>{
-            if(owns())notify(win.isVisible()&&!win.isMinimized()?'show':'hide');
+            if(owns()){
+                notify(win.isVisible()&&!win.isMinimized()?'show':'hide');
+                if(name==='restore'||name==='show')switchWindow();
+            }
         });
         page.ipc.on('member-control',(e,token,cmd)=>{
             if(!owns()||!authorize(e,page,generation,token,cmd))return;
@@ -80,13 +130,11 @@ function install({wc,panel,signal,allowed,origin}) {
             if(now-stamp>=1000){stamp=now;count=0;}
             if(++count>32)return terminate();
             if(cmd==='close')return terminate();
-            if(cmd==='back'){
-                terminate();
-                if(!panel.isDestroyed()){
-                    if(panel.isMinimized())panel.restore();
-                    panel.show();panel.focus();
-                }
-                return;
+            if(cmd==='back'){returning=true;return terminate();}
+            if(cmd==='ready'){
+                ready=true;
+                clearTimeout(startup);
+                return switchWindow();
             }
             if(cmd.startsWith('grid')||cmd.startsWith('strip'))return fit(cmd.startsWith('grid'),cmd.endsWith('Tools'));
             if(win.isMinimized()||!win.isVisible()||!win.isFocused()||now-control<180)return;
@@ -101,7 +149,7 @@ function install({wc,panel,signal,allowed,origin}) {
             page.postMessage('member-stream',generation,[port2]);
             win.show();
             return true;
-        } catch {terminate();return false;}
+        } catch {if(owns())notify('failed');terminate();return false;}
     });
     return close;
 }

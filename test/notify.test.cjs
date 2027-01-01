@@ -174,3 +174,21 @@ test('a confirmed short recovery replaces the stale native outage summary',t=>{
     assert.ok(shown[1].closed);
     assert.equal(shown.length,2);
 });
+
+test('member pins replace only foreground feedback and never notify the OS',async t=>{
+    const n=await setup(t);
+    n.pin('One',true,false);
+    assert.equal(n.items()[0].hint,'可以通过上方固定按钮点击解除固定');
+    n.tick(1500);
+    n.pin('Two',true,true);
+    assert.equal(n.items().length,1);
+    assert.equal(n.items()[0].text,'Pinned Two');
+    n.pin('Two',false,true);
+    assert.equal(n.items()[0].hint,'');
+    assert.equal(n.items()[0].text,'Unpinned Two');
+    n.tick(2000);
+    assert.equal(n.items().length,1);
+    n.tick(1200);
+    assert.deepEqual(n.items(),[]);
+    assert.deepEqual(n.sent,[]);
+});

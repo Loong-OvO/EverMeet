@@ -2,30 +2,58 @@ const https = require('node:https');
 const { randomUUID } = require('node:crypto');
 const { DOMParser, XMLSerializer } = require('@xmldom/xmldom');
 
+// Only these transport failures can opt into guest retries. Never classify
+// an arbitrary exception by its message, or forward a native error string.
+class TransportFailure extends Error {
+    constructor(kind,status=0,unsent=false) {
+        super(status && status!==200 ? ([401,403].includes(status)?'BOSH_DENIED':'BOSH_HTTP')
+            : 'Meeting transport unavailable');
+        this.kind = kind;
+        this.status = status;
+        this.unsent = unsent;
+    }
+}
+
 function request(url,signal,body) {
     return new Promise((resolve,reject) => {
-        const fail = () => reject(Error('Meeting transport unavailable'));
+        let status=0;
+        const fail = error => {
+            const code=error?.code;
+            // A reset or timeout does not establish whether the POST arrived.
+            const unsent = !status && (code==='EAI_AGAIN' && error.syscall==='getaddrinfo'
+                || ['ECONNREFUSED','ENETUNREACH','EHOSTUNREACH','ETIMEDOUT'].includes(code) && error.syscall==='connect');
+            const kind = code==='ETIMEDOUT' ? 'timeout' : unsent ? 'connect'
+                : ['ECONNRESET','EPIPE'].includes(code) ? 'reset' : 'transport';
+            reject(new TransportFailure(kind,status,unsent));
+        };
         const req = https.request(url,{
             signal,method:body ? 'POST' : 'GET',
             headers:body ? {'Content-Type':'text/xml; charset=utf-8','Content-Length':body.length} : {}
         },response => {
-            if (response.statusCode !== 200) {
+            status=response.statusCode;
+            if (status !== 200) {
                 response.destroy();
-                return reject(Error([401,403].includes(response.statusCode) ? 'BOSH_DENIED' : 'BOSH_HTTP'));
+                return reject(new TransportFailure('http',status));
             }
             const chunks = [];
             let length = 0;
             response.on('data',chunk => {
                 length += chunk.length;
-                if (length > 2*1024*1024) response.destroy();
+                if (length > 2*1024*1024) {
+                    reject(new TransportFailure('size',status));
+                    response.destroy();
+                }
                 else chunks.push(chunk);
             });
             response.once('error',fail);
-            response.once('close',() => { if (!response.complete) fail(); });
-            response.once('end',() => resolve(Buffer.concat(chunks).toString()));
+            response.once('close',() => { if (!response.complete) reject(new TransportFailure('truncated',status)); });
+            response.once('end',() => { if (response.complete) resolve(Buffer.concat(chunks).toString()); });
         });
         req.once('error',fail);
-        req.setTimeout(body ? 90000 : 12000,()=>req.destroy());
+        req.setTimeout(body ? 90000 : 12000,()=>{
+            reject(new TransportFailure('timeout',status));
+            req.destroy();
+        });
         req.end(body);
     });
 }
@@ -135,6 +163,7 @@ function transport(target,name,signal,send=request) {
     },{once:true});
     return {
         retire() { session.abort(); },
+        get hasSid() { return Boolean(grant?.sid); },
         restrictGuest(domains) {
             if (signal.aborted || grant) throw Error('AUTH');
             grant = {guest:true,ref:randomUUID(),domain:domains.anonymousdomain || domains.domain,
@@ -151,13 +180,26 @@ function transport(target,name,signal,send=request) {
         async post(body,query='',retiring=false) {
             if (signal.aborted || !body.length || body.length > 2*1024*1024
                 || query !== (grant?.token ? '?token='+grant.ref : '')) throw Error('BOSH_REQUEST');
-            const xml = await send(endpoint,signal,grant ? bindFocus(body,grant,retiring) : body);
+            const payload = grant ? bindFocus(body,grant,retiring) : body;
+            let xml;
+            try { xml = await send(endpoint,signal,payload); }
+            catch (error) {
+                if (grant?.guest && !grant.sid && error instanceof TransportFailure && error.unsent) {
+                    grant.opening=false;
+                }
+                throw error;
+            }
             if (signal.aborted || !/^\s*(?:<\?xml[^>]*>\s*)?<body[\s>]/i.test(xml)) throw Error('BOSH_RESPONSE');
             let response = xml;
             if (grant) {
                 // Later responses normally omit sid. Never switch sessions.
                 const root = envelope(xml,'BOSH_RESPONSE');
                 const sid = root.getAttribute('sid');
+                if (grant.guest && !retiring) {
+                    if (Array.from(root.childNodes).some(child=>child.localName==='failure'
+                        && child.namespaceURI==='urn:ietf:params:xml:ns:xmpp-sasl')) throw Error('BOSH_AUTH');
+                    if (root.getAttribute('type')==='terminate') throw Error('BOSH_TERMINATED');
+                }
                 if (!grant.sid) {
                     if (!sid && root.getAttribute('type') !== 'terminate') throw Error('BOSH_RESPONSE');
                     grant.sid = sid;
@@ -172,4 +214,4 @@ function transport(target,name,signal,send=request) {
         }
     };
 }
-module.exports = {request,transport};
+module.exports = {request,transport,TransportFailure,envelope};

@@ -41,7 +41,6 @@ body { margin: 0; user-select: none }
 #dismiss { width: 32px; height: 32px; min-height: 32px; margin-right: -8px }
 #dismiss .glyph { width: 18px; height: 18px }
 #detail h3 { font-size: 16px }
-#fields { user-select: text }
 #fields dl { margin: 0; gap: 10px 12px; grid-template-columns: auto 1fr; color: var(--muted) }
 #fields dl + dl { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line) }
 #fields dd { font: inherit; color: #fff; overflow-wrap: anywhere; font-variant-numeric: tabular-nums }

@@ -114,6 +114,7 @@ module.exports = async ({win,source,readGuest,js,wait,key,resize,capture,directo
     assert.doesNotMatch(await detail('document.body.innerText'),/[?#]|displayName/);
     assert.match(await detail('document.body.innerText'),/在线连接（含共享）/);
     await shot('meeting');
+    assert.equal(await detail("getComputedStyle(document.querySelector('#fields')).userSelect"),'none');
     await top('duration');
     assert.equal(await detail("document.querySelector('#heading').innerText"),'会议时长');
     await shot('duration');

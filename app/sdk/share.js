@@ -9,6 +9,7 @@ function mediaControls(config) {
     const selfShares = new Set();
     const videoViews = new Map();
     const viewer = watchWindow(subscriptions);
+    const preview = selfView($('selfView'),client,()=>current);
     const members=memberWindow(roster,subscriptions);
     const owners = ()=>bindings(conference.getParticipants().map(p=>({
         id:p.getId?.(),link:p.getProperty?.('plusShare')
@@ -170,8 +171,28 @@ function mediaControls(config) {
         members.update(floating);
         window.meetingUI.people(list);
     }
-    function mixOpen(){ mix(); $('mixer').showModal(); }
+    function mixOpen(){
+        const panel=$('mixer');
+        if(panel.open)return panel.close();
+        mix();
+        panel.show();
+        $('mixClose').focus();
+    }
+    client.view((action,id)=>{
+        if (action!=='mixed' || !current || current.id!==id || current.silent) return;
+        current.mixed=true;
+        state();
+    });
+    $('stopMix').onclick=()=>{
+        if (current?.mixed) dropSound(current,wording('已停止混音。','Mixed audio stopped.'));
+    };
     function state() {
+        const mixed=current?.mixed && !current.silent;
+        $('stopMix').hidden=!mixed;
+        if (mixed || $('liveStop').hasAttribute('data-mixed')) {
+            $('liveStop').toggleAttribute('data-mixed',!!mixed);
+            $('liveStop').textContent=mixed?wording('停止混音共享','Stop mixed sharing'):wording('停止共享','Stop sharing');
+        }
         const live = !!current;
         $('liveStop').hidden = $('shareLive').hidden = !live;
         $('shareForm').hidden = live;
@@ -204,14 +225,29 @@ function mediaControls(config) {
         }
         client.share('mute',s.id).catch(()=>{});
         $('soundStats').replaceChildren();
-        $('shareError').textContent = message+' 画面继续共享。';
+        $('shareError').textContent = message+wording(' 画面继续共享。',' Video sharing continues.');
         if (!$('sharing').open) notices.emit('device',$('shareError').textContent);
         state();
     }
     client.shareEnded((id,message,kind)=>{
         if (current?.id!==id) return;
         if (kind==='audio') dropSound(current,message);
-        else stop(message,'capture ended');
+        else if (kind==='signaling') {
+            const failures={
+                auth:wording('共享访客认证失败。','Sharing guest authentication failed.'),
+                denied:wording('共享连接被拒绝，请检查权限。','Sharing access was denied. Check permissions.'),
+                scope:wording('共享请求超出授权范围。','The sharing request was outside its authorized scope.'),
+                request:wording('共享信令请求无效。','Invalid sharing request.'),
+                response:wording('共享信令响应无效。','Invalid sharing response.'),
+                terminated:wording('共享信令会话已结束。','The sharing session ended.'),
+                size:wording('共享信令响应过大。','The sharing response was too large.'),
+                timeout:wording('共享信令请求超时，请重新共享。','Sharing timed out. Start sharing again.'),
+                http:wording('共享信令服务响应异常，请重新共享。','Unexpected HTTP response. Start sharing again.'),
+                local:wording('无法处理共享信令请求。','Could not process the sharing request.')
+            };
+            stop(failures[message] || wording('共享信令传输失败，请重新共享。','Sharing connection failed. Start sharing again.'),
+                'guest '+message);
+        } else stop(message,'capture ended');
     });
     client.share('info').then(info=>{
         if (!info || disposed) return;
@@ -227,6 +263,7 @@ function mediaControls(config) {
         const s = current;
         if (!s) return;
         current = undefined;
+        preview.clear();
         client.trace('share','STOP_REASON',reason || (closed?'session disposed':message?'share failure':'stop requested'));
         if (!message) $('sharing').close();
         clearInterval(s.timer);
@@ -271,7 +308,7 @@ function mediaControls(config) {
             const fail = ()=>{
                 if (s!==current) return;
                 client.trace('guest','DISCONNECTED');
-                stop('共享成员连接中断，请重新开启。','guest disconnected');
+                stop(wording('共享成员连接中断，请重新开启。','Sharing disconnected. Start sharing again.'),'guest disconnected');
             };
             const link = s.connection = new sdk.JitsiConnection(null,null,{
                 hosts:{...config.hosts},serviceUrl:location.origin+'/share-bind/'+s.id,enableWebsocketResume:false
@@ -293,7 +330,7 @@ function mediaControls(config) {
                         if ([errors.AUTHENTICATION_REQUIRED,errors.MEMBERS_ONLY_ERROR,errors.PASSWORD_REQUIRED,
                             errors.NOT_ALLOWED_ERROR,errors.CONFERENCE_ACCESS_DENIED].includes(reason) && typeof reason==='string') {
                             client.trace('guest','GUEST_AUTH');
-                            return stop('共享访客入会受限，可改用常规画面共享。','guest denied');
+                            return stop(wording('共享访客入会受限，可改用常规画面共享。','Guest access denied. Try standard screen sharing.'),'guest denied');
                         }
                         client.trace('guest','GUEST_REJECTED');
                         stop('共享成员未能入会，请稍后重试。');
@@ -434,6 +471,7 @@ function mediaControls(config) {
             const report = pc && await pc.getStats();
             if (s!==current) return;
             if (pc!==s.room.getActivePeerConnection()?.peerconnection) {
+                preview.clear();
                 client.trace('rtc','STALE');
                 return;
             }
@@ -485,22 +523,26 @@ function mediaControls(config) {
                 }
                 if (!active && s[raw.kind+'Active']!==false) client.trace('rtc','WAIT_CHANNEL');
                 s[raw.kind+'Active']=!!active;
-                const info = [active?'发送通道已启用':'等待发送通道'];
+                const info = [active?wording('发送通道已启用','Sender enabled'):wording('等待发送通道','Waiting for sender')];
                 if (raw.kind==='audio') {
-                    if (output?.cap) info.push('上限 '+Math.round(output.cap/1000)+' kbps');
-                    if (output?.stereo!==undefined) info.push(output.stereo?'协商立体声':'协商单声道');
-                    if (output?.kbps!=null) info.push('发送 '+output.kbps+' kbps');
-                    describeStream('soundStats','系统声音',info);
+                    if (output?.cap) info.push(wording('上限 ','Cap ')+Math.round(output.cap/1000)+' kbps');
+                    if (output?.stereo!==undefined) info.push(output.stereo?wording('协商立体声','Stereo'):wording('协商单声道','Mono'));
+                    if (output?.kbps!=null) info.push(wording('发送 ','Sending ')+output.kbps+' kbps');
+                    describeStream('soundStats',s.mixed?wording('输出混音','Mixed output'):wording('系统声音','System audio'),info);
                 } else {
                     const row = rows.find(r=>r.type==='outbound-rtp' && r.kind==='video' && r.mid===sender?.mid && sender);
                     if (active && row?.frameWidth) info.push(row.frameWidth+' × '+row.frameHeight);
                     if (active && row?.framesPerSecond!=null) info.push(row.framesPerSecond+' fps');
-                    describeStream('screenStats',support.portal?'画面':'整屏',info);
+                    preview.update(s,pc,active && sent>0);
+                    describeStream('screenStats',support.portal?wording('画面','Video'):wording('整屏','Screen'),info);
                 }
             }
         } catch {
             if (s===current && s.guest) stop('无法确认共享连接的接收状态，已停止共享。','unverified stats');
-            else if (s===current) $('progress').textContent='暂时无法读取发送统计';
+            else if (s===current) {
+                preview.clear();
+                $('progress').textContent='暂时无法读取发送统计';
+            }
         }
         finally { s.reading = false; }
     }
@@ -528,7 +570,7 @@ function mediaControls(config) {
                 s.video.onended = ()=>{ if (current===s) stop('画面采集已停止。','screen ended'); };
             }
             if (options.systemAudio) {
-                $('progress').textContent='正在验证系统声音';
+                $('progress').textContent=wording('正在验证系统声音','Checking system audio');
                 try {
                     const stream = await system(s);
                     if (!s.silent) s.audio = stream;
@@ -562,9 +604,10 @@ function mediaControls(config) {
             guard(s);
             clearTimeout(s.timeout);
             s.published=true;
+            if (s.guest) client.share('published',s.id).catch(()=>{});
             state();
             client.trace('share','SHARE_ON');
-            $('progress').textContent = '正在采集，以下为本机发送状态';
+            $('progress').textContent = wording('正在采集，以下为本机发送状态','Capturing. Local send status');
             stats(s);
             s.timer = setInterval(()=>stats(s),1000);
         } catch (error) {
@@ -577,7 +620,12 @@ function mediaControls(config) {
                 : '未能开启共享，请检查当前选项后重试。'); }
     }
     function ready() { subscriptions(); roster(); }
-    function dispose() { disposed=true; members.dispose(); observer.disconnect(); viewer.close(); stop(); }
-    return {gain,openShare,begin,mixOpen,roster,ready,regroup,watch,unwatch,own,auxiliary:id=>own(id)||Object.hasOwn(owners(),id),microphone,stop,dispose,
+    function dispose() { disposed=true; preview.dispose(); members.dispose(); observer.disconnect(); viewer.close(); stop(); }
+    function summary(){
+        if (!current?.published) return;
+        return {key:current,guest:current.guest,sending:!!(current.audioActive||current.videoActive),
+            pc:current.guest?current.room.getActivePeerConnection()?.peerconnection:undefined};
+    }
+    return {summary,gain,openShare,begin,mixOpen,roster,ready,regroup,watch,unwatch,own,auxiliary:id=>own(id)||Object.hasOwn(owners(),id),microphone,stop,dispose,
         get active(){return !!current;},get regular(){return current && !current.guest;}};
 }

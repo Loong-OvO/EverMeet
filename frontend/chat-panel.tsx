@@ -11,7 +11,7 @@ function Entry({item,mine}:{item:ChatEntry;mine:boolean}){
     const [copy,setCopy]=useState('');
     const name=mine?t('我','Me'):item.name||t('参会者','Participant');
     const time=new Date(item.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false});
-    if(item.text===undefined)return <p className="chatEvent"><bdi>{name}</bdi>
+    if(item.text===undefined)return <p className="chatEvent chatMessageEvent"><bdi>{name}</bdi>
         {item.kind==='join'?t(' 加入了会议',' joined'):t(' 离开了会议',' left')} {time}</p>;
     const text=item.text;
     function copySource(){
@@ -56,7 +56,29 @@ export function ChatPanel(){
     const {timeline,open,peer,contacts,enabled,publicAllowed,privateAllowed,error}=useChat();
     const t=useText();
     const [clearing,setClearing]=useState(false);
-    const narrow=useMediaQuery('(max-width:680px)');
+    const narrow=useMediaQuery('(max-width:899px)');
+    useLayoutEffect(()=>{
+        const panel=el<HTMLDialogElement>('mixer');
+        const button=el('mixButton');
+        if(narrow&&open&&panel.open)panel.close();
+        function toggle(){
+            button.setAttribute('aria-expanded',String(panel.open));
+            if(narrow&&panel.open)useChat.setState({open:false});
+        }
+        function escape(e:KeyboardEvent){
+            if(e.key!=='Escape'||e.isComposing||document.querySelector('dialog:modal,#barPopup'))return;
+            if(panel.open){
+                panel.close();
+                button.focus();
+            }else if(open)close();
+        }
+        panel.addEventListener('toggle',toggle);
+        window.addEventListener('keydown',escape);
+        return ()=>{
+            panel.removeEventListener('toggle',toggle);
+            window.removeEventListener('keydown',escape);
+        };
+    },[open,narrow]);
     const log=useRef<HTMLDivElement>(null);
     const follow=useRef(true);
     const [bottom,setBottom]=useState(true);
@@ -77,7 +99,7 @@ export function ChatPanel(){
         box.scrollTop=box.scrollHeight;
         follow.current=true;
         setBottom(true);
-        if(!document.hidden && !document.querySelector('dialog[open]'))readChat(peer);
+        if(!document.hidden && !document.querySelector('dialog:modal'))readChat(peer);
     }
     useLayoutEffect(()=>{
         setClearing(false);
@@ -105,16 +127,8 @@ export function ChatPanel(){
             e.clipboardData.setData('text/plain',selected);
         }
     }
-    return <aside id="chatPanel" aria-label={t('聊天','Chat')} onCopy={guard} onCut={guard}
+    return <aside id="chatPanel" inert={!enabled} aria-label={t('聊天','Chat')} onCopy={guard} onCut={guard}
         onDragStart={e=>e.preventDefault()} onKeyDown={e=>{
-            if(narrow && e.key==='Tab'){
-                const targets=e.currentTarget.querySelectorAll<HTMLElement>('button:enabled, select:enabled, [tabindex="0"], [contenteditable="true"]');
-                const first=targets[0],last=targets[targets.length-1];
-                if(e.shiftKey?document.activeElement===first:document.activeElement===last){
-                    e.preventDefault();
-                    (e.shiftKey?last:first)?.focus();
-                }
-            }
             if(e.key==='Escape'&&!e.nativeEvent.isComposing){e.stopPropagation();close();}
         }}>
         <div className="chatTop">
@@ -135,17 +149,27 @@ export function ChatPanel(){
         </select>
         {peer!==null&&<small className="privateLabel">{t('私聊，仅发给','Private, to')} {peer} <bdi>{target?.name}</bdi></small>}
         <div className="chatLog" ref={log} tabIndex={0} role="log" aria-label={t('消息记录','Messages')}
+            onKeyDown={e=>{
+                // Chromium's page-wide Select All skips text inside a nonselectable body.
+                if(e.target!==e.currentTarget||e.nativeEvent.isComposing||e.altKey||e.shiftKey
+                    ||!(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=='a')return;
+                e.preventDefault();
+                const messages=e.currentTarget.querySelectorAll('.chatText,.chatMessageEvent');
+                if(!messages.length)return;
+                const last=messages[messages.length-1];
+                window.getSelection()?.setBaseAndExtent(messages[0],0,last,last.childNodes.length);
+            }}
             onScroll={e=>{
                 const box=e.currentTarget;
                 follow.current=box.scrollHeight-box.scrollTop-box.clientHeight<12;
                 setBottom(follow.current);
-                if(follow.current&&!document.hidden&&!document.querySelector('dialog[open]'))readChat(peer);
+                if(follow.current&&!document.hidden&&!document.querySelector('dialog:modal'))readChat(peer);
             }}>
             {!rows.length&&<p className="chatEvent">{t('暂无消息','No messages yet')}</p>}
             {rows.map(item=><Entry key={item.key} item={item} mine={item.sender===timeline.self}/>)}
         </div>
         {!bottom&&<button id="chatLatest" onClick={jump}>{count?count+t(' 条新消息',' new messages'):t('回到底部','Latest')}</button>}
-        {(!allowed||error)&&<small role="alert" className="chatWarning">
+        {enabled&&(!allowed||error)&&<small role="alert" className="chatWarning">
             {!allowed?t('当前无法发送给此对象','Recipient unavailable'):
                 t('消息发送出错，请检查后重试','Message error. Check before retrying.')}
         </small>}

@@ -23,7 +23,8 @@ export function createNotices(render, send) {
         if (kind === 'online' && !interrupted) return;
         if (kind === 'offline' && interrupted) return;
         if (kind === 'offline' || kind === 'online') interrupted = kind === 'offline';
-        const [group,type,label,ttl] = kinds.get(kind);
+        const [group,type,defaultLabel,ttl] = kinds.get(kind);
+        const label=kind==='online' && globalThis.document?.documentElement.lang==='en'?'Reconnected':defaultLabel;
         const previous = items.get(group);
         const batch = kind === 'joined' || kind === 'left';
         const now = performance.now();
@@ -36,7 +37,7 @@ export function createNotices(render, send) {
             : batch && typeof detail==='string' && detail
                 ? detail+(kind==='joined'?' 已入会':' 已离会')
             : group === 'media' && typeof detail === 'string' ? detail : label;
-        if (!previous && items.size >= 3) {
+        if (!previous && items.size - Number(items.has('pin')) >= 3) {
             if (batch) return;
             const temporary = [...items.values()].filter(item=>!item.sticky);
             const candidate = temporary.find(item=>item.type === 'normal') || temporary[0];
@@ -51,6 +52,16 @@ export function createNotices(render, send) {
             recent.set(kind,now);
             try { send(kind); } catch { /* A closing bridge must not interrupt the meeting. */ }
         }
+    }
+    // Foreground only. Never send display names through the native notification bridge.
+    function pin(name,on,en=document.documentElement.lang==='en') {
+        if (closed) return;
+        const text=(on?(en?'Pinned ':'已固定 '):(en?'Unpinned ':'已解除固定 '))+name;
+        const hint=on?(en?'Use the pin button above to unpin.':'可以通过上方固定按钮点击解除固定'):'';
+        clearTimeout(timers.get('pin'));
+        items.set('pin',{group:'pin',type:'pin',text,hint,sticky:true});
+        timers.set('pin',setTimeout(()=>dismiss('pin'),3200));
+        render([...items.values()]);
     }
     function host(present) {
         if (closed || typeof present !== 'boolean' || moderator === present) return;
@@ -67,7 +78,7 @@ export function createNotices(render, send) {
         items.clear();
         render([]);
     }
-    return { emit, host, dismiss, dispose };
+    return { emit, pin, host, dismiss, dispose };
 }
 
 export function mountNotices(send = ()=>{}) {
@@ -81,7 +92,7 @@ export function mountNotices(send = ()=>{}) {
         for (const [group,node] of nodes) {
             if (items.some(item=>item.group === group)) continue;
             nodes.delete(group);
-            if (reduced.matches || !items.length && closed) node.remove();
+            if (group==='pin' || reduced.matches || !items.length && closed) node.remove();
             else {
                 node.classList.add('leaving');
                 node.inert = true;
@@ -91,7 +102,7 @@ export function mountNotices(send = ()=>{}) {
                 },200));
             }
         }
-        for (const {group,type,text,count} of items) {
+        for (const {group,type,text,count,hint} of items) {
             let node = nodes.get(group);
             if (!node) {
                 node = document.createElement('div');
@@ -110,7 +121,15 @@ export function mountNotices(send = ()=>{}) {
                 stack.append(node);
             }
             node.className = 'meeting-notice '+type+(count>1 && type==='normal' ? ' group' : '');
-            if (node.children[1].textContent !== text) node.children[1].textContent = text;
+            const label=node.children[1];
+            if (label.textContent !== text+(hint||'')) {
+                label.textContent=text;
+                if (hint) {
+                    const help=document.createElement('small');
+                    help.textContent=hint;
+                    label.append(help);
+                }
+            }
         }
     }
     let closed = false;
@@ -128,7 +147,7 @@ export function mountNotices(send = ()=>{}) {
 }
 
 // Attach once in enter(), before CONFERENCE_JOINED. Ignore the initial roster.
-export function watchConference(room, events, notices) {
+export function watchConference(room, events, notices, watchConnection=true) {
     let joined = false;
     const hasHost = () => room.isModerator() || room.getParticipants().some(p=>!p.isHidden?.() && p.isModerator());
     const role = () => { if (joined) notices.host(hasHost()); };
@@ -176,8 +195,8 @@ export function watchConference(room, events, notices) {
         [events.USER_JOINED,(id,p)=>participant(id,p,true)],
         [events.USER_LEFT,(id,p)=>participant(id,p,false)],
         [events.USER_ROLE_CHANGED,role],
-        [events.CONNECTION_INTERRUPTED,()=>{ if (joined) notices.emit('offline'); }],
-        [events.CONNECTION_RESTORED,()=>{ if (joined && !room.isConnectionInterrupted?.()) notices.emit('online'); }],
+        [events.CONNECTION_INTERRUPTED,()=>{ if (watchConnection && joined) notices.emit('offline'); }],
+        [events.CONNECTION_RESTORED,()=>{ if (watchConnection && joined && !room.isConnectionInterrupted?.()) notices.emit('online'); }],
         [events.KICKED,()=>notices.emit('error')],
         [events.CONFERENCE_FAILED,()=>{ if (joined && !room.isConnectionInterrupted?.()) notices.emit('error'); }]
     ];

@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('client',{
     members:(id,open)=>open&&!navigator.userActivation.isActive?Promise.resolve(false):ipcRenderer.invoke('member-window',id,open),
     preference:(key,value)=>ipcRenderer.invoke('ui-preference',key,value),
-    share:(command,data)=>['start','watch'].includes(command) && !navigator.userActivation.isActive
+    share:(command,data)=>['start','watch','selfView'].includes(command) && !navigator.userActivation.isActive
         ? Promise.resolve(false) : ipcRenderer.invoke('sdk-share',command,data),
     view:fn=>ipcRenderer.on('sdk-view',(_,action,data)=>fn(action,data)),
     shareEnded:fn=>ipcRenderer.on('sdk-share-ended',(_,id,message,kind)=>fn(id,message,kind)),
@@ -15,6 +15,9 @@ contextBridge.exposeInMainWorld('client',{
     device:(kind,enable)=>ipcRenderer.invoke('sdk-device',kind,enable),
     attempt:devices=>ipcRenderer.send('sdk-attempt',devices),
     handoff:fn=>ipcRenderer.on('sdk-handoff',(_,action,code)=>fn(action,code)),
+    invite:()=>navigator.userActivation.isActive?ipcRenderer.invoke('sdk-invite'):Promise.resolve(false),
+    checkpoint:value=>ipcRenderer.send('sdk-checkpoint',value),
+    fullscreen:fn=>ipcRenderer.on('sdk-full',(_,value)=>fn(value===true)),
     start:()=>ipcRenderer.invoke('sdk-start'),
     debug:fn=>ipcRenderer.on('sdk-debug',(_,enabled)=>fn(enabled===true)),
     trace:(stage,code,detail,level,frame)=>ipcRenderer.send('sdk-trace',stage,code,detail,level,frame),

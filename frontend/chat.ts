@@ -55,7 +55,7 @@ export function readChat(peer:string|null){
     }
 }
 export function pauseChat(){
-    update({enabled:false,open:false});
+    update({enabled:false});
 }
 export function resumeChat(){
     update({enabled:!!current?.active()});

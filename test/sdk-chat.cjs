@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const {setTimeout:delay}=require('node:timers/promises');
 
-module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
+module.exports=async function({view,page,js,wait,click,key,shot,size,scenario,selection}){
     let address='',occupant='',pending='',publicCount=0,privateCount=0;
     const presence=(id,left=false)=>'<presence xmlns="jabber:client" from="'+address+'/'+id+'"'+(left?' type="unavailable"':'')+'>'+
         '<x xmlns="http://jabber.org/protocol/muc#user"><item role="participant" affiliation="member" jid="'+id+'@meet.invalid/test"/></x>'+
@@ -37,6 +37,13 @@ module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
     await until("conference.getParticipants().length===2",'participants');
     await tap('chatButton');
     await until("$('chatPeer').options.length===3",'contacts');
+    const inbound=(type,id,body)=>'<message xmlns="jabber:client" from="'+address+'/alice" type="'+type+'" id="'+id+'"><body>'+body+'</body></message>';
+    if(selection){
+        pending+=presence('guest')+inbound('groupchat','one','Hello **Bright** `Pixel`')
+            +inbound('groupchat','two','Second')+inbound('chat','three','Private');
+        await until("document.querySelectorAll('article').length===2 && !!document.querySelector('.chatMessageEvent')",'selection messages');
+        return selection(wc,tap);
+    }
     await tap('chatEdit');
     await text('今晚测试');
     await page(`$('chatEdit').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true}));void 0`);
@@ -50,7 +57,6 @@ module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
     await shot('chat-echo',wc);
     await until("document.querySelector('.ownMessage small')?.textContent.includes('回声')",'server echo');
     await check("document.querySelectorAll('article').length===1 && !!document.querySelector('.chatText strong')",'echo dedup');
-    const inbound=(type,id,body)=>'<message xmlns="jabber:client" from="'+address+'/alice" type="'+type+'" id="'+id+'"><body>'+body+'</body></message>';
     pending+=inbound('groupchat','m1','&lt;img src=x&gt; **议程**')+inbound('groupchat','m2','&lt;img src=x&gt; **议程**')+
         inbound('chat','p1','仅私聊').repeat(2);
     await delay(950);
@@ -95,12 +101,20 @@ module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
     await choose(1);
     await size(400,500);
     await shot('chat-private',wc);
+    await tap('mixButton');
+    await until("$('mixer').open&&!$('chatPanel')",'narrow members');
+    await shot('members-narrow',wc);
+    await tap('chatButton');
+    await until("!$('mixer').open&&$('chatEdit').textContent==='私聊草稿'",'narrow draft');
+    await tap('layout');
+    await key(wc,'Down');
+    await key(wc,'Enter');
+    await check("!$('barPopup')&&$('chatEdit').textContent==='私聊草稿'&&$('tiles').dataset.layout==='speaker'",'keyboard layout with chat');
     await page("conference.eventEmitter.emit(sdk.events.conference.CONNECTION_INTERRUPTED);void 0");
-    await until("!!interrupted && !$('chatPanel') && $('chatButton').disabled",'chat paused');
+    await until("!!interrupted && $('chatPanel').inert && $('chatSend').disabled && $('chatButton').disabled",'chat paused');
     await page("conference.eventEmitter.emit(sdk.events.conference.CONNECTION_RESTORED);void 0");
     await until("!interrupted && !$('chatButton').disabled",'chat restored');
-    await tap('chatButton');
-    await check("$('chatEdit').textContent==='私聊草稿' && $('chatPeer').value!==''",'draft after ICE');
+    await check("!$('chatPanel').inert && $('chatEdit').textContent==='私聊草稿' && $('chatPeer').value!==''",'draft after ICE');
     await page("conference.eventEmitter.emit(sdk.events.conference.PERMISSIONS_RECEIVED,{'send-private-message':'false'});void 0");
     await until("$('chatSend').disabled",'private permission revoked');
     await page("conference.eventEmitter.emit(sdk.events.conference.PERMISSIONS_RECEIVED,{'send-private-message':'true'});void 0");
@@ -138,7 +152,7 @@ module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
     await size(748,600);
     await key(wc,'C');
     await until("!!$('chatPanel')",'chat shortcut');
-    await check("['exit','mixButton','audio','video'].every(id=>$(id).getBoundingClientRect().right<=$('chatPanel').getBoundingClientRect().left)",'toolbar inside meeting');
+    await check("$('chatPanel').getBoundingClientRect().left===0 && $('tiles').getBoundingClientRect().left>=$('chatPanel').getBoundingClientRect().right && ['exit','mixButton','audio','video'].every(id=>$(id).getBoundingClientRect().top>=$('chatPanel').getBoundingClientRect().bottom)",'toolbar inside meeting');
     await shot('chat-compact',wc);
     await key(wc,'Escape');
     await until("!$('chatPanel')",'chat dismissed');

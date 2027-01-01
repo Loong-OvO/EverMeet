@@ -99,6 +99,9 @@ module.exports.scene=async api=>{
     await v.touch('unpin');
     await v.dbl();
     await v.dbl();
+    await wait(()=>v.read("!document.getElementById('unpin') && !document.getElementById('restore') && !!document.querySelector('canvas')"),'unpin keeps tile');
+    await v.dbl();
+    await v.touch('hideTile');
     await wait(()=>v.read("!!document.getElementById('restore') && !document.querySelector('canvas')"),'hidden tile');
     assert.ok(await page("media.active && local.has('audio') && document.querySelector('#tiles').dataset.layout==='speaker'"));
     await v.touch('restore');

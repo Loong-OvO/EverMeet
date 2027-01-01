@@ -3,7 +3,7 @@
 // Only local, short-lived numeric references cross this private port. A
 // processor taps a clone of an existing video source, never another receiver.
 function memberWindow(refresh,subscriptions) {
-    const button=$('memberFloat'),ev=sdk.events.conference;
+    const button=$('memberFloat'),compact=$('compactMembers'),ev=sdk.events.conference;
     const numbers=new WeakMap();
     let serial=0,active,roster=[],available=new Map(),revision=0,last='',timer,queued;
     const levels=new Map(),pipes=new Map();
@@ -136,9 +136,11 @@ function memberWindow(refresh,subscriptions) {
         refresh();sync();
     }
     window.addEventListener('message',portEvent);
+    const failure=()=>notices.emit('device',document.documentElement.lang==='en'?'Cannot open member window.':'无法打开成员悬浮窗。');
     client.view((type,data)=>{
         if(type!=='members'||!active||active.id!==data.id)return;
         const cmd=data.action;
+        if(cmd==='failed')return failure();
         if(cmd==='closed')return stop(false);
         if(!usable())return stop();
         if(cmd==='hide'||cmd==='show'){
@@ -151,16 +153,27 @@ function memberWindow(refresh,subscriptions) {
             if(cmd===kind+(local.has(kind)?'Off':'On')&&!$(kind).disabled)window.controls[kind]();
         }
     });
-    button.onclick=async e=>{
+    async function open(e,mini){
         if(!e.isTrusted||!usable())return;
-        if(active)return stop();
+        if(active){
+            if(!mini)return stop();
+            const prior=active;
+            if(!await client.members(prior.id,'compact').catch(()=>false)&&active===prior)failure();
+            return;
+        }
         const view=active={id:crypto.randomUUID(),visible:true,at:performance.now(),count:0};
         label();
-        if(!await client.members(view.id,true).catch(()=>false)&&active===view){
-            stop(false);notices.emit('device','无法打开成员悬浮窗。');
-        } else if(active===view)$('mixer').close();
-    };
+        if(!await client.members(view.id,mini?'compact':true).catch(()=>false)&&active===view){
+            stop(false);failure();
+        } else if(active===view&&!mini)$('mixer').close();
+    }
+    compact.onclick=e=>open(e,true);
+    button.onclick=e=>open(e,false);
     return {update,shows:source=>[...pipes.values()].some(p=>p.sourceName===source),stop,
-        dispose(){stop();roster=[];button.onclick=null;window.removeEventListener('message',portEvent);
+        dispose(){
+            // On exit, the host discards the window via leaving/retired.
+            // Sending a normal close first would briefly restore the old call.
+            stop(!closed);
+            roster=[];button.onclick=compact.onclick=null;window.removeEventListener('message',portEvent);
             if(ev.TRACK_AUDIO_LEVEL_CHANGED)conference.off(ev.TRACK_AUDIO_LEVEL_CHANGED,level);}};
 }

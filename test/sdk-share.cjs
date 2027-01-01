@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-module.exports = async function({win,key,view,js,page,wait,click,shot,size,scenario}) {
+function routeShares(scenario) {
     const inbox = ['',''];
     const sent = ['',''];
     scenario.route = (xml,jid,index)=>{
@@ -13,6 +13,14 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
         inbox[index] = '';
         return value;
     };
+    return sent;
+}
+module.exports = async function({win,key,view,js,page,wait,click,shot,size,scenario}) {
+    const sent=routeShares(scenario);
+    scenario.created=Date.now()-900000;
+    if (process.argv.includes('--step=recovery')) {
+        return require('./sdk-recovery.cjs')({view,js,page,wait,click,key,shot,scenario});
+    }
     await click('host');
     await click('joinNow');
     if (await js("$('trust').open")) await click('trustNow');
@@ -23,6 +31,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     await click('ok',current().webContents);
     await wait(async()=>view() && !view().isLoading() && await page("typeof joined!=='undefined' && joined"),'meeting');
     assert.ok(await page('!!connection.token'));
+    if (process.argv.includes('--step=pw')) return require('./sdk-pw.cjs')({win,key,view,page,wait,click,shot,scenario});
     if(!process.env.XDG_SESSION_TYPE.includes('wayland'))await require('./member-float.cjs').basic({tap:id=>click(id,view()),click,wait,shot,key,page,win});
     const result = await page(`(async()=>{
         const c=new AudioContext(), flags=conference.options.config;
@@ -51,14 +60,24 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
         assert.ok(await page("$('scope').textContent.includes('系统窗口')"));
         scenario.displayError='missing';
     }
+    assert.equal(await page("getComputedStyle($('independent').closest('label')).userSelect"),'none');
     await shot('create');
     await tap('independent');
     await shot('ordinary');
     await tap('shareStart');
     await wait(()=>page("conference.getLocalTracks().some(t=>t.getVideoType()==='desktop')"),'desktop');
     await shot('capturing');
+    const checkSelf = require('./sdk-selfview.cjs');
+    const selfApi = {page,tap,wait,shot,click,scenario,wc};
+    assert.ok(await page("$('selfView').hidden"));
+    const preview = await checkSelf(selfApi);
     await tap('stopShare');
     await wait(()=>page("!conference.getLocalTracks().length"),'release');
+    await wait(()=>preview.isDestroyed(),'stop closes preview');
+    // After the sender stops, only the meeting meter samples this PC.
+    const priorTick=await page('ordinarySample[0]');
+    await wait(()=>page('ordinarySample[0]>'+priorTick),'ordinary transport final sample');
+    await page('window.selfTest.cleanup();void 0');
     scenario.displayError=undefined;
     console.log('SCREEN_OK');
     await tap('audio');
@@ -68,6 +87,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     assert.ok(await page("$('independent').checked && $('sound').value==='yes'"));
     await page("document.querySelector('summary').id='expand'");
     await tap('expand');
+    assert.equal(await page("getComputedStyle($('fps')).userSelect"),'text');
     assert.equal(await page("$('preset').value"),'balanced');
     await page("$('fps').value='16';$('fps').dispatchEvent(new Event('input'))");
     await tap('soundLink');
@@ -117,6 +137,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     await tap('mixButton');
     await shot('remote-mix');
     await tap('mixClose');
+    await require('./sdk-bar.cjs')({tap,wc,page,wait,shot,key,size});
     const {BrowserWindow} = require('electron');
     const watch = async id=>{
         await tap(id);
@@ -128,13 +149,30 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
         return window;
     };
     await key(wc,'W');
+    await shot('layout-menu',wc);
+    await tap('layout-speaker');
     assert.equal(await page("$('tiles').dataset.layout"),'speaker');
     await shot('speaker-share');
+    const [px,py]=await page(`(()=>{
+        const video=tiles.get('sample').querySelector('video:not([hidden])');
+        const r=video.getBoundingClientRect();
+        return [Math.floor(r.x+r.width/2),Math.floor(r.y+r.height/2)];
+    })()`);
+    for(const clickCount of [1,2])for(const type of ['mouseDown','mouseUp'])
+        wc.sendInputEvent({type,x:px,y:py,button:'left',clickCount});
+    await wait(()=>page("!!$('unpinMember') && tiles.get('sample').classList.contains('lead') && tiles.get('cast').hidden"),'pinned bound screen owner');
     const large = await watch('detach');
+    assert.ok(await page("!!$('unpinMember') && media.active"));
     if (portal) await require('./viewer-pan.cjs')({large,click,shot,wait});
     await click('close',large.webContents);
     await wait(()=>large.isDestroyed(),'viewer close');
+    await tap('unpinMember');
+    assert.equal(await page("$('tiles').dataset.layout"),'speaker');
+    console.log('PIN_BOUND_VIEWER_OK');
     const floating = await watch('float');
+    await tap('shareButton');
+    await checkSelf(selfApi,floating);
+    await tap('shareClose');
     assert.ok(await floating.webContents.executeJavaScript(`document.getElementById('fit').textContent==='适应'
         && document.querySelector('main').scrollLeft===0 && document.querySelector('main').scrollTop===0`));
     const members=require('./member-float.cjs');
@@ -148,6 +186,8 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     await shot('meeting-chat',wc);
     await tap('mixButton');
     assert.ok(await page("!!$('chatPanel') && $('mixer').open && $('mixRows').querySelectorAll('input').length===2"));
+    await shot('sidebars',wc);
+    assert.ok(await page("!!$('chatPanel') && $('chatPanel').getBoundingClientRect().right<=$('tiles').getBoundingClientRect().left && $('tiles').getBoundingClientRect().right<=$('mixer').getBoundingClientRect().left"));
     assert.ok(await strip.ready());
     for(const target of [strip.wc,floating.webContents]){
         assert.ok(target.isAudioMuted());
@@ -183,7 +223,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     members.sample('closed');
     console.log('MEMBER_VISIBILITY_OK');
     await key(wc,'W');
-    await key(wc,'W');
+    await tap('layout-grid');
     console.log('SDK_TWO_VIEWS_OK');
     await shot('rtp');
     await size(400,490);
@@ -226,6 +266,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     scenario.cancel = false;
     await tap('shareStart');
     await wait(()=>page("media.active && !!$('soundStats').textContent"),'sound only');
+    assert.ok(await page("$('selfView').hidden"));
     assert.ok(await page("aux.getLocalTracks().length===1 && aux.getLocalTracks()[0].getType()==='audio'"));
     await tap('stopShare');
     await wait(()=>page("!media.active && !aux.getLocalTracks().length && local.size===1"),'stop guest');
@@ -340,8 +381,11 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     }
     assert.ok(view()===stale && await page('joined && !closed && !detached'));
     console.log('BOSH_TRANSIENT_OK');
-    await page(`for(let i=0;i<2;i++) connection._connectionEmitter?.emit(sdk.events.connection.CONNECTION_DISCONNECTED);
+    await page(`for(let i=0;i<2;i++) connection.xmpp.eventEmitter.emit(sdk.events.connection.CONNECTION_DISCONNECTED);
         conference.eventEmitter.emit(sdk.events.conference.CONNECTION_INTERRUPTED);void 0`);
+    await wait(()=>page("detached && $('retryCall').textContent==='重新加入'"),'explicit rejoin only');
+    await delay(2100);
+    assert.ok(view()===stale && !stale.isDestroyed());
     await click('retryCall',stale);
     await wait(async()=>view() && view()!==stale && stale.isDestroyed() && await page("typeof joined!=='undefined' && joined && !staged"),'new guest admitted');
     assert.ok(await page("!local.size && !media.active && !interrupted"));
@@ -362,3 +406,5 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     console.log('MEMBER_CRASH_REOPEN_OK');
     console.log('MEDIA_RECOVERY_OK');
 };
+
+module.exports.routeShares=routeShares;

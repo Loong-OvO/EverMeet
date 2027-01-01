@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const local = new Map(), remote = new Map(), tiles = new Map();
 const busy = new Set();
-let media, setup, connection, conference, joined = false, closed = false, clock;
+let media, setup, connection, conference, joined = false, closed = false, startedAt;
 let waiting = false, retry, watchdog, hostMode = false;
 let staged = false, attempting = false, resultTimer;
 const preferences = {};
@@ -50,15 +50,12 @@ $('waitLogin').onclick = $('tryHost').onclick = ()=>{
 };
 client.handoff(async (action,code)=>{
     if (closed) return;
-    if (action==='retryRequired' || action==='retryFailed') {
-        if (!interrupted) return;
-        if (action==='retryFailed' && ['CONNECT','LOST','CONNECT_TIMEOUT','JOIN_TIMEOUT'].includes(code)
-            && attemptsMade<2 && !hostMode) {
-            return scheduleRecovery(4000);
-        }
-        $('retryCall').disabled = false;
-        $('retryCall').textContent = hostMode?wording('重新登录','Sign in again'):wording('重试连接','Retry');
-        $('phase').textContent=wording('等待连接','Waiting for connection');
+    if (action==='signalLost') {
+        if (joined && !staged && !detached) disconnect(false,true);
+        return;
+    }
+    if (action==='retryFailed') {
+        if (detached && interrupted) offerRejoin(true);
         return;
     }
     if (action === 'retire') return finish('left',true);
@@ -68,7 +65,7 @@ client.handoff(async (action,code)=>{
         await devices();
         if (closed) return;
         staged = false;
-        window.meetingUI.ready(); media = mediaControls(setup); media.ready(); window.meetingUI.connectRoom(interaction);
+        window.meetingUI.ready(); media = mediaControls(setup); media.ready(); window.meetingUI.connectRoom(interaction,code);
         for (const participant of conference.getParticipants()) {
             for (const track of participant.getTracks()) addRemote(track);
         }
@@ -135,8 +132,14 @@ function tile(id,name) {
         const tools=document.createElement('div');
         tools.className='memberTools';
         el.append(avatar,tools,label);
+        el.tabIndex=0;
+        el.setAttribute('aria-keyshortcuts','Enter');
+        el.onkeydown=event=>{
+            if(event.target===el && event.key==='Enter' && !event.isComposing && !event.repeat
+                && !event.altKey && !event.ctrlKey && !event.metaKey)window.meetingUI.focus(el);
+        };
         el.ondblclick=event=>{
-            if (!event.target.closest('button,input')) window.meetingUI.focus(el);
+            if (!event.target.closest('button,input,.memberTools,.watchControls')) window.meetingUI.focus(el);
         };
         $('tiles').append(el);
         tiles.set(id,el);
@@ -303,16 +306,15 @@ function finish(state,retiring=false) {
     if (closed) return;
     closed = true;
     window.meetingUI.closeRoom();
-    clearTimeout(backoff);
+    stopRecovery();
     media?.dispose();
     if (!retiring) client.state('leaving');
     else client.state('retired');
-    clearTimeout(interrupted);
+
     if (!['left','cancel','LOST'].includes(state)) notices?.emit('error');
     stopWatching?.();
     notices?.dispose();
     joined = false;
-    clearInterval(clock);
     clearTimeout(retry);
     clearTimeout(watchdog);
     for (const kind of local.keys()) stop(kind);
@@ -350,31 +352,71 @@ function waitForHost() {
         try { conference.join(); } catch { finish('JOIN'); }
     },5000);
 }
-let detached = false, backoff, attemptsMade = 0;
+let detached=false, restoredLabel;
+function stopRecovery() {
+    clearTimeout(interrupted?.timer);
+    clearTimeout(restoredLabel);
+    document.body.classList.remove('restored');
+}
 function restore() {
-    if (closed || !joined || detached || !interrupted || conference.isConnectionInterrupted?.()) return;
-    clearTimeout(interrupted);
+    if (closed || !joined || detached || !interrupted || interrupted.media || interrupted.signal
+        || !conference.isJoined() || conference.isConnectionInterrupted?.() || !connection.xmpp.connection.connected) return;
+    stopRecovery();
     interrupted = undefined;
     client.trace('ice','ACTIVE');
     $('recovery').hidden = true;
     document.body.classList.remove('interrupted');
+    document.body.classList.add('restored');
+    $('tiles').inert = $('mixer').inert = false;
     window.meetingUI.resumeRoom();
     client.state('RESTORED');
     notices.emit('online');
     refreshLogin();
-    $('phase').textContent = phaseLabel(conference);
+    $('phase').textContent = wording('连接已恢复','Reconnected');
+    restoredLabel=setTimeout(()=>{
+        document.body.classList.remove('restored');
+        if (!closed && !interrupted) $('phase').textContent=phaseLabel(conference);
+    },2400);
     for (const kind of ['audio','video']) render(kind);
+    for (const id of ['shareButton','settings','mixButton']) $(id).disabled=false;
+    reveal();
 }
-function scheduleRecovery(ms) {
-    clearTimeout(backoff);
-    backoff = setTimeout(()=>retryCall(false),ms);
+function recoveryStatus(title,help,button,busy=false) {
+    $('phase').textContent=title;
+    $('recoveryTitle').textContent=title;
+    $('recoveryHelp').textContent=help;
+    $('retryCall').textContent=button;
+    $('retryCall').disabled=busy;
+}
+function offerRejoin(failed=false) {
+    interrupted.busy=false;
+    recoveryStatus(wording('需要重新加入','Rejoin required'),
+        failed?wording('未能加入，请检查网络后重试。','Could not join. Check your network.'):
+            wording('原连接已结束，重新加入将建立新连接。','Session ended. Rejoining starts a new connection.'),
+        hostMode?wording('重新登录入会','Sign in and rejoin'):wording('重新加入','Rejoin'));
+}
+function scheduleRecovery() {
+    const state=interrupted;
+    const due=performance.now()+Math.min(30000,3000*2**Math.min(state.attempts,4));
+    function tick(){
+        if (closed || detached || state!==interrupted || state.busy) return;
+        const left=due-performance.now();
+        if (left<=0) return retryCall(false);
+        const n=Math.ceil(left/1000);
+        recoveryStatus(wording('等待连接','Waiting for connection'),
+            wording('请检查网络，'+n+' 秒后自动重试','Check your network. Retrying in '+n+'s.'),
+            wording('立即重试','Retry now'));
+        state.timer=setTimeout(tick,Math.min(1000,left));
+    }
+    tick();
 }
 function retireTransport() {
     if (detached || closed || !interrupted) return;
     detached = true;
     window.meetingUI.closeRoom();
+    stopRecovery();
     client.trace('recovery','RETIRED');
-    clearTimeout(interrupted);
+
     client.state('retiringTransport');
     stopWatching?.();
     for (const track of remote.keys()) removeRemote(track);
@@ -385,47 +427,66 @@ function retireTransport() {
     Promise.resolve().then(()=>conference.leave()).catch(()=>{});
     Promise.resolve().then(()=>connection.disconnect()).catch(()=>{});
 }
-function retryCall(manual) {
-    if (!interrupted || closed || (!manual && attemptsMade>=2)) return;
-    clearTimeout(backoff);
-    if ($('retryCall').disabled) return;
-    retireTransport();
-    attemptsMade++;
+// Never create a new occupant on a timer. Strophe owns BOSH retransmission
+// and the SDK owns ICE. A ping checks the existing stream, not media health.
+async function retryCall(manual) {
+    const state=interrupted;
+    if (!state || closed || state.busy || $('retryCall').disabled || (detached&&!manual)) return;
+    clearTimeout(state.timer);
+    state.busy=true;
     client.trace('recovery',manual?'MANUAL':'AUTO');
-    $('retryCall').disabled=true;
-    $('phase').textContent=hostMode?wording('正在登录','Signing in'):wording('重新连接中','Reconnecting');
-    client.state(manual?'manualRetry':'rejoin');
+    if (detached) {
+        recoveryStatus(wording('正在加入','Joining'),wording('正在建立新连接','Starting a new connection'),
+            wording('请稍候','Please wait'),true);
+        client.state('manualRetry');
+        return;
+    }
+    recoveryStatus(wording('正在重连','Reconnecting'),wording('正在检查会议连接','Checking the meeting connection'),
+        wording('重试中','Retrying'),true);
+    state.attempts++;
+    const revision=state.revision;
+    try {
+        await connection.xmpp.ping(4500);
+        if (closed || detached || interrupted!==state) return;
+        if (revision===state.revision) state.signal=false;
+        restore();
+    } catch { /* The next bounded probe still belongs to this same session. */ }
+    if (closed || detached || interrupted!==state) return;
+    state.busy=false;
+    scheduleRecovery();
 }
 $('retryCall').onclick = ()=>retryCall(true);
 $('leaveCall').onclick = ()=>finish('left');
-function disconnect(hard=false) {
+function disconnect(hard=false,signal=false) {
     if (closed || detached) return;
     if (!joined || staged) return finish(joined ? 'LOST':'CONNECT');
     if (!interrupted) {
+        stopRecovery();
+        interrupted={attempts:0,revision:0,busy:false,media:false,signal:false};
         client.trace('ice',hard?'TERMINAL':'INTERRUPTED');
-        media?.stop('连接中断，共享已停止。','network interrupted');
+        media?.stop(wording('连接中断，共享已停止。','Disconnected. Sharing stopped.'),'network interrupted');
         window.meetingUI.pauseRoom();
         client.state('NETWORK');
-        interrupted = setTimeout(()=>retryCall(false),20000);
         mediaEpoch++;
         refreshLogin();
         document.body.classList.add('interrupted');
-        $('phase').textContent = wording('等待连接','Waiting for connection');
         $('recovery').hidden = false;
         $('tryHost').hidden = true;
-        $('retryCall').textContent=hostMode?wording('重新登录','Sign in again'):wording('重试连接','Retry');
         notices.emit('offline');
         for (const kind of ['audio','video']) {
             stop(kind);
             render(kind);
         }
         for (const id of ['shareButton','settings','mixButton']) $(id).disabled = true;
-        document.querySelectorAll('dialog[open]').forEach(el=>el.close());
+        $('tiles').inert = $('mixer').inert = true;
+        document.querySelectorAll('dialog[open]:not(#mixer)').forEach(el=>el.close());
+        if (!hard) scheduleRecovery();
     }
-    if (hard && !detached) {
+    if (signal) { interrupted.signal=true; interrupted.revision++; }
+    else interrupted.media=true;
+    if (hard) {
         retireTransport();
-        if (!hostMode) scheduleRecovery(1500);
-        else $('retryCall').disabled = false;
+        offerRejoin();
     }
 }
 function conferenceError(reason) {
@@ -482,7 +543,11 @@ function enter(room) {
     conference = room;
     const ev = sdk.events.conference;
     interaction=prepareInteraction(room,ev);
-    stopWatching = watchConference(room,ev,notices);
+    if(ev.CONFERENCE_CREATED_TIMESTAMP)room.on(ev.CONFERENCE_CREATED_TIMESTAMP,value=>{
+        const stamp=typeof value==='string' && /^\d{13}$/.test(value)?Number(value):value;
+        if(room===conference && Number.isSafeInteger(stamp) && stamp>=1e12 && stamp<=Date.now())startedAt??=stamp;
+    });
+    stopWatching = watchConference(room,ev,notices,false);
     room.on(ev.CONFERENCE_FAILED,conferenceError);
     room.on(ev.KICKED,()=>{ if (!detached) finish('KICKED'); });
     if (ev.ICE_CONNECTION_STATE_CHANGED) room.on(ev.ICE_CONNECTION_STATE_CHANGED,state=>{
@@ -492,10 +557,8 @@ function enter(room) {
     });
     room.on(ev.CONNECTION_INTERRUPTED,()=>disconnect());
     room.on(ev.CONNECTION_RESTORED,()=>{
+        if (interrupted && !conference.isConnectionInterrupted?.()) interrupted.media=false;
         restore();
-        if (!interrupted && joined && !closed && !staged) {
-            for (const id of ['shareButton','settings','mixButton']) $(id).disabled=false;
-        }
     });
     room.on(ev.CONFERENCE_LEFT,()=>{
         if (closed || detached) return;
@@ -542,11 +605,6 @@ function enter(room) {
         $('settings').disabled = false;
         if (wasWaiting) $('audio').focus();
         if (!staged) devices();
-        const start = performance.now();
-        clock = setInterval(()=>{
-            const sec = Math.floor((performance.now()-start)/1000);
-            $('clock').textContent = wording('本机 ','You ')+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');
-        },1000);
     });
 }
 for (const kind of ['audio','video']) {
@@ -581,7 +639,14 @@ window.controls = {
         $('phase').textContent=phaseLabel(conference);
         refreshLogin();
     },
+    pinNotice:(name,on)=>notices?.pin(name,on),
     gain:(shared,value)=>media?.gain(shared,value),
+    summary:()=>({
+        room:setup.name,link:setup.origin+'/'+encodeURIComponent(setup.name),name:setup.nickname,
+        role:interrupted?undefined:conference.getRole()==='moderator'?true:['participant','visitor'].includes(conference.getRole())?false:undefined,
+        connected:joined&&!interrupted&&!closed&&!detached&&!staged,start:startedAt,
+        p2p:conference.isP2PActive?.(),share:media?.summary()
+    }),
     connection:()=>joined&&!interrupted&&!closed&&!staged?conference.getActivePeerConnection()?.peerconnection:undefined,
     source:identifier=>{
         for (const [track,element] of remote) {
@@ -614,7 +679,7 @@ window.onkeydown = event=>{
     if (event.key === 'Escape' && !joined) finish('cancel');
     if (event.key === 'F6' && !$('devices').open) {
         event.preventDefault();
-        (joined ? $('audio') : waiting ? $('cancelWait') : $('exit')).focus();
+        (interrupted ? ($('retryCall').disabled?$('leaveCall'):$('retryCall')) : joined ? $('audio') : waiting ? $('cancelWait') : $('exit')).focus();
     }
     if (event.key === 'F11') { event.preventDefault(); client.state('fullscreen'); }
 };
@@ -627,7 +692,7 @@ async function start() {
     watchConference = module.watchConference;
     staged = config.staged;
     Object.assign(preferences,config.devices);
-    $('overviewName').textContent = $('room').textContent = config.name;
+    $('room').textContent = config.name;
     $('room').title = config.origin;
     tile(null,config.nickname+'（我）');
     // This SDK release has no SILENT level. Remove its console transport so

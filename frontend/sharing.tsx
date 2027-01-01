@@ -3,7 +3,7 @@ import {create} from 'zustand';
 import {useSound,useSoundNames} from './sound';
 import {dialog,el,useUI,useText} from './state';
 
-interface Support {available:boolean; portal:boolean; reason?:string; scope?:string}
+interface Support {linux?:boolean; available:boolean; portal:boolean; reason?:string; scope?:string}
 interface Draft {
     support:Support; independent:boolean; picture:boolean; system:boolean;
 }
@@ -18,9 +18,9 @@ function preset(){
     if(!values){el<HTMLDetailsElement>('advanced').open=true;return;}
     fields.forEach((id,i)=>value(id).value=String(values[i]));
 }
-export function prepareShare({available,portal,reason,scope}:Support){
+export function prepareShare({available,portal,reason,scope,linux}:Support){
     // Reset only on a new attempt. Never store a grant, source identifier or room.
-    useDraft.setState({support:{available,portal,reason,scope},independent:true,picture:true,system:available});
+    useDraft.setState({support:{available,portal,reason,scope,linux},independent:true,picture:true,system:available});
     value('preset').value=useUI.getState().quality;
     el<HTMLDetailsElement>('advanced').open=false;
     el('shareError').textContent='';
@@ -29,7 +29,7 @@ export function prepareShare({available,portal,reason,scope}:Support){
 export function shareOptions(){
     const {independent,picture,system,support}=useDraft.getState();
     return {
-        mode:value('preset').value,independent,video:picture,systemAudio:independent&&support.available&&system,
+        mode:value('preset').value,independent,en:useUI.getState().language==='en',video:picture,systemAudio:independent&&support.available&&system,
         ...Object.fromEntries(fields.map(id=>[id,value(id).value]))
     };
 }
@@ -92,7 +92,9 @@ export function Share(){
         <p id="scope">
             {picker&&t('点击“开启共享”，在系统窗口中选择要共享的内容。','Select what to share in the system picker after starting.')}
             {!independent?(picker?'':t('常规共享仅发送画面。','Standard sharing sends video only.')):
-                !support.available?support.reason:system?support.scope:''}
+                !support.available?support.reason:system?(support.linux
+                    ?t('跨窗口共享应用播放，排除 EverMeet。兼容播放和混音需另行确认。','Share playback apps across windows, excluding EverMeet. Compatibility mode and mixed output require separate approval.')
+                    :support.scope):''}
         </p>
         <button id="soundLink" hidden={!system} onClick={()=>dialog("soundPage").showModal()} type="button" className="plain">{t('共享音质','Audio quality')}<span id="soundLabel">{sound} ›</span></button>
         <fieldset id="videoOptions" disabled={!picture} hidden={!picture}>
@@ -115,7 +117,9 @@ export function Share(){
     <div id="shareLive" hidden>
         <p id="progress" role="status"></p>
         <p id="screenStats"></p><p id="soundStats"></p>
+        <button id="stopMix" hidden>{t('正在共享输出混音，点击停止声音','Sharing mixed output. Stop audio')}</button>
         <SendLevel id="sendSound"/>
+        <button id="selfView" hidden>{t('查看我的共享','View my share')}</button>
         <button id="stopShare" onClick={()=>window.controls.stop()} className="danger">{t('停止共享','Stop sharing')}</button>
     </div>
 </dialog>

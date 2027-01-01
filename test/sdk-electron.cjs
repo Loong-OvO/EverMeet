@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {captureApp} = require('./interaction.cjs');
 let posts = 0, authorized = false;
-const scenario = { states:[], wrongDomain:false, attempts:[], joined:0, blocked:false };
+const scenario = { captures:new Set(),grants:0,picks:0,guestJoins:0,states:[], wrongDomain:false, attempts:[], joined:0, blocked:false };
 
 module.exports = async (win,view) => {
     const host = win.webContents;
@@ -14,6 +14,7 @@ module.exports = async (win,view) => {
         await click('debug');
         await wait(()=>js("!$('diagExport').disabled"),'diagnostics available');
         assert.ok(await js("$('diagRows').textContent.includes('FOCUS_AUTH')"));
+        assert.equal(await js("getComputedStyle($('diagRows').firstElementChild).userSelect"),'none');
         await shot(restart ? 'diagnostics-restarted' : 'diagnostics-failure');
         await click('diagExport');
         const name = await js("$('diagStatus').textContent.split(' ').at(-1)");
@@ -80,12 +81,15 @@ module.exports = async (win,view) => {
     await host.insertText('https://meet.invalid:443/Study');
     await click('name');
     await host.insertText('小禾');
+    if (process.argv.includes('--step=selection')) return require('./sdk-selection.cjs')({win,host,view,js,page,wait,click,shot,scenario});
     if (process.argv.some(v=>['--step=promote','--step=cookies','--step=cleared'].includes(v))) {
         return require('./sdk-promote.cjs')({win,host,view,js,page,wait,click,key,shot,size,scenario});
     }
     if (process.argv.includes('--step=moderation')) return require('./sdk-moderation.cjs')({view,page,js,wait,click,key,shot,size,scenario});
+    if (process.argv.includes('--step=reconnect')) return require('./sdk-reconnect.cjs')({view,page,js,wait,click,key,shot,size,scenario});
     if (process.argv.includes('--step=chat')) return require('./sdk-chat.cjs')({host,view,page,js,wait,click,key,shot,size,scenario});
-    if (process.argv.includes("--step=media")) return require("./sdk-share.cjs")({win,host,view,js,page,wait,click,key,shot,size,scenario});
+    if (process.argv.includes("--step=bar")) return require("./sdk-native-bar.cjs")({win,view,page,js,click,wait,size,key,output,scenario,shot});
+    if (process.argv.includes("--step=media") || process.argv.includes("--step=recovery") || process.argv.includes("--step=pw")) return require("./sdk-share.cjs")({win,host,view,js,page,wait,click,key,shot,size,scenario});
     if (process.argv.includes('--step=wait')) {
         return require('./sdk-wait.cjs')({win,view,js,page,click,key,wait,shot,size,scenario});
     }
@@ -198,6 +202,8 @@ module.exports = async (win,view) => {
     await page("window.originalTiles=[...document.querySelectorAll('#tiles video')];window.originalRoom=conference;void 0");
     for (const layout of ['speaker','single','grid']) {
         await key(view(),'W');
+        assert.ok(await page("$('layout-grid').getBoundingClientRect().top>$('layout').getBoundingClientRect().bottom"));
+        await click('layout-'+layout,view());
         assert.equal(await page("$('tiles').dataset.layout"),layout);
         await shot('layout-'+layout);
     }
@@ -226,14 +232,37 @@ module.exports = async (win,view) => {
     assert.ok(await page("!$('mixer').open && originalRoom===conference && originalTiles.length===2 && originalTiles.every(t=>t.isConnected&&t.srcObject.active)"));
     console.log('LAYOUT_STABLE_OK');
     await click('overview',view());
+    assert.ok(await page("$('barPopup').textContent.includes('https://meet.invalid/Study')"));
+    await shot('meeting');
+    await click('duration',view());
+    assert.ok(await page("$('barPopup').textContent.includes('全会时长') && $('barPopup').textContent.includes('未知')"));
+    await shot('duration');
+    await click('network',view());
     await wait(()=>page("/[1-9]\\d* kbps/.test($('networkStats').textContent)"),'measured network');
     await shot('network');
     await key(view(),'Escape');
     await size(400,490);
     await shot('07-received-narrow');
+    await click('network',view());
+    await shot('narrow-network');
+    await key(view(),'Escape');
+    assert.ok(await page("document.activeElement===$('network')&&!$('barPopup')"));
+    await click('layout',view());
+    await shot('narrow-layout');
+    await click('layout-top',view());
+    assert.ok(await page("document.querySelector('#tiles .lead').getBoundingClientRect().top>document.querySelector('#tiles section:not(.lead)').getBoundingClientRect().top"));
+    await click('layout',view());
+    await click('layout-grid',view());
+    async function hoverBar(){
+        const [x,y]=await page("(()=>{const r=$('exit').getBoundingClientRect();return [Math.round(r.x+5),Math.round(r.y+8)]})()");
+        view().sendInputEvent({type:'mouseMove',x,y});
+        await wait(()=>page("getComputedStyle($('pin')).pointerEvents==='auto'"),'dock corner');
+    }
+    await hoverBar();
     await click('pin',view());
     assert.ok(await page("$('tiles').getBoundingClientRect().bottom <= bar.getBoundingClientRect().top"));
     await shot('07-pinned');
+    await hoverBar();
     await click('pin',view());
     await require('./sdk-orientation.cjs')({page,view,size,wait,shot});
     await page('endLoop()');
@@ -339,14 +368,21 @@ module.exports = async (win,view) => {
     console.log('WINDOW_RELEASE_OK');
 };
 module.exports.fixture = {
-    capture:{...require('electron'),...require('./canvas-display.cjs')(()=>{},()=>scenario.cancel ? 0 : 1,()=>scenario.displayError,process.env.XDG_SESSION_TYPE==='wayland')},
+    capture:{...require('electron'),...require('./canvas-display.cjs')(capture=>{
+        scenario.grants++;
+        scenario.captures.add(capture);
+        capture.once('closed',()=>scenario.captures.delete(capture));
+    },()=>{ scenario.picks++; return scenario.cancel ? 0 : 1; },()=>scenario.displayError,
+        require('../app/capture/display.cjs').systemPicker(),process.argv.includes('--step=recovery') || process.argv.includes('--step=bar'))},
     info:()=>({available:true,scope:'离线模拟，已排除会议回放'}),
     guestPost:async(url,signal,body)=>{
+        if (!body.toString().includes(' sid=')) scenario.guestJoins++;
         if (url.searchParams.has('token') || / token="/.test(body.toString())) {
             scenario.leaked = true;
             throw Error('unexpected credential');
         }
-        return require('./sdk-bosh.cjs')(body,signal,{guest:true,route:scenario.route});
+        const reply=()=>require('./sdk-bosh.cjs')(body,signal,{guest:true,route:scenario.route});
+        return scenario.guestRequest ? scenario.guestRequest(body,signal,reply) : reply();
     },
     pcm({send,error,trace}) {
         if(scenario.nativeDelay){
@@ -384,13 +420,14 @@ module.exports.fixture = {
             scenario.failedRid = rid;
             throw Error('private-test-marker');
         }
+        if (scenario.holdPost) await scenario.holdPost(body);
         if (scenario.networkError) throw Error('private-test-marker');
         const token = url.searchParams.get('token');
         const expected = token ? 'meet.invalid' : 'guest.meet.invalid';
         const xml = body.toString();
         if (!xml.includes(' sid=') && !xml.includes('to="'+expected+'"')) scenario.wrongDomain = true;
         const reply = await require('./sdk-bosh.cjs')(body,signal,{
-            route:scenario.route,authRejected:scenario.authRejected, moderator:token && scenario.moderator,
+            created:scenario.created,route:scenario.route,authRejected:scenario.authRejected, moderator:token && scenario.moderator,
             block(iq) {
                 scenario.attempts.push(Date.now());
                 const attr = iq.match(/ token="([^"]+)"/)?.[1];

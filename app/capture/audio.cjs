@@ -67,14 +67,14 @@ function windows({ launch, input, ready, fail, trace=()=>{} }) {
 
 // All backends deliver 48 kHz interleaved S16LE. Hold a short bounded queue
 // per input so graph changes can revoke a tap before buffered samples leave.
-function capture({ send, error, excluded, trace=()=>{}, backend = process.platform === 'win32' ? windows : pipewire }) {
+function capture({ send, error, excluded, choose, mode, en, trace=()=>{}, backend = process.platform === 'win32' ? windows : pipewire }) {
     const abort = new AbortController();
     const { signal } = abort;
     const children = [], queues = [];
     const size = 960*4;
     // Poll faster than the packet duration. Pace against the source clock,
     // so scheduler drift cannot accumulate into an ever longer audio delay.
-    let verified = false, sent = false, last = performance.now();
+    let waiting = false, verified = false, sent = false, last = performance.now();
     const interval = setInterval(pump,10);
     function stop() {
         if (signal.aborted) return;
@@ -127,6 +127,7 @@ function capture({ send, error, excluded, trace=()=>{}, backend = process.platfo
         return receive;
     }
     function pump() {
+        if (waiting) return;
         if (performance.now()-last > (sent ? 2000 : 10000)) {
             if (backend===windows) trace('NATIVE_ERROR','helper PCM timeout');
             return fail('未收到可验证的立体声数据，已停止共享。');
@@ -144,7 +145,12 @@ function capture({ send, error, excluded, trace=()=>{}, backend = process.platfo
         try { send(frame); } catch { fail('共享音轨已断开。'); }
     }
     try {
-        backend({ launch, input, trace, ready:() => { verified = true; }, fail, excluded, signal });
+        backend({ launch, input, trace, en, ready:type => { mode?.(type); verified = true; }, fail, excluded, signal,
+            choose:choose && (async outputs=>{
+                waiting=true;
+                try { return await choose(outputs); }
+                finally { waiting=false; last=performance.now(); }
+            }) });
     } catch { fail('无法启动隔离采集，请检查本机音频服务。'); }
     return stop;
 }

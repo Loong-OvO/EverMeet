@@ -13,6 +13,7 @@ module.exports = async function loopback() {
     rx.ontrack = ({track})=>{
         const adapter = {
             isLocal:()=>false, getType:()=>track.kind, getParticipantId:()=>'remote',
+            getSourceName:()=>'sample-v0',getTrack:()=>track,
             attach:el=>{ el.srcObject = new MediaStream([track]); },
             detach:el=>{ el.srcObject = null; },
             isMuted:()=>track.muted, on:(_,listener)=>{

@@ -1,4 +1,4 @@
-const { WebContentsView } = require('electron');
+const { WebContentsView,clipboard } = require('electron');
 const { randomUUID } = require('node:crypto');
 const { request, transport } = require('./transport.cjs');
 const path = require('node:path');
@@ -24,11 +24,10 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
     // The incumbent owns all media until the server admits a replacement.
     // There is no role assumption based on the return from the IdP.
     let active, pending, switching = false, ended = false, deadline;
-    let attempts = 0, host = target.mode==='host', retrying = false;
-    function recover(call,manual) {
+    let totals;
+    let host = target.mode==='host', retrying = false;
+    function recover(call) {
         if (ended || switching || active!==call || pending || !sites.has(target.origin)) return;
-        if (!manual && (host || attempts>=2)) return call.send('retryRequired');
-        attempts++;
         retrying = true;
         pending = start({...target,mode:host?'host':'guest',devices:{}},true);
     }
@@ -64,7 +63,9 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
                 } else active.send('result',code);
             }
         },fixture,observe,staged,{
-            recover(manual) { recover(call,manual); },
+            save(value){ if(call===active)totals=value; },
+            previous:()=>totals,
+            recover() { recover(call); },
             begin(devices) {
                 if (ended || call !== active || pending || !sites.has(target.origin)) return;
                 pending = start({...target,mode:'host',devices},true);
@@ -133,7 +134,8 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
     const current = () => !signal.aborted && !panel.isDestroyed() && sites.has(target.origin);
     const size = () => {
         const [width,height] = panel.getContentSize();
-        view.setBounds({x:0,y:40,width,height:Math.max(0,height-40)});
+        view.setBounds({x:0,y:0,width,height});
+        view.webContents.send('sdk-full',panel.isFullScreen());
     };
     function send(action,code) {
         if (current() && view && !view.webContents.isDestroyed()) view.webContents.send('sdk-handoff',action,code);
@@ -141,6 +143,8 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
     function attach() {
         panel.contentView.addChildView(view);
         panel.on('resize',size);
+        panel.on('enter-full-screen',size);
+        panel.on('leave-full-screen',size);
         size();
     }
     function close(message,code) {
@@ -154,6 +158,8 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         status.end(code);
         abort.abort();
         panel.off('resize',size);
+        panel.off('enter-full-screen',size);
+        panel.off('leave-full-screen',size);
         if (view) {
             if (!panel.isDestroyed() && !staged) panel.contentView.removeChildView(view);
             const wc = view.webContents;
@@ -212,14 +218,16 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
                 && ['engine','xmpp','ice','conference','recovery','share','binding','bridge','publish','guest','rtc','renderer','sound'].includes(stage)
                 && /^([A-Z_]{2,26})$/.test(code)) log(stage,code,typeof frame==='string'?frame:null,message,undefined,level);
         });
+        let offline=false, signalTimer;
+        signal.addEventListener('abort',()=>clearTimeout(signalTimer),{once:true});
         const requested = new Set();
         const trusted = frame => current() && !wc.isDestroyed() && frame === wc.mainFrame && frame.url === entry;
         // Chromium checks for media permission to enumerate device labels.
         // A capture still requires a one-use request of the matching kind.
         session.setPermissionCheckHandler((sender,p,origin)=>sender === wc && p === 'media'
-            && ready && !staged && trusted(wc.mainFrame) && [local,local+'/'].includes(origin));
+            && ready && !staged && !offline && trusted(wc.mainFrame) && [local,local+'/'].includes(origin));
         session.setPermissionRequestHandler((sender,permission,accept,details) => {
-            const allowed = sender === wc && trusted(wc.mainFrame) && ready && !staged && canCapture(false,permission,details)
+            const allowed = sender === wc && trusted(wc.mainFrame) && ready && !staged && !offline && canCapture(false,permission,details)
                 && [local,local+'/'].includes(details.securityOrigin)
                 && details.mediaTypes.length === 1 && requested.delete(details.mediaTypes[0]);
             accept(allowed);
@@ -234,9 +242,9 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         wc.on('render-process-gone',()=>{ log('renderer','CRASH'); failed(); });
         wc.on('unresponsive',()=>log('renderer','HUNG'));
         wc.once('destroyed',failed);
+
         const share = shareHost.install({wc,panel,local,target,name,domains,trusted,fixture,signal,log,
-            enabled:()=>ready && !staged && current()});
-        let offline=false;
+            enabled:()=>ready && !staged && current(),canPreview:()=>!offline&&!leaving&&!recovering});
         const closeMembers=require('./member-window.cjs').install({wc,panel,signal,origin:local,
             allowed:()=>ready&&!staged&&!leaving&&!recovering&&!offline&&trusted(wc.mainFrame)});
         panel.on('minimize',visibility);
@@ -271,7 +279,10 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
                             const body = Buffer.from(await req.arrayBuffer());
                             if (stage === 'connect' && body.includes('<auth ')) step('xmpp');
                             if (stage === 'room' && body.includes('<presence ') && body.includes('http://jabber.org/protocol/muc')) step('join');
-                            return await pipe.post(body,u.search);
+                            const response=await pipe.post(body,u.search);
+                            clearTimeout(signalTimer);
+                            signalTimer=undefined;
+                            return response;
                         } catch (err) {
                             const code = ['BOSH_HTTP','BOSH_DENIED','BOSH_RESPONSE','BOSH_REQUEST','FOCUS_SCOPE'].includes(err.message)
                                 ? err.message : ready ? 'LOST' : 'CONNECT';
@@ -283,6 +294,11 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
                             // Never let a queued error destroy an admitted view.
                             if (ready && ['BOSH_HTTP','LOST'].includes(code)) {
                                 observe?.({stage:'bosh',code:'TRANSIENT'});
+                                // Suppress an isolated retransmit. Never resend a BOSH body ourselves.
+                                if (!staged) signalTimer??=setTimeout(()=>{
+                                    signalTimer=undefined;
+                                    if (!leaving && !recovering) send('signalLost');
+                                },1500);
                                 return new Response(null,{status:503});
                             }
                             log('bosh',code);
@@ -302,10 +318,19 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         });
         require('../preferences.cjs').install(wc,frame=>trusted(frame) && !staged && ready);
         wc.ipc.handle('sdk-device',(event,kind,enable)=>{
-            if (!trusted(event.senderFrame) || staged || !ready || !['audio','video'].includes(kind)) return false;
+            if (!trusted(event.senderFrame) || staged || offline || !ready || !['audio','video'].includes(kind)) return false;
             if (enable === true) requested.add(kind);
             else requested.delete(kind);
             return true;
+        });
+        wc.ipc.handle('sdk-invite',async event=>{
+            if(!trusted(event.senderFrame)||!ready||staged||leaving||!view.getVisible()||!wc.isFocused())return false;
+            await clipboard.writeText(target.origin+'/'+encodeURIComponent(name));
+            return true;
+        });
+        wc.ipc.on('sdk-checkpoint',(event,value)=>{
+            if(trusted(event.senderFrame)&&ready&&!staged&&Array.isArray(value)&&value.length===5
+                &&value.every(n=>Number.isFinite(n)&&n>=-1&&n<=Number.MAX_SAFE_INTEGER))handoff.save(value);
         });
         wc.ipc.handle('sdk-start',event => {
             if (!trusted(event.senderFrame) || initialized) return;
@@ -314,7 +339,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
                 origin:target.origin, simulation:Boolean(fixture) };
         });
         wc.ipc.on('sdk-attempt',(event,devices)=>{
-            if (!trusted(event.senderFrame) || staged || !view.getVisible()
+            if (!trusted(event.senderFrame) || staged || offline || !view.getVisible()
                 || !(ready || stage === 'wait')) return;
             const selected = {};
             for (const key of ['audioinput','videoinput','audiooutput']) {
@@ -326,15 +351,17 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
             if (!trusted(event.senderFrame)) return;
             if (['NETWORK','leaving','retired','retiringTransport'].includes(value)){
                 offline=true;
-                closeMembers();
-            } else if(value==='RESTORED')offline=false;
+                requested.clear();
+                share.closePreview();
+                closeMembers(value!=='NETWORK');
+            } else if(value==='RESTORED' && !leaving && !recovering)offline=false;
             if (value==='leaving' || value==='retired') {
                 leaving=true;
                 ending=value==='retired'?'SWITCHED':'USER_EXIT';
             }
-            if (ready && !staged && ['rejoin','manualRetry'].includes(value)) {
+            if (ready && !staged && value==='manualRetry') {
                 if (!recovering || leaving) return;
-                return handoff.recover(value==='manualRetry');
+                return handoff.recover();
             }
             if (ready && value==='retiringTransport') {
                 if (leaving || recovering) return;
@@ -379,7 +406,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         else wc.setAudioMuted(true);
         unbind = bindNotifications(panel,view,trusted,fixture?.Native);
         await wc.loadURL(entry);
-        if (current() && !staged) wc.focus();
+        if (current() && !staged) { size(); wc.focus(); }
     }
     Promise.resolve().then(start).catch(failed);
     function resume() {
@@ -394,7 +421,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         staged = false;
         attach();
         view.webContents.setAudioMuted(false);
-        send('activate');
+        send('activate',handoff.previous());
         view.webContents.focus();
         panel.webContents.send('sdk-joined');
     }

@@ -19,6 +19,9 @@ module.exports = async function reply(body,signal,scenario = {}) {
             let payload = '';
             if (iq.includes('<bind ')) payload = '<bind xmlns="urn:ietf:params:xml:ns:xmpp-bind"><jid>'+jid+'</jid></bind>';
             if (iq.includes('disco#info')) payload = '<query xmlns="http://jabber.org/protocol/disco#info"><identity category="server" type="im"/><feature var="urn:xmpp:ping"/></query>';
+            if(iq.includes('disco#info')&&scenario.created&&to.includes('@conference.meet.invalid')){
+                payload=payload.replace('</query>','<x xmlns="jabber:x:data" type="result"><field var="muc#roominfo_created_timestamp"><value>'+scenario.created+'</value></field></x></query>');
+            }
             if (iq.includes('<conference ') && scenario.block?.(iq)) {
                 result += '<iq xmlns="jabber:client" type="error" from="'+to+'" id="'+id+'"><error type="auth"><not-authorized xmlns="urn:ietf:params:xml:ns:xmpp-stanzas"/></error></iq>';
                 continue;
