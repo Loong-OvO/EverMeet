@@ -56,6 +56,7 @@ module.exports=async({win,key,view,page,wait,click,shot,scenario})=>{
         assert.equal(taps(),0);
         console.log('PW_ZERO',mix?'output':'warning',pcm.length,taps());
         const frame=prompt().webContents;
+        assert.equal(await frame.executeJavaScript("getComputedStyle(document.querySelector('p')).userSelect"),'none');
         assert.ok(await frame.executeJavaScript("document.activeElement.id==='cancel' && !window.client"));
         if (mix) {
             assert.ok(await frame.executeJavaScript("document.querySelectorAll('input').length===2 && !document.body.innerText.includes('MicMarker') && document.getElementById('confirm').disabled"));

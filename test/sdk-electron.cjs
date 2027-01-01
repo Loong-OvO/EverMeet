@@ -14,6 +14,7 @@ module.exports = async (win,view) => {
         await click('debug');
         await wait(()=>js("!$('diagExport').disabled"),'diagnostics available');
         assert.ok(await js("$('diagRows').textContent.includes('FOCUS_AUTH')"));
+        assert.equal(await js("getComputedStyle($('diagRows').firstElementChild).userSelect"),'none');
         await shot(restart ? 'diagnostics-restarted' : 'diagnostics-failure');
         await click('diagExport');
         const name = await js("$('diagStatus').textContent.split(' ').at(-1)");
@@ -80,6 +81,7 @@ module.exports = async (win,view) => {
     await host.insertText('https://meet.invalid:443/Study');
     await click('name');
     await host.insertText('小禾');
+    if (process.argv.includes('--step=selection')) return require('./sdk-selection.cjs')({win,host,view,js,page,wait,click,shot,scenario});
     if (process.argv.some(v=>['--step=promote','--step=cookies','--step=cleared'].includes(v))) {
         return require('./sdk-promote.cjs')({win,host,view,js,page,wait,click,key,shot,size,scenario});
     }

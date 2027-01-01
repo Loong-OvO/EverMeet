@@ -60,6 +60,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
         assert.ok(await page("$('scope').textContent.includes('系统窗口')"));
         scenario.displayError='missing';
     }
+    assert.equal(await page("getComputedStyle($('independent').closest('label')).userSelect"),'none');
     await shot('create');
     await tap('independent');
     await shot('ordinary');
@@ -86,6 +87,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     assert.ok(await page("$('independent').checked && $('sound').value==='yes'"));
     await page("document.querySelector('summary').id='expand'");
     await tap('expand');
+    assert.equal(await page("getComputedStyle($('fps')).userSelect"),'text');
     assert.equal(await page("$('preset').value"),'balanced');
     await page("$('fps').value='16';$('fps').dispatchEvent(new Event('input'))");
     await tap('soundLink');

@@ -13,6 +13,8 @@
     --danger: #cb2233;
 }
 * { box-sizing: border-box; min-width: 0 }
+body, dialog, [popover], input, textarea { user-select: none }
+:is(input:not([type]), input[type=text], input[type=url], input[type=search], input[type=number], textarea):read-write { user-select: text }
 [hidden] { display: none !important }
 body, h1, h2, h3, p, dd { margin: 0 }
 h1 { font-size: 24px; line-height: 32px; font-weight: 600 }

@@ -37,6 +37,7 @@ module.exports=async function({win,view,page,js,click,wait,size,key,output,scena
     await require('electron').clipboard.clear();
     await at('network');
     assert.ok(await page("!!$('networkStats')"));
+    assert.equal(await page("getComputedStyle($('networkStats').firstElementChild).userSelect"),'none');
     await at('barClose');
     assert.ok(await page("!$('barPopup')"));
     const system=async dx=>{

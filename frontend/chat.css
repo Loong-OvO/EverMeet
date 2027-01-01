@@ -15,7 +15,8 @@
 .chatBy span,#chatPanel small,.chatEvent {font-size:12px;color:#b6b6bb}
 .chatBy button,#chatSend {margin-left:auto}
 .chatBy img {width:15px;height:15px}
-.chatText,.chatEdit {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.chatText,.chatEdit {white-space:pre-wrap;overflow-wrap:anywhere}
+.chatText,.chatMessageEvent,.chatEdit[contenteditable=true] {user-select:text}
 .chatText code,.chatEdit code {background:#34343a;color:#b7d7ff;padding:1px 3px;border-radius:4px}
 .chatEvent,.chatHelp {text-align:center;padding:3px 0}
 #chatPanel .privateLabel {color:#bedaff;overflow-wrap:anywhere;max-height:44px;overflow:auto}

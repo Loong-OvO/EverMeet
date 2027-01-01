@@ -101,6 +101,7 @@ module.exports = async function check({page,tap,wait,shot,click,scenario,wc},rem
         return row.findIndex((v,i)=>i%4===0 && v>65)/4;
     })()`);
     await wait(async()=>await marker()>=0,'first local frame');
+    assert.equal(await read("getComputedStyle(document.querySelector('header strong')).userSelect"),'none');
     const x = await marker();
     let next;
     await wait(async()=>(next=await marker())>=0 && next!==x,'changing local pixels');

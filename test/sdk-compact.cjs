@@ -37,6 +37,7 @@ module.exports=async function({win,wc,at,page,wait,click,snap,input,output,scena
         const floating=windows()[0];
         await wait(()=>floating.webContents.executeJavaScript("document.querySelectorAll('canvas[data-ready]').length===2"),'two member frames');
         assert.ok(floating.webContents.isAudioMuted());
+        assert.equal(await floating.webContents.executeJavaScript("getComputedStyle(document.querySelector('main')).userSelect"),'none');
         assert.ok(await floating.webContents.executeJavaScript("!document.querySelector('audio,video')"));
         return floating;
     };

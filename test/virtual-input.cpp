@@ -32,10 +32,12 @@ int main(int argc, char** argv) {
         if (action == "down") input->requestPointerButtonPress(Qt::LeftButton);
         else if (action == "up") input->requestPointerButtonRelease(Qt::LeftButton);
         else if (++i == argc) return 4;
-        else if (action == "key") {
+        else if (action == "key" || action == "ctrl") {
             auto key = atoi(argv[i]);
+            if (action == "ctrl") input->requestKeyboardKeyPress(29);
             input->requestKeyboardKeyPress(key);
             input->requestKeyboardKeyRelease(key);
+            if (action == "ctrl") input->requestKeyboardKeyRelease(29);
         } else input->requestPointerMoveAbsolute(QPointF(action.toInt(),atoi(argv[i])));
         wl_display_roundtrip(display);
         QThread::msleep(45);

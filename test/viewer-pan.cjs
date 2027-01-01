@@ -27,6 +27,7 @@ module.exports = async ({large,click,shot,wait})=>{
         await delay(80);
         return state();
     }
+    assert.equal(await wc.executeJavaScript("getComputedStyle(document.querySelector('header strong')).userSelect"),'none');
     await resize(440,312);
     for (let i=0;i<4 && !(await state()).maxY;i++) await click('plus',wc);
     const initial=await state();

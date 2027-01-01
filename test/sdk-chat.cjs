@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const {setTimeout:delay}=require('node:timers/promises');
 
-module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
+module.exports=async function({view,page,js,wait,click,key,shot,size,scenario,selection}){
     let address='',occupant='',pending='',publicCount=0,privateCount=0;
     const presence=(id,left=false)=>'<presence xmlns="jabber:client" from="'+address+'/'+id+'"'+(left?' type="unavailable"':'')+'>'+
         '<x xmlns="http://jabber.org/protocol/muc#user"><item role="participant" affiliation="member" jid="'+id+'@meet.invalid/test"/></x>'+
@@ -37,6 +37,13 @@ module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
     await until("conference.getParticipants().length===2",'participants');
     await tap('chatButton');
     await until("$('chatPeer').options.length===3",'contacts');
+    const inbound=(type,id,body)=>'<message xmlns="jabber:client" from="'+address+'/alice" type="'+type+'" id="'+id+'"><body>'+body+'</body></message>';
+    if(selection){
+        pending+=presence('guest')+inbound('groupchat','one','Hello **Bright** `Pixel`')
+            +inbound('groupchat','two','Second')+inbound('chat','three','Private');
+        await until("document.querySelectorAll('article').length===2 && !!document.querySelector('.chatMessageEvent')",'selection messages');
+        return selection(wc,tap);
+    }
     await tap('chatEdit');
     await text('今晚测试');
     await page(`$('chatEdit').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true}));void 0`);
@@ -50,7 +57,6 @@ module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
     await shot('chat-echo',wc);
     await until("document.querySelector('.ownMessage small')?.textContent.includes('回声')",'server echo');
     await check("document.querySelectorAll('article').length===1 && !!document.querySelector('.chatText strong')",'echo dedup');
-    const inbound=(type,id,body)=>'<message xmlns="jabber:client" from="'+address+'/alice" type="'+type+'" id="'+id+'"><body>'+body+'</body></message>';
     pending+=inbound('groupchat','m1','&lt;img src=x&gt; **议程**')+inbound('groupchat','m2','&lt;img src=x&gt; **议程**')+
         inbound('chat','p1','仅私聊').repeat(2);
     await delay(950);

@@ -9,6 +9,7 @@ case "${1:-}" in
     --notices-reduced) export PLUS_BARS_RTC= PLUS_NOTICE_TEST=1 PLUS_MOTION=--force-prefers-reduced-motion ;;
     --rtc) export PLUS_BARS_RTC=--bars-rtc ;;
     --sdk) export PLUS_BARS_RTC=sdk PLUS_SDK_TEST=isolated ;;
+    --selection) export PLUS_BARS_RTC=selection PLUS_SDK_TEST=isolated ;;
     '') export PLUS_BARS_RTC= ;;
     *) exit 2 ;;
 esac
@@ -36,6 +37,8 @@ export PLUS_VIRTUAL_X11=yes
 ulimit -c 0
 if test "$PLUS_BARS_RTC" = sdk; then
     set -- . --offline-sdk --step=bar
+elif test "$PLUS_BARS_RTC" = selection; then
+    set -- . --offline-sdk --step=selection
 elif test "$PLUS_NOTICE_TEST" = 1; then
     export NOTICE_SHOTS="$EVERMEET_UI_SHOTS"
     set -- test/notify/window.cjs ${PLUS_MOTION:-}

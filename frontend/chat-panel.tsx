@@ -11,7 +11,7 @@ function Entry({item,mine}:{item:ChatEntry;mine:boolean}){
     const [copy,setCopy]=useState('');
     const name=mine?t('我','Me'):item.name||t('参会者','Participant');
     const time=new Date(item.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false});
-    if(item.text===undefined)return <p className="chatEvent"><bdi>{name}</bdi>
+    if(item.text===undefined)return <p className="chatEvent chatMessageEvent"><bdi>{name}</bdi>
         {item.kind==='join'?t(' 加入了会议',' joined'):t(' 离开了会议',' left')} {time}</p>;
     const text=item.text;
     function copySource(){
@@ -149,6 +149,16 @@ export function ChatPanel(){
         </select>
         {peer!==null&&<small className="privateLabel">{t('私聊，仅发给','Private, to')} {peer} <bdi>{target?.name}</bdi></small>}
         <div className="chatLog" ref={log} tabIndex={0} role="log" aria-label={t('消息记录','Messages')}
+            onKeyDown={e=>{
+                // Chromium's page-wide Select All skips text inside a nonselectable body.
+                if(e.target!==e.currentTarget||e.nativeEvent.isComposing||e.altKey||e.shiftKey
+                    ||!(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=='a')return;
+                e.preventDefault();
+                const messages=e.currentTarget.querySelectorAll('.chatText,.chatMessageEvent');
+                if(!messages.length)return;
+                const last=messages[messages.length-1];
+                window.getSelection()?.setBaseAndExtent(messages[0],0,last,last.childNodes.length);
+            }}
             onScroll={e=>{
                 const box=e.currentTarget;
                 follow.current=box.scrollHeight-box.scrollTop-box.clientHeight<12;
