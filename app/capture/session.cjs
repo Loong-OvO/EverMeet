@@ -59,7 +59,7 @@ function guestMedia(remote, live, video, audio) {
     return result;
 }
 
-function systemSession({ wc, win, origin, site=origin, channelId, valid, failed, trace=()=>{} }, electron = require('electron'), open = capture) {
+function systemSession({ wc, win, origin, site=origin, channelId, valid, failed, linux, trace=()=>{} }, electron = require('electron'), open = capture) {
     const { app, dialog, MessageChannelMain } = electron;
     const frame = wc.mainFrame;
     const abort = new AbortController();
@@ -82,14 +82,17 @@ function systemSession({ wc, win, origin, site=origin, channelId, valid, failed,
     async function authorize() {
         const info = capability();
         if (!info.available) return fail(info.reason);
+        const en=linux?.en;
+        const consent=linux && process.platform==='linux';
         const { response } = await dialog.showMessageBox(win, {
-            message:site + ' 请求共享系统声音',
-            detail:info.scope + '\n麦克风和摄像头不受影响。取消后仅保留已选画面，纯声音共享将取消。',
-            buttons:['取消','允许本次共享'],defaultId:0,cancelId:0,signal
+            message:site + (en?' requests system audio':' 请求共享系统声音'),
+            detail:consent ? (en?'Share playback apps across windows, excluding EverMeet. Compatibility mode and mixed output require additional approval. Cancelling keeps any selected video.':
+                '跨窗口共享应用播放，排除 EverMeet。兼容播放和设备混音需另行确认。取消后保留已选画面，纯声音共享将取消。') : info.scope + '\n麦克风和摄像头不受影响。取消后仅保留已选画面，纯声音共享将取消。',
+            buttons:en?['Cancel','Allow once']:['取消','允许本次共享'],defaultId:0,cancelId:0,signal
         });
         if (response !== 1 || !current()) {
             trace('CANCEL');
-            return fail('已取消系统声音共享。');
+            return fail(en?'System audio sharing cancelled.':'已取消系统声音共享。');
         }
         trace('CONSENT');
         deadline = setTimeout(() => fail('系统声音初始化超时，已停止共享。'),15000);
@@ -110,7 +113,17 @@ function systemSession({ wc, win, origin, site=origin, channelId, valid, failed,
         frame.postMessage('plus-port',{ origin, type:'plus-pcm', id },[channel.port2]);
         release = open({
             excluded:() => app.getAppMetrics().map(item => item.pid),
-            trace,error:fail,
+            trace,error:fail,en,
+            mode:linux?.mode,
+            choose:consent ? async outputs=>{
+                if (!current()) return false;
+                clearTimeout(deadline);
+                const result=await require('./consent.cjs').consent({parent:win,signal,current,outputs,video:linux.video,en});
+                if (!current()) return false;
+                if (!result) trace('CANCEL');
+                deadline=setTimeout(()=>fail(en?'System audio timed out.':'系统声音初始化超时。'),15000);
+                return result;
+            } : undefined,
             send(samples) {
                 if (!current() || awaiting >= 20) return fail('共享身份失效或声音无响应，已停止共享。');
                 awaiting++;

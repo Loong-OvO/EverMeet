@@ -5,6 +5,7 @@
 #sharing .check { color:white; margin:16px 0 4px }
 #sharing .row button,#soundPage .row button,#mixer .row button { margin:0 }
 #soundLink { display:flex; width:100%; justify-content:space-between; padding-inline:0 }
+#stopMix { width:100%; color:#ffcb92; white-space:normal }
 #shareError { color:#ffcb92; margin-top:8px }
 #shareStart,#selfView,#stopShare { width:100%; margin-top:16px }
 #shareLive p { margin:12px 0 }

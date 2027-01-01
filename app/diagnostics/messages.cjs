@@ -2,6 +2,7 @@
 // provenance, including on reload from an editable local history file.
 const native = /^WASAPI (?:CHECK|PARENT|EXCLUDE_TREE|GET_RESULT|ACTIVATION|ACTIVATION_TIMEOUT|CLIENT|INITIALIZE_48000_S16_STEREO|GET_SERVICE|EVENT_HANDLE|START|HEADER|CAPTURE|WAIT|PACKET|GET_BUFFER|WRITE)(?: HRESULT=0x[A-F0-9]{8})?$/;
 const forms = {
+    sound:[/^excluded=\d{1,4} proxy=\d{1,4} virtual=\d{1,4}$/],
     helper:[native,/^Windows build=\d{1,6} arch=x64 exclude=tree$/,
         /^helper (?:exit=-?\d{1,10}|signal|stdout closed|stderr error|stdout error|spawn failed|invalid handshake|handshake S16LE 48000 stereo|PCM timeout)$/],
     bridge:[/^JVB (?:constraints sent|lastN=0 maxHeight=0 audio\.all=false)$/,

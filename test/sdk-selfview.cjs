@@ -19,6 +19,15 @@ async function probe(guest) {
         await rx.setRemoteDescription(tx.localDescription);
         await rx.setLocalDescription(await rx.createAnswer());
         await tx.setRemoteDescription(rx.localDescription);
+        // Keep the ordinary connection's final raw transport sample: the
+        // same call later uses a different main PC plus a sharing PC.
+        const get=tx.getStats.bind(tx);
+        tx.getStats=async(...args)=>{
+            const report=await get(...args);
+            const row=[...report.values()].find(r=>r.type==='transport'&&r.dtlsState==='connected');
+            if(row)window.ordinarySample=[row.timestamp,row.bytesSent,row.bytesReceived];
+            return report;
+        };
         room.getActivePeerConnection = ()=>({peerconnection:tx});
     }
     const tracks = tx.getSenders().map(s=>s.track);

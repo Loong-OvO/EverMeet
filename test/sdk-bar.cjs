@@ -7,22 +7,26 @@ module.exports=async function({tap,wc,page,wait,shot,key,size}){
     await wait(()=>page("!!$('switchNetwork') && /kbps|Mbps/.test($('networkStats').innerText) && transportSamples.main.length>=3"),'both transports');
     for(const side of ['main','guest']){
         if(side==='guest')await tap('switchNetwork');
-        const {values,history}=await page(`({
+        const {values,history,ordinary}=await page(`({
             values:Object.fromEntries([...$('networkStats').querySelectorAll('.statLine')].map(el=>[el.firstChild.textContent,el.lastChild.textContent])),
-            history:window.transportSamples
+            history:window.transportSamples,ordinary:window.ordinarySample
         })`);
         const matches=(label,value,b=1024)=>{
             const [text,unit]=values[label].split(' ');
             const power=(b===1024?['B','KiB','MiB']:['bps','kbps','Mbps']).indexOf(unit);
             return power>=0 && Math.abs(value/b**power-Number(text))<=.00501;
         };
-        const own=history[side],peers=history[side==='main'?'guest':'main'];
+        assert.ok(ordinary[1]>0 && ordinary[2]>0);
+        const main=history.main.map(([time,up,down])=>[time,up+ordinary[1],down+ordinary[2]]);
+        const [own,peers]=side==='main'?[main,history.guest]:[history.guest,main];
         const sample=own.find(([time,up,down])=>matches('累计上传',up)&&matches('累计下载',down)
-            &&own.some(([t,s])=>time>t&&matches('上传速率',Math.round(8000*(up-s)/(time-t)),1000)));
+            &&own.some(([t,s,r])=>time>t&&matches('上传速率',Math.round(8000*(up-s)/(time-t)),1000)
+                &&matches('下载速率',Math.round(8000*(down-r)/(time-t)),1000)));
         assert.ok(sample,'transport bytes and rate '+side);
         const peer=peers.find(([,up,down])=>matches('本场合计上传',sample[1]+up)&&matches('本场合计下载',sample[2]+down));
         assert.ok(peer,'combined bytes '+side);
-        console.log('SDK_TRANSPORT_OK',side,JSON.stringify({sent:sample[1],received:sample[2],totalSent:sample[1]+peer[1],up:values['上传速率']}));
+        console.log('SDK_TRANSPORT_OK',side,JSON.stringify({sent:sample[1],received:sample[2],ordinarySent:ordinary[1],ordinaryReceived:ordinary[2],
+            totalSent:sample[1]+peer[1],totalReceived:sample[2]+peer[2],up:values['上传速率'],down:values['下载速率']}));
         await shot('sdk-network-'+side,wc);
     }
     await tap('duration');

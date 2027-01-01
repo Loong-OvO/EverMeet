@@ -87,7 +87,7 @@ module.exports=async({view,js,page,wait,click,key,shot,scenario})=>{
         await tap('shareButton');
         await page("$('sound').value='';$('sound').dispatchEvent(new Event('change'))");
     }
-    const started=()=>wait(()=>page("media.active && $('progress').textContent.includes('正在采集')"),'publishing');
+    const started=()=>wait(()=>page("media.active && $('progress').textContent.includes(document.documentElement.lang==='en'?'Capturing. Local send status':'正在采集')"),'publishing');
     await open();
     await tap('shareStart');
     await started();
@@ -243,3 +243,5 @@ module.exports=async({view,js,page,wait,click,key,shot,scenario})=>{
     await wait(()=>!view(),'exit');
     console.log('RECOVERY_STALE_OK');
 };
+
+module.exports.loopback=loopback;

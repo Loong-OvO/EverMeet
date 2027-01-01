@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {execFileSync,execFile}=require('node:child_process');
 const {setTimeout:delay}=require('node:timers/promises');
 const path=require('node:path');
-module.exports=async function({win,view,page,js,click,wait,size,key,output}){
+module.exports=async function({win,view,page,js,click,wait,size,key,output,scenario,shot}){
     assert.equal(process.env.PLUS_VIRTUAL_X11,'yes');
     assert.equal(process.env.DISPLAY,':173');
     assert.equal(process.env.WAYLAND_DISPLAY,'wayland-0');
@@ -46,7 +46,7 @@ module.exports=async function({win,view,page,js,click,wait,size,key,output}){
     };
     await system(59);
     assert.ok(win.isMaximized()&&!win.isFullScreen(),'maximize');
-    await require('./sdk-compact.cjs')({win,wc,at,page,wait,click,snap,input,output});
+    await require('./sdk-compact.cjs')({win,wc,at,page,wait,click,snap,input,output,scenario,shot});
     await system(59);
     assert.ok(!win.isMaximized(),'restore');
     const {x,y}=win.getContentBounds();

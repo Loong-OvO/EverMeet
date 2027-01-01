@@ -85,3 +85,5 @@ module.exports=async({page,tap,click,shot,scenario,wait},generation)=>{
         }
     };
 };
+
+module.exports.pixels=pixels;

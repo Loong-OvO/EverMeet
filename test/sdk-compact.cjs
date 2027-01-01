@@ -4,7 +4,7 @@ const {setTimeout:delay}=require('node:timers/promises');
 const {execFileSync}=require('node:child_process');
 const path=require('node:path');
 
-module.exports=async function({win,wc,at,page,wait,click,snap,input,output}){
+module.exports=async function({win,wc,at,page,wait,click,snap,input,output,scenario,shot}){
     const windows=()=>BrowserWindow.getAllWindows().filter(w=>w.webContents.getURL().endsWith('/members.html'));
     const back=async label=>{
         await wait(()=>!windows().length&&!win.isMinimized()&&win.isVisible()&&win.isMaximized(),label);
@@ -29,6 +29,7 @@ module.exports=async function({win,wc,at,page,wait,click,snap,input,output}){
         return {count:pc.getReceivers().length,playing:[...document.querySelectorAll('audio')].filter(a=>!a.muted&&!a.paused).length,
             requested:window.constraintsSeen.at(-1),ssrc:video.ssrc,frames:video.framesDecoded,video:video.bytesReceived,audio:audio.bytesReceived};
     })()`);
+    const preview=await require('./sdk-compact-preview.cjs')({win,wc,click,wait,scenario,page,shot});
     await snap('compact-before');
     const open=async()=>{
         await at('compactMembers');
@@ -50,6 +51,8 @@ module.exports=async function({win,wc,at,page,wait,click,snap,input,output}){
     assert.ok(after.frames>first.frames&&after.audio>first.audio&&after.video>first.video);
     console.log('COMPACT_RTP_OK',JSON.stringify({video:after.video-first.video,audio:after.audio-first.audio,
         frames:after.frames-first.frames,playing:after.playing,receivers:after.count}));
+    await preview.closeWhileCompact();
+    assert.ok(win.isMinimized() && floating.isVisible());
     const pos=floating.getContentBounds();
     input(pos.x+18,pos.y+15);
     await delay(450);
@@ -59,6 +62,7 @@ module.exports=async function({win,wc,at,page,wait,click,snap,input,output}){
     await click('back',floating.webContents);
     await back('return to maximized');
     await snap('compact-return');
+    await preview.stop();
     // Both entrances must resolve to one Window and one set of receivers.
     await click('mixButton',wc);
     await click('memberFloat',wc);

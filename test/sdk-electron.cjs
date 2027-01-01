@@ -85,8 +85,8 @@ module.exports = async (win,view) => {
     }
     if (process.argv.includes('--step=moderation')) return require('./sdk-moderation.cjs')({view,page,js,wait,click,key,shot,size,scenario});
     if (process.argv.includes('--step=chat')) return require('./sdk-chat.cjs')({host,view,page,js,wait,click,key,shot,size,scenario});
-    if (process.argv.includes("--step=bar")) return require("./sdk-native-bar.cjs")({win,view,page,js,click,wait,size,key,output});
-    if (process.argv.includes("--step=media") || process.argv.includes("--step=recovery")) return require("./sdk-share.cjs")({win,host,view,js,page,wait,click,key,shot,size,scenario});
+    if (process.argv.includes("--step=bar")) return require("./sdk-native-bar.cjs")({win,view,page,js,click,wait,size,key,output,scenario,shot});
+    if (process.argv.includes("--step=media") || process.argv.includes("--step=recovery") || process.argv.includes("--step=pw")) return require("./sdk-share.cjs")({win,host,view,js,page,wait,click,key,shot,size,scenario});
     if (process.argv.includes('--step=wait')) {
         return require('./sdk-wait.cjs')({win,view,js,page,click,key,wait,shot,size,scenario});
     }
@@ -363,7 +363,7 @@ module.exports.fixture = {
         scenario.captures.add(capture);
         capture.once('closed',()=>scenario.captures.delete(capture));
     },()=>{ scenario.picks++; return scenario.cancel ? 0 : 1; },()=>scenario.displayError,
-        process.env.XDG_SESSION_TYPE==='wayland',process.argv.includes('--step=recovery'))},
+        require('../app/capture/display.cjs').systemPicker(),process.argv.includes('--step=recovery') || process.argv.includes('--step=bar'))},
     info:()=>({available:true,scope:'离线模拟，已排除会议回放'}),
     guestPost:async(url,signal,body)=>{
         if (!body.toString().includes(' sid=')) scenario.guestJoins++;

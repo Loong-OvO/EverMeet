@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-module.exports = async function({win,key,view,js,page,wait,click,shot,size,scenario}) {
+function routeShares(scenario) {
     const inbox = ['',''];
     const sent = ['',''];
     scenario.route = (xml,jid,index)=>{
@@ -13,6 +13,10 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
         inbox[index] = '';
         return value;
     };
+    return sent;
+}
+module.exports = async function({win,key,view,js,page,wait,click,shot,size,scenario}) {
+    const sent=routeShares(scenario);
     scenario.created=Date.now()-900000;
     if (process.argv.includes('--step=recovery')) {
         return require('./sdk-recovery.cjs')({view,js,page,wait,click,key,shot,scenario});
@@ -27,6 +31,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     await click('ok',current().webContents);
     await wait(async()=>view() && !view().isLoading() && await page("typeof joined!=='undefined' && joined"),'meeting');
     assert.ok(await page('!!connection.token'));
+    if (process.argv.includes('--step=pw')) return require('./sdk-pw.cjs')({win,key,view,page,wait,click,shot,scenario});
     if(!process.env.XDG_SESSION_TYPE.includes('wayland'))await require('./member-float.cjs').basic({tap:id=>click(id,view()),click,wait,shot,key,page,win});
     const result = await page(`(async()=>{
         const c=new AudioContext(), flags=conference.options.config;
@@ -68,6 +73,9 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     await tap('stopShare');
     await wait(()=>page("!conference.getLocalTracks().length"),'release');
     await wait(()=>preview.isDestroyed(),'stop closes preview');
+    // After the sender stops, only the meeting meter samples this PC.
+    const priorTick=await page('ordinarySample[0]');
+    await wait(()=>page('ordinarySample[0]>'+priorTick),'ordinary transport final sample');
     await page('window.selfTest.cleanup();void 0');
     scenario.displayError=undefined;
     console.log('SCREEN_OK');
@@ -381,3 +389,5 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     console.log('MEMBER_CRASH_REOPEN_OK');
     console.log('MEDIA_RECOVERY_OK');
 };
+
+module.exports.routeShares=routeShares;
