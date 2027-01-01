@@ -1,0 +1,72 @@
+name: Mac package worker
+run-name: Mac packages ${{ inputs.key }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        type: string
+        required: true
+      channel:
+        type: choice
+        options: [preview, stable]
+        required: true
+      commit:
+        type: string
+        required: true
+      key:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: Non-primary Mac Intel + ARM64 / 非主平台 仅轻测 可能有各种问题
+    if: github.ref == 'refs/heads/main' && github.ref_type == 'branch' && inputs.commit == github.sha && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      PLUS_CHANNEL: ${{ inputs.channel }}
+      RELEASE_TAG: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check Apple Silicon and source / 校验构建机与源码
+        env:
+          EXPECTED_SHA: ${{ inputs.commit }}
+        run: |
+          test "$(uname -m)" = arm64
+          test "$EXPECTED_SHA" = "$GITHUB_SHA"
+          node scripts/release-plan.cjs
+      - run: npm ci --no-audit --no-fund
+      - name: Build and inspect both Mac ZIPs / 两架构轻测，仅临时签名，未经公证
+        run: |
+          set -euo pipefail
+          for arch in x64 arm64; do
+            export PLUS_TARGET="macos-$arch"
+            # Prepare each target independently without sourcing command files.
+            node scripts/mac-package.cjs
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EverMeet-${{ env.MAC_VERSION }}-macos-x64
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: |
+            dist/EverMeet-${{ env.MAC_VERSION }}-macos-x64.zip
+            dist/SHA256-macos-x64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EverMeet-${{ env.MAC_VERSION }}-macos-arm64
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: |
+            dist/EverMeet-${{ env.MAC_VERSION }}-macos-arm64.zip
+            dist/SHA256-macos-arm64.txt

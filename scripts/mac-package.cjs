@@ -1,0 +1,12 @@
+const {execFileSync}=require('node:child_process');
+const assert=require('node:assert/strict');
+const env=process.env;
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),env.GITHUB_SHA);
+env.PLUS_BUILD_TIME=new Date().toISOString();
+const build=require('./development-build.cjs').developmentBuild(env);
+env.PLUS_PACKAGE=build.filename;
+env.EVERMEET_EXPECTED_VERSION=build.version;
+env.EVERMEET_EXPECTED_LABEL=build.label;
+require('./secondary-build.cjs');
+for(const step of ['verify','checksum']) execFileSync(process.execPath,['scripts/development-build.cjs',step],{stdio:'inherit'});
+if (env.PLUS_TARGET==='macos-arm64') require('node:fs').appendFileSync(env.GITHUB_ENV,'MAC_VERSION='+build.version+'\n');

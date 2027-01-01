@@ -86,6 +86,7 @@ const sanitizedMeta = (meta={})=>{
         && Number.isFinite(Date.parse(meta.plusBuildTime)) ? meta.plusBuildTime : '';
     const channel = ci && ['dev','main','release'].includes(meta.plusBranch) ? meta.plusBranch : '';
     const preview = ci && meta.plusChannel==='preview';
+    if (ci && meta.plusChannel==='stable') return {build:'stable',sha,channel,time};
     return {build:preview?'preview':ci?'ci':'local',sha,channel,time};
 };
 const validVersion = value => typeof value === 'string' && versionPattern.test(value);
@@ -145,7 +146,7 @@ function create(directory,version,platform,build,meta={},write=null) {
     let writing = false;
     const file = path.join(directory,'diagnostics.json');
     // Use package metadata only, never the runtime environment.
-    const preview = validVersion(version) && (version.includes('-') || build === 'ci' || info.build==='ci');
+    const preview = validVersion(version) && (version.includes('-') || (build === 'ci' && info.build!=='stable') || info.build==='ci');
     const channel = preview ? 'preview' : 'stable';
     let data, fault = false;
     try { data = restore(file); }

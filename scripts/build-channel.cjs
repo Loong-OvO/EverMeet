@@ -20,7 +20,7 @@ async function stageAppImageTools(arch) {
     const path = require('node:path');
     const fs = require('node:fs/promises');
     const { Arch } = require('builder-util');
-    if (arch !== Arch.x64 || process.platform !== 'linux' || process.arch !== 'x64') {
+    if (![Arch.x64,Arch.arm64].includes(arch) || process.platform !== 'linux' || process.arch !== 'x64') {
         throw Error('The AppImage build requires a Linux x64 runner');
     }
     const { getAppImageTools } = require('app-builder-lib/out/toolsets/linux.js');
@@ -30,7 +30,7 @@ async function stageAppImageTools(arch) {
     const dir = await fs.mkdtemp(path.join(root,'appimage-'));
     await fs.mkdir(path.join(dir,'lib','x64'),{recursive:true});
     await fs.mkdir(path.join(dir,'linux-x64'));
-    await fs.copyFile(runtime,path.join(dir,'runtime-x64'));
+    await fs.copyFile(runtime,path.join(dir,'runtime-'+Arch[arch]));
     await fs.copyFile(mksquashfs,path.join(dir,'linux-x64','mksquashfs'));
     await fs.copyFile(desktopFileValidate,path.join(dir,'linux-x64','desktop-file-validate'));
     process.env.APPIMAGE_TOOLS_PATH = dir;

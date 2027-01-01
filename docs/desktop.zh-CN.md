@@ -31,7 +31,7 @@ EverMeet 沿用旧版的安装标识和本机数据目录。升级前退出旧�
 
 ### 本地诊断与通知
 
-- 首页底部或会中「设置」打开「本地诊断」。预览版和 GitHub Actions 构建默认开启调试模式，正式本地包默认关闭。关闭后停止记录并隐藏历史，可单独清空。最近 300 条只保存在本机，可按组件、级别或错误码筛选。上滚暂停跟随，点击「跟随最新」恢复。点击「导出」将带构建信息的 JSONL 日志保存到系统下载目录。
+- 首页底部或会中「设置」打开「本地诊断」。预览版和 DEV 默认开启调试模式，正式版默认关闭，保留个人选择。关闭后停止记录并隐藏历史，可单独清空。最近 300 条只保存在本机，可按组件、级别或错误码筛选。上滚暂停跟随，点击「跟随最新」恢复。点击「导出」将带构建信息的 JSONL 日志保存到系统下载目录。
 - 按会话和共享次数查找同一次操作。Windows 可查看 WASAPI 步骤、HRESULT 和格式握手。桥订阅记录区分已有累计量和新增入站字节。仅保留可识别的日志原文、安全数值和本地代码行号，未知内容会隐藏或省略。
 - 会议窗口失焦时，系统通知只展示事件摘要。点击可返回会议。系统通知不可用时，仍可在会中查看提示。
 
@@ -106,6 +106,6 @@ node test/capture-pipewire.cjs --client
 
 ## macOS 和更新验证边界
 
-目前仅在 Linux 离线评估，不构建或分发 macOS 包。按 [Electron 屏幕权限接口](https://www.electronjs.org/docs/latest/api/system-preferences#systempreferencesgetmediaaccessstatusmediatype-windows-macos) 检查录屏状态，首次请求可触发系统授权，进入选屏前须确认已允许。拒绝、受限或未知均阻止采集，采集中复查，撤回即释放。用权限夹具验证了拒绝及撤回后画布轨结束，尚需在 macOS 验证系统弹窗、撤回通知时机及重启行为。评估 [ScreenCaptureKit 进程排除](https://developer.apple.com/documentation/screencapturekit/scstreamconfiguration/excludescurrentprocessaudio) 时还需验证 Electron 多进程播放，当前禁用 macOS 系统声。
+发布流程提供 Intel 和 Apple Silicon 实验包，见[发布与轻测范围](release.md)。按 [Electron 屏幕权限接口](https://www.electronjs.org/docs/latest/api/system-preferences#systempreferencesgetmediaaccessstatusmediatype-windows-macos) 检查录屏状态，首次请求可触发系统授权，进入选屏前须确认已允许。拒绝、受限或未知均阻止采集，采集中复查，撤回即释放。用权限夹具验证了拒绝及撤回后画布轨结束，尚需在 macOS 验证系统弹窗、撤回通知时机及重启行为。评估 [ScreenCaptureKit 进程排除](https://developer.apple.com/documentation/screencapturekit/scstreamconfiguration/excludescurrentprocessaudio) 时还需验证 Electron 多进程播放，当前禁用 macOS 系统声。
 
 后续需在授权环境核对 Developer ID、应用及辅助组件签名、[公证](https://www.electronjs.org/docs/latest/tutorial/code-signing)和 [Squirrel.Mac 签名要求](https://www.electronjs.org/docs/latest/api/auto-updater#macos)。本版本无自动更新。运行 npm test 时，test/preview-policy.test.cjs 仅用临时密钥和不可执行样本验证拒绝内容损坏及错误签名者、模拟启动失败后恢复已验证备份、拒绝损坏的备份。未配置证书，未测试系统签名、实际安装升级或回滚。
