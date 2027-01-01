@@ -5,6 +5,8 @@ asar: true
 beforePack: ./scripts/build-channel.cjs
 files:
   - app/**/*
+  - assets/icons/EverMeet.svg
+  - assets/icons/EverMeet-256.png
   - "!app/capture/windows.cs"
   - package.json
 extraResources:
@@ -27,16 +29,23 @@ extraResources:
   - from: node_modules/@xmldom/xmldom/LICENSE
     to: licenses/xmldom/LICENSE
 artifactName: EverMeet-${version}-${arch}.${ext}
+mac:
+  icon: assets/icons/EverMeet.icns
 win:
+  icon: assets/icons/EverMeet.ico
   target: nsis
   extraResources:
     - from: out/native/PlusLoopback.exe
       to: native/PlusLoopback.exe
 nsis:
+  installerIcon: assets/icons/EverMeet.ico
+  uninstallerIcon: assets/icons/EverMeet.ico
+  installerHeaderIcon: assets/icons/EverMeet.ico
   oneClick: true
   perMachine: false
   runAfterFinish: false
 linux:
+  icon: assets/icons/EverMeet-1024.png
   target: AppImage
   category: Network
   executableName: evermeet

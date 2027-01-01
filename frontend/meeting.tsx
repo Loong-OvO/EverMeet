@@ -89,7 +89,7 @@ function Conference(){
     return <>
 <MeetingBar/>
 <div id="pending" hidden>
-    <div className="avatar" aria-hidden="true"><img src="/assets/jitsi/video.svg" alt=""/></div>
+    <div className="avatar" aria-hidden="true"><img src="/assets/icons/EverMeet.svg" alt=""/></div>
     <h2 role="status">{t('等待主持人入会','Waiting for a host')}</h2>
     <p>{t('会议开始后将自动加入','You will join automatically')}</p>
     <button className="primary" id="waitLogin">{t('尝试主持人登录','Try host sign-in')}</button>
