@@ -85,7 +85,7 @@ module.exports = async (win,view) => {
     }
     if (process.argv.includes('--step=moderation')) return require('./sdk-moderation.cjs')({view,page,js,wait,click,key,shot,size,scenario});
     if (process.argv.includes('--step=chat')) return require('./sdk-chat.cjs')({host,view,page,js,wait,click,key,shot,size,scenario});
-    if (process.argv.includes("--step=media")) return require("./sdk-share.cjs")({win,host,view,js,page,wait,click,key,shot,size,scenario});
+    if (process.argv.includes("--step=media") || process.argv.includes("--step=recovery")) return require("./sdk-share.cjs")({win,host,view,js,page,wait,click,key,shot,size,scenario});
     if (process.argv.includes('--step=wait')) {
         return require('./sdk-wait.cjs')({win,view,js,page,click,key,wait,shot,size,scenario});
     }
@@ -346,7 +346,8 @@ module.exports.fixture = {
             scenario.leaked = true;
             throw Error('unexpected credential');
         }
-        return require('./sdk-bosh.cjs')(body,signal,{guest:true,route:scenario.route});
+        const reply=()=>require('./sdk-bosh.cjs')(body,signal,{guest:true,route:scenario.route});
+        return scenario.guestRequest ? scenario.guestRequest(body,signal,reply) : reply();
     },
     pcm({send,error,trace}) {
         if(scenario.nativeDelay){

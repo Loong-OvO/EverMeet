@@ -13,6 +13,9 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
         inbox[index] = '';
         return value;
     };
+    if (process.argv.includes('--step=recovery')) {
+        return require('./sdk-recovery.cjs')({view,js,page,wait,click,key,shot,scenario});
+    }
     await click('host');
     await click('joinNow');
     if (await js("$('trust').open")) await click('trustNow');

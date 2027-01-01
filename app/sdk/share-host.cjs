@@ -3,6 +3,7 @@ const {randomUUID} = require('node:crypto');
 const {broker,installDisplay,systemPicker} = require('../capture/display.cjs');
 const {profile,systemSession} = require('../capture/session.cjs');
 const {capability} = require('../capture/audio.cjs');
+const {guestPosts} = require('./guest-post.cjs');
 const {transport} = require('./transport.cjs');
 const sender = require('../capture/sender.cjs');
 const {bindings} = require('../control.cjs');
@@ -37,17 +38,17 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
         share.audio?.stop();
         if (!wc.isDestroyed()) wc.send('sdk-share-ended',share.id,message,'audio');
     }
-    function stop(message) {
+    function stop(message,kind) {
         const old = current;
         if (!old) return;
         log('share',message?'HALTED':'SHARE_OFF');
         current = undefined;
-        if (old.pipe && !signal.aborted && enabled()) {
+        if (old.pipe?.hasSid && !signal.aborted && enabled()) {
             retiring.set(old.id,old);
             old.timeout = setTimeout(()=>release(old),1200);
         } else release(old);
         // Deliver the reason before the display port closes and fires ended.
-        if (message && !wc.isDestroyed()) wc.send('sdk-share-ended',old.id,message);
+        if (message && !wc.isDestroyed()) wc.send('sdk-share-ended',old.id,message,kind);
         old.audio?.stop();
         picker?.stop();
     }
@@ -82,12 +83,24 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
             if (data.independent) {
                 current.pipe = transport(target,name,abort.signal,fixture?.guestPost);
                 current.pipe.restrictGuest(domains);
+                const share=current;
+                share.post=guestPosts({
+                    pipe:share.pipe, active:()=>current===share && valid() && !abort.signal.aborted,
+                    published:()=>share.published,
+                    trace:(code,detail)=>log('guest',code,null,detail,share.attempt,
+                        code==='GUEST_POST'?'error':code==='GUEST_RETRY'?'warn':'info'),
+                    halt:cause=>stop(cause,'signaling')
+                });
             }
             log('share',options.video ? options.systemAudio?'COMBINED':'SCREEN_ONLY':'AUDIO_ONLY');
             if (options.video) picker.arm(options);
             return {id,options};
         }
         if (!valid() || current.id !== data) return false;
+        if (command === 'published' && current.pipe) {
+            current.published=true;
+            return true;
+        }
         if (command === 'mute') {
             current.muted = true;
             current.audio?.stop();
@@ -108,16 +121,13 @@ function install({wc,panel,local,target,name,domains,trusted,enabled,fixture,sig
         const id = url.pathname.slice('/share-bind/'.length);
         const share = current?.id===id ? current : retiring.get(id);
         if (share?.pipe && !url.search && enabled() && !wc.isDestroyed() && trusted(wc.mainFrame)) {
+            if (share===current) return share.post(req);
+            // Retired sessions can only send their validated leave. Never
+            // retry or report a failure on a new share.
             try {
-                const body = Buffer.from(await req.arrayBuffer());
-                return await share.pipe.post(body,'',share !== current);
-            }
-            catch {
-                if (current===share && !share.abort.signal.aborted) {
-                    log('guest','GUEST_POST');
-                    stop('共享访客信令失败，请检查匿名入会限制后重试。');
-                }
-            }
+                return await share.pipe.post(Buffer.from(await req.arrayBuffer()),'',true);
+            } catch { /* best-effort leave */ }
+            return new Response(null,{status:410});
         }
         return new Response(null,{status:403});
     }
