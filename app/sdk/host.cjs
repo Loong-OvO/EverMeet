@@ -14,7 +14,7 @@ const login = require('./login.cjs');
 // Keep the bridge grant in this closure, never in location, IPC or web storage.
 const local = 'https://sdk.invalid';
 const entry = local+'/sdk/index.html';
-const files = new Set(['/ui-dist/common.css','/ui-dist/meeting.js','/style.css','/sdk/index.html','/sdk/call.css','/sdk/call.js',
+const files = new Set(['/assets/icons/EverMeet.svg','/ui-dist/common.css','/ui-dist/meeting.js','/style.css','/sdk/index.html','/sdk/call.css','/sdk/call.js',
     '/sdk/share.js','/sdk/watch.js','/sdk/member-stream.js','/sdk/share.css','/quality.js','/share-audio.js','/sdk/notify/notices.css','/sdk/notify/notices.js',
     '/sdk/vendor/dist/umd/lib-jitsi-meet.min.js']);
 const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};
@@ -307,7 +307,8 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
                         }
                     }
                     if (!u.search && req.method === 'GET' && (files.has(u.pathname) || /^\/assets\/jitsi\/[a-z-]+\.svg$/.test(u.pathname))) {
-                        return new Response(await fs.readFile(path.join(__dirname,'..',u.pathname)),{
+                        const base = u.pathname === '/assets/icons/EverMeet.svg' ? '../..' : '..';
+                        return new Response(await fs.readFile(path.join(__dirname,base,u.pathname)),{
                             headers:{'Content-Type':types[path.extname(u.pathname)]+'; charset=utf-8',
                                 'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
                         });

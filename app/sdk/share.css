@@ -88,7 +88,7 @@
     user-select:none;app-region:drag;z-index:610;background:#141414;flex-wrap:nowrap
 }
 #meetingBar .brand {font-size:14px;line-height:18px;margin-right:6px}
-#meetingBar .brand span {padding:4px;border-radius:6px;display:flex}
+#meetingBar .brand img {width:26px;height:26px;filter:none}
 #meetingBar img {width:18px;height:18px;flex:none}
 #meetingBar button,#barPopup button {app-region:no-drag;flex:none;height:32px;min-height:32px;padding:0 8px;font-size:14px;font-weight:500}
 #meetingBar button:not(.danger),#barPopup button {background:transparent}

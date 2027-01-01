@@ -157,7 +157,7 @@ export function MeetingBar(){
     const expand=full?t('退出全屏','Exit fullscreen'):t('进入全屏','Fullscreen');
     return <>
         <header id="meetingBar" ref={header} className={full&&!awake&&!panel?'asleep':''}>
-            <div className="brand"><span><img src="/assets/jitsi/video.svg" alt=""/></span><b>EverMeet</b></div>
+            <div className="brand"><img src="/assets/icons/EverMeet.svg" alt=""/><b>EverMeet</b></div>
             <div id="meetingSummary">
                 {button('overview',<><img src="/assets/jitsi/info-circle.svg" alt=""/><strong id="room" dir="auto"/></>)}
                 <span id="phase" className="tag">{t('连接中','Connecting')}</span>

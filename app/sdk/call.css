@@ -52,7 +52,8 @@ body nav #pin:hover {background:#425779}
 
 .waiting :is(#tiles,nav) { display:none }
 #pending { margin:auto; text-align:center; padding:18px; animation:appear .18s ease-out }
-#pending .avatar { margin:0 auto 20px; width:64px; background:#243c60 }
+#pending .avatar { margin:0 auto 20px; width:64px; background:none }
+#pending .avatar img {width:100%;height:100%;filter:none}
 #pending p { margin:8px 0 24px; color:var(--muted) }
 #pending button { margin:auto; padding-inline:24px }
 @media(prefers-reduced-motion:reduce) { #pending { animation:none } nav { transition:none } }

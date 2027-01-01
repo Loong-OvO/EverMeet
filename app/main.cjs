@@ -428,6 +428,12 @@ function bind(channel, handler) {
 
 if (rehearsal) app.on('window-all-closed',()=>{});
 app.on('before-quit', () => { stopGuest(); primaryDisplay?.stop(); });
+// The installed macOS application uses its bundle icon. Other platforms
+// also need a window icon for detached viewers and the task switcher.
+if (process.platform !== 'darwin') {
+    const icon = path.join(__dirname,'../assets/icons/EverMeet-256.png');
+    app.on('browser-window-created', (_event, win) => win.setIcon(icon));
+}
 app.whenReady().then(async () => {
     // AppRun can add this switch on hosts without user namespaces, even
     // when the desktop entry is clean. Never load a meeting in that mode.
