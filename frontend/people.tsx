@@ -1,7 +1,7 @@
 import {HostPanel,MemberActions} from './host-panel';
 import {displayName} from './room';
 import {create} from 'zustand';
-import {Network,TrackStats,useMeasure} from './metrics';
+import {TrackStats} from './metrics';
 import {createPortal} from 'react-dom';
 import {useLayoutEffect,useRef,useState} from 'react';
 import {dialog,el,type Prefs,useText,useUI} from './state';
@@ -25,8 +25,7 @@ interface Person {
     channels:Channel[];
 }
 type Layout=Prefs['layout'];
-const views=['grid','speaker','single'] as const;
-const useRoom=create<{list:Person[];layout?:Layout;focus?:HTMLElement}>(()=>({list:[]}));
+const useRoom=create<{list:Person[];layout?:Layout;top?:boolean;focus?:HTMLElement}>(()=>({list:[]}));
 export function people(list:Person[]){
     useRoom.setState(s=>({list,focus:list.some(p=>p.box===s.focus)?s.focus:undefined}));
 }
@@ -35,10 +34,29 @@ function useLayout(){
     const current=useRoom(s=>s.layout);
     return current??preferred;
 }
-useUI.subscribe((s,old)=>{if(s.layout!==old.layout)useRoom.setState({layout:undefined,focus:undefined});});
-export function changeLayout(){
-    const current=useRoom.getState().layout??useUI.getState().layout;
-    useRoom.setState({layout:views[(views.indexOf(current)+1)%3],focus:undefined});
+useUI.subscribe((s,old)=>{if(s.layout!==old.layout)useRoom.setState({layout:undefined,top:false,focus:undefined});});
+export const useCount=()=>useRoom(s=>s.list.length);
+export function LayoutOptions(){
+    const current=useLayout(),top=useRoom(s=>s.top);
+    const t=useText();
+    const choices=[
+        ['grid',t('网格','Grid')],['speaker',t('演讲者，缩略图靠右','Speaker, thumbnails right')],
+        ['top',t('演讲者，缩略图在上','Speaker, thumbnails above')],['single',t('单人','Single')]
+    ] as const;
+    return <div role="menu" onKeyDown={e=>{
+        const buttons=Array.from(e.currentTarget.querySelectorAll('button'));
+        const i=buttons.indexOf(document.activeElement as HTMLButtonElement);
+        if(e.key==="Enter"&&i>=0&&!e.nativeEvent.isComposing){e.preventDefault();buttons[i].click();return;}
+        if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
+            e.preventDefault();
+            buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:
+                (i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus();
+        }
+    }}>
+        {choices.map(([key,label])=><button id={'layout-'+key} role="menuitemradio" key={key}
+            aria-checked={key===(current==='speaker'&&top?'top':current)}
+            onClick={()=>useRoom.setState({layout:key==='top'?'speaker':key,top:key==='top',focus:undefined})}>{label}</button>)}
+    </div>;
 }
 export function focusPerson(box:HTMLElement){
     const undo=useRoom.getState().focus===box;
@@ -94,22 +112,22 @@ function key(box:HTMLElement){
     return identities.get(box)!;
 }
 function open(box:HTMLElement){
-    el('mixButton').click();
+    if(!dialog('mixer').open)el('mixButton').click();
     requestAnimationFrame(()=>el('member-'+key(box))?.focus());
 }
 export function Members(){
-    useMeasure();
-    const {list,focus}=useRoom();
+    const {list,focus,top}=useRoom();
     const layout=useLayout();
     const t=useText();
     useLayoutEffect(()=>{
         const lead=focus??list.find(p=>p.sharing&&!p.self)?.box??list.find(p=>p.speaking)?.box??list.find(p=>!p.self)?.box??list[0]?.box;
+        el('tiles').classList.toggle('above',!!top);
         el('tiles').dataset.layout=list.length<=1?'grid':layout;
         for(const p of list){
             p.box.classList.toggle('lead',p.box===lead);
             p.box.classList.toggle('activeSpeaker',p.speaking);
         }
-    },[list,layout,focus]);
+    },[list,layout,focus,top]);
     return <>
         {list.map(p=>createPortal(<button className="quickVolume" aria-label={p.name+' '+t('音量','Volume')} onClick={()=>open(p.box)}>
             <img alt="" src="/assets/jitsi/sliders.svg"/>
@@ -124,16 +142,4 @@ export function Members(){
             {!p.self&&<MemberActions box={p.box} label={displayName(p.name)+' #'+key(p.box)}/>}
         </div>)}</>,el('mixRows'))}
     </>;
-}
-export function Overview(){
-    const t=useText();
-    const list=useRoom(s=>s.list);
-    return <dialog id="overviewPanel">
-        <h2>{t('会议概览','Meeting details')}</h2>
-        <p dir="auto" id="overviewName"/>
-        <p>{t('成员','Members')} {list.length}</p>
-        <Network/>
-        <p>{t('上栏显示本机本次入会时长。','The timer shows your current session.')}</p>
-        <button onClick={()=>dialog('overviewPanel').close()}>{t('完成','Done')}</button>
-    </dialog>;
 }

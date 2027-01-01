@@ -4,6 +4,8 @@ module.exports = async function streams() {
     const delay = ms=>new Promise(resolve=>setTimeout(resolve,ms));
     const pcs = [];
     const original = conference.setReceiverConstraints;
+    const mainPC=conference.getActivePeerConnection;
+    window.transportSamples={main:[],guest:[]};
     const guestPC = aux.getActivePeerConnection;
     let video;
     const participants = conference.getParticipants;
@@ -58,7 +60,15 @@ module.exports = async function streams() {
         await rx.setRemoteDescription(tx.localDescription);
         await rx.setLocalDescription(stereo(await rx.createAnswer()));
         await tx.setRemoteDescription(rx.localDescription);
-        if (room===aux) aux.getActivePeerConnection = ()=>({peerconnection:tx});
+        const history=window.transportSamples[room===aux?'guest':'main'];
+        const get=tx.getStats.bind(tx);
+        tx.getStats=async(...args)=>{
+            const report=await get(...args);
+            const row=[...report.values()].find(r=>r.type==='transport'&&r.dtlsState==='connected');
+            if(row)history.push([row.timestamp,row.bytesSent,row.bytesReceived]);
+            return report;
+        };
+        room.getActivePeerConnection=()=>({peerconnection:tx});
     }
     async function analyse(raw) {
         const reader = new MediaStreamTrackProcessor({track:raw}).readable.getReader();
@@ -189,6 +199,7 @@ module.exports = async function streams() {
         tiles.get('sample')?.remove();
         tiles.delete('sample');
         conference.setReceiverConstraints=original;
+        conference.getActivePeerConnection=mainPC;
         aux.getActivePeerConnection=guestPC;
         for (const pc of pcs) pc.close();
     }

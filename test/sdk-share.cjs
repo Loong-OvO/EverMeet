@@ -13,6 +13,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
         inbox[index] = '';
         return value;
     };
+    scenario.created=Date.now()-900000;
     await click('host');
     await click('joinNow');
     if (await js("$('trust').open")) await click('trustNow');
@@ -117,6 +118,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     await tap('mixButton');
     await shot('remote-mix');
     await tap('mixClose');
+    await require('./sdk-bar.cjs')({tap,wc,page,wait,shot,key,size});
     const {BrowserWindow} = require('electron');
     const watch = async id=>{
         await tap(id);
@@ -128,6 +130,8 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
         return window;
     };
     await key(wc,'W');
+    await shot('layout-menu',wc);
+    await tap('layout-speaker');
     assert.equal(await page("$('tiles').dataset.layout"),'speaker');
     await shot('speaker-share');
     const large = await watch('detach');
@@ -148,6 +152,8 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     await shot('meeting-chat',wc);
     await tap('mixButton');
     assert.ok(await page("!!$('chatPanel') && $('mixer').open && $('mixRows').querySelectorAll('input').length===2"));
+    await shot('sidebars',wc);
+    assert.ok(await page("!!$('chatPanel') && $('chatPanel').getBoundingClientRect().right<=$('tiles').getBoundingClientRect().left && $('tiles').getBoundingClientRect().right<=$('mixer').getBoundingClientRect().left"));
     assert.ok(await strip.ready());
     for(const target of [strip.wc,floating.webContents]){
         assert.ok(target.isAudioMuted());
@@ -183,7 +189,7 @@ module.exports = async function({win,key,view,js,page,wait,click,shot,size,scena
     members.sample('closed');
     console.log('MEMBER_VISIBILITY_OK');
     await key(wc,'W');
-    await key(wc,'W');
+    await tap('layout-grid');
     console.log('SDK_TWO_VIEWS_OK');
     await shot('rtp');
     await size(400,490);

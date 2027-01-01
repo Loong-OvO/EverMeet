@@ -95,6 +95,15 @@ module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
     await choose(1);
     await size(400,500);
     await shot('chat-private',wc);
+    await tap('mixButton');
+    await until("$('mixer').open&&!$('chatPanel')",'narrow members');
+    await shot('members-narrow',wc);
+    await tap('chatButton');
+    await until("!$('mixer').open&&$('chatEdit').textContent==='私聊草稿'",'narrow draft');
+    await tap('layout');
+    await key(wc,'Down');
+    await key(wc,'Enter');
+    await check("!$('barPopup')&&$('chatEdit').textContent==='私聊草稿'&&$('tiles').dataset.layout==='speaker'",'keyboard layout with chat');
     await page("conference.eventEmitter.emit(sdk.events.conference.CONNECTION_INTERRUPTED);void 0");
     await until("!!interrupted && !$('chatPanel') && $('chatButton').disabled",'chat paused');
     await page("conference.eventEmitter.emit(sdk.events.conference.CONNECTION_RESTORED);void 0");
@@ -138,7 +147,7 @@ module.exports=async function({view,page,js,wait,click,key,shot,size,scenario}){
     await size(748,600);
     await key(wc,'C');
     await until("!!$('chatPanel')",'chat shortcut');
-    await check("['exit','mixButton','audio','video'].every(id=>$(id).getBoundingClientRect().right<=$('chatPanel').getBoundingClientRect().left)",'toolbar inside meeting');
+    await check("$('chatPanel').getBoundingClientRect().left===0 && $('tiles').getBoundingClientRect().left>=$('chatPanel').getBoundingClientRect().right && ['exit','mixButton','audio','video'].every(id=>$(id).getBoundingClientRect().top>=$('chatPanel').getBoundingClientRect().bottom)",'toolbar inside meeting');
     await shot('chat-compact',wc);
     await key(wc,'Escape');
     await until("!$('chatPanel')",'chat dismissed');

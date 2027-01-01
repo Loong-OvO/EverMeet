@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const local = new Map(), remote = new Map(), tiles = new Map();
 const busy = new Set();
-let media, setup, connection, conference, joined = false, closed = false, clock;
+let media, setup, connection, conference, joined = false, closed = false, startedAt;
 let waiting = false, retry, watchdog, hostMode = false;
 let staged = false, attempting = false, resultTimer;
 const preferences = {};
@@ -68,7 +68,7 @@ client.handoff(async (action,code)=>{
         await devices();
         if (closed) return;
         staged = false;
-        window.meetingUI.ready(); media = mediaControls(setup); media.ready(); window.meetingUI.connectRoom(interaction);
+        window.meetingUI.ready(); media = mediaControls(setup); media.ready(); window.meetingUI.connectRoom(interaction,code);
         for (const participant of conference.getParticipants()) {
             for (const track of participant.getTracks()) addRemote(track);
         }
@@ -312,7 +312,6 @@ function finish(state,retiring=false) {
     stopWatching?.();
     notices?.dispose();
     joined = false;
-    clearInterval(clock);
     clearTimeout(retry);
     clearTimeout(watchdog);
     for (const kind of local.keys()) stop(kind);
@@ -482,6 +481,10 @@ function enter(room) {
     conference = room;
     const ev = sdk.events.conference;
     interaction=prepareInteraction(room,ev);
+    if(ev.CONFERENCE_CREATED_TIMESTAMP)room.on(ev.CONFERENCE_CREATED_TIMESTAMP,value=>{
+        const stamp=typeof value==='string' && /^\d{13}$/.test(value)?Number(value):value;
+        if(room===conference && Number.isSafeInteger(stamp) && stamp>=1e12 && stamp<=Date.now())startedAt??=stamp;
+    });
     stopWatching = watchConference(room,ev,notices);
     room.on(ev.CONFERENCE_FAILED,conferenceError);
     room.on(ev.KICKED,()=>{ if (!detached) finish('KICKED'); });
@@ -542,11 +545,6 @@ function enter(room) {
         $('settings').disabled = false;
         if (wasWaiting) $('audio').focus();
         if (!staged) devices();
-        const start = performance.now();
-        clock = setInterval(()=>{
-            const sec = Math.floor((performance.now()-start)/1000);
-            $('clock').textContent = wording('本机 ','You ')+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');
-        },1000);
     });
 }
 for (const kind of ['audio','video']) {
@@ -582,6 +580,12 @@ window.controls = {
         refreshLogin();
     },
     gain:(shared,value)=>media?.gain(shared,value),
+    summary:()=>({
+        room:setup.name,link:setup.origin+'/'+encodeURIComponent(setup.name),name:setup.nickname,
+        role:conference.getRole()==='moderator'?true:['participant','visitor'].includes(conference.getRole())?false:undefined,
+        connected:joined&&!interrupted&&!closed&&!detached&&!staged,start:startedAt,
+        p2p:conference.isP2PActive?.(),share:media?.summary()
+    }),
     connection:()=>joined&&!interrupted&&!closed&&!staged?conference.getActivePeerConnection()?.peerconnection:undefined,
     source:identifier=>{
         for (const [track,element] of remote) {
@@ -627,7 +631,7 @@ async function start() {
     watchConference = module.watchConference;
     staged = config.staged;
     Object.assign(preferences,config.devices);
-    $('overviewName').textContent = $('room').textContent = config.name;
+    $('room').textContent = config.name;
     $('room').title = config.origin;
     tile(null,config.nickname+'（我）');
     // This SDK release has no SILENT level. Remove its console transport so

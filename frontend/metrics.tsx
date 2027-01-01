@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useState} from 'react';
 import {create} from 'zustand';
 import {dialog,useText} from './state';
 
@@ -8,85 +8,56 @@ interface Sample {
     box?:HTMLElement; video:boolean; desktop:boolean; rate?:number; codec?:string;
     width?:number; height?:number; fps?:number;
 }
-interface Snapshot {down?:number;up?:number;estimate?:number;tracks:Sample[]}
-const empty:Snapshot={tracks:[]};
-const useStats=create<Snapshot>(()=>empty);
+interface Snapshot {down?:number;up?:number;tracks:Sample[]}
+const useStats=create<Snapshot>(()=>({tracks:[]}));
 const number=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)&&n>=0?n:undefined;
-export function useMeasure(){
-    useEffect(()=>{
-        let last:RTCPeerConnection|undefined;
-        let previous=new Map<string,Counter>();
-        let timer:number|undefined,revision=0;
-        const panels=['overviewPanel','mixer'].map(dialog);
-        async function sample(id:number){
-            const snapshot:Snapshot={tracks:[]};
-            try {
-                const pc=window.controls.connection();
-                if(!pc)throw Error();
-                const report=await pc.getStats();
-                if(id!==revision||pc!==window.controls.connection())return;
-                if(last!==pc)previous.clear();
-                last=pc;
-                const next=new Map<string,Counter>();
-                const down:number[]=[],up:number[]=[];
-                for(const r of report.values()){
-                    if(r.type==='transport'){
-                        const pair=report.get(r.selectedCandidatePairId);
-                        const bps=number(pair?.availableOutgoingBitrate);
-                        if(bps!==undefined)snapshot.estimate=Math.round(bps/1000);
+// The meeting counter owns the single main-connection sample. Only resolve
+// individual track identities while the member pane is open.
+export function trackMeter(){
+    let last:RTCPeerConnection|undefined;
+    let previous=new Map<string,Counter>();
+    return (pc?:RTCPeerConnection,report?:RTCStatsReport)=>{
+        const snapshot:Snapshot={tracks:[]};
+        const next=new Map<string,Counter>();
+        const down:number[]=[],up:number[]=[];
+        if(pc!==last)previous.clear();
+        last=pc;
+        if(pc&&report){
+            const members=dialog('mixer').open;
+            for(const r of report.values()){
+                const inbound=r.type==='inbound-rtp';
+                if(!inbound&&r.type!=='outbound-rtp')continue;
+                const bytes=number(inbound?r.bytesReceived:r.bytesSent);
+                const time=number(r.timestamp);
+                const old=previous.get(r.id);
+                let rate;
+                if(bytes!==undefined&&time!==undefined){
+                    next.set(r.id,{bytes,time});
+                    if(old&&time>old.time&&time-old.time<=5000&&bytes>=old.bytes){
+                        rate=(bytes-old.bytes)*8/(time-old.time);
+                        (inbound?down:up).push(rate);
                     }
-                    const inbound=r.type==='inbound-rtp';
-                    if(!inbound&&r.type!=='outbound-rtp')continue;
-                    const bytes=number(inbound?r.bytesReceived:r.bytesSent);
-                    const time=number(r.timestamp);
-                    const old=previous.get(r.id);
-                    let rate;
-                    if(bytes!==undefined&&time!==undefined){
-                        next.set(r.id,{bytes,time});
-                        if(old&&time>old.time&&bytes>=old.bytes){
-                            rate=(bytes-old.bytes)*8/(time-old.time);
-                            (inbound?down:up).push(rate);
-                        }
-                    }
-                    if(!inbound||typeof r.trackIdentifier!=='string')continue;
-                    const source=window.controls.source(r.trackIdentifier);
-                    if(!source)continue;
-                    const raw=report.get(r.codecId)?.mimeType;
-                    const codec=typeof raw==='string'?raw.match(/^(?:video|audio)\/(vp8|vp9|av1|h26[45]|opus|red|pcmu|pcma)$/i)?.[1]:undefined;
-                    snapshot.tracks.push({...source,video:r.kind==='video',rate,codec,
-                        width:number(r.frameWidth),height:number(r.frameHeight),fps:number(r.framesPerSecond)});
                 }
-                previous=next;
-                const sum=(values:number[])=>values.length?Math.round(values.reduce((a,b)=>a+b,0)):undefined;
-                snapshot.down=sum(down);snapshot.up=sum(up);
-            } catch { previous.clear(); }
-            finally {
-                if(id===revision){
-                    useStats.setState(snapshot,true);
-                    timer=window.setTimeout(()=>sample(id),1000);
-                }
+                if(!members||!inbound||typeof r.trackIdentifier!=='string')continue;
+                const source=window.controls.source(r.trackIdentifier);
+                if(!source)continue;
+                const raw=report.get(r.codecId)?.mimeType;
+                const codec=typeof raw==='string'?raw.match(/^(?:video|audio)\/(vp8|vp9|av1|h26[45]|opus|red|pcmu|pcma)$/i)?.[1]:undefined;
+                snapshot.tracks.push({...source,video:r.kind==='video',rate,codec,
+                    width:number(r.frameWidth),height:number(r.frameHeight),fps:number(r.framesPerSecond)});
             }
         }
-        function reset(){
-            window.clearTimeout(timer);revision++;previous.clear();last=undefined;
-            useStats.setState(empty,true);
-        }
-        function toggle(){
-            reset();
-            if(panels.some(p=>p.open))void sample(revision);
-        }
-        for(const panel of panels)panel.addEventListener('toggle',toggle);
-        return ()=>{reset();for(const panel of panels)panel.removeEventListener('toggle',toggle);};
-    },[]);
+        previous=next;
+        const sum=(values:number[])=>values.length?Math.round(values.reduce((a,b)=>a+b,0)):undefined;
+        snapshot.down=sum(down);snapshot.up=sum(up);
+        useStats.setState(snapshot,true);
+    };
 }
 const speed=(n?:number)=>n===undefined?'—':Math.round(n)+' kbps';
-export function Network(){
+export function MainRates(){
+    const {up,down}=useStats();
     const t=useText();
-    const {up,down,estimate}=useStats();
-    return <div id="networkStats">
-        <p>{t('主连接 RTP 实测','Main connection RTP')} ↑ {speed(up)}　↓ {speed(down)}</p>
-        <p>{t('上行带宽估计','Estimated uplink')} {speed(estimate)}</p>
-    </div>;
+    return <div className="statLine"><span>{t('主连接 RTP 实测','Main RTP')}</span><bdi>↑ {speed(up)}　↓ {speed(down)}</bdi></div>;
 }
 export function TrackStats({box}:{box:HTMLElement}){
     const t=useText();

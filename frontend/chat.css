@@ -27,19 +27,51 @@
 .chatTools {gap:3px}
 .chatTools button:not(.primary) {background:#383838}
 .chatTools button[aria-pressed=true] {background:#20457a}
-@media(min-width:681px){
-    body:has(#chatPanel) {padding-right:324px}
-    body:has(#chatPanel) .meeting-notices {right:340px}
-    body:has(#chatPanel) nav {max-width:100%;flex-wrap:wrap;justify-content:center}
+body:has(#meetingBar) {--rail:clamp(284px,28vw,332px);--top:var(--bar-height,40px);--bottom:0px;--left:0px;--right:0px}
+body.cinema:has(#meetingBar){--top:0px}
+body:has(#chatPanel){--left:var(--rail)}
+body:has(#mixer[open]){--right:var(--rail)}
+body:has(#chatPanel,#mixer[open]){--bottom:60px}
+#chatPanel,#mixer[open] {
+    position:fixed;top:var(--top);bottom:var(--bottom);width:var(--rail);height:auto;max-height:none;
+    background:#191919;z-index:5;border-radius:0;margin:0;padding:12px;overscroll-behavior:contain;
+    scrollbar-width:thin
 }
-@media(min-width:681px) and (max-width:920px){
-    body:has(#chatPanel) header {flex-wrap:wrap;gap:6px;padding:6px 10px}
-    body:has(#chatPanel) #tryHost {order:1;flex-basis:100%}
-    body.joined:not(.fixed):has(#chatPanel) nav {max-width:calc(100% - 324px);gap:4px;padding:4px}
-    body:has(#chatPanel) nav button {min-width:32px;padding:5px;height:38px}
+#chatPanel {left:0;right:auto;border:none;border-right:1px solid #363636}
+#mixer[open]{left:auto;right:0;border:none;border-left:1px solid #363636}
+#mixer>.row:first-child {position:sticky;top:-12px;background:#191919;z-index:1}
+#mixer h2{font-size:17px}
+#mixer .level {gap:4px}
+#mixer .level button {padding:4px 6px}
+#mixer output {white-space:nowrap}
+#tiles {margin-inline:var(--left) var(--right)}
+body:has(#mixer[open]) .meeting-notices{right:calc(var(--right) + 8px)}
+body:has(#chatPanel,#mixer[open]) nav {opacity:1!important;transform:none!important;pointer-events:auto!important}
+body.joined:not(.fixed):has(#chatPanel,#mixer[open]) nav {bottom:0;margin-bottom:2px}
+body.joined:not(.fixed):has(#chatPanel,#mixer[open]) #tiles{margin-bottom:var(--bottom)}
+#chatButton[aria-expanded=true],#mixButton[aria-expanded=true]{background:#20457a}
+@media(max-width:659px){
+    body:has(#meetingBar){--rail:100vw}
+    body:has(#mixer[open]) .meeting-notices {right:8px}
+    #chatPanel {gap:6px;padding:8px}
+    #chatPanel select{height:32px;padding:4px}
+    .chatEdit {min-height:36px;max-height:14dvh}
 }
-@media(max-width:680px){
-    #chatPanel {width:100%;gap:6px;padding:8px}
-    body:has(#chatPanel) nav {visibility:hidden}
+@media(max-width:470px){
+    body:has(#meetingBar) nav{gap:3px;padding:4px}
+    body:has(#meetingBar) nav button{padding:5px;min-width:32px;min-height:36px;height:38px}
+    #chatButton img{width:18px;height:18px}
+    #exit{font-size:0;gap:0}
 }
-@media(prefers-reduced-motion:no-preference){#chatPanel {animation:appear .16s ease-out}}
+@media(max-height:450px){#chatPanel{padding:5px;gap:3px}.chatEdit{min-height:32px;padding:2px}.composer{padding:2px}}
+@media(prefers-reduced-motion:no-preference){#chatPanel,#mixer[open] {animation:appear .16s ease-out}}
+@media(max-width:659px){
+    body:has(#mixer[open],#chatPanel) #tiles{display:none}
+    body:has(#mixer[open],#chatPanel):has(.meeting-notice) :is(#mixer[open],#chatPanel){bottom:calc(var(--bottom) + 46px)}
+    body:has(#mixer[open],#chatPanel) .meeting-notices{
+        right:8px;bottom:var(--bottom);width:calc(100% - 16px);max-height:46px;overflow:auto;
+        scrollbar-width:thin;pointer-events:auto;gap:0
+    }
+    body:has(#mixer[open],#chatPanel) .meeting-notice {flex:none;padding-block:10px;min-height:46px}
+    #chatPanel {overflow:auto}
+}

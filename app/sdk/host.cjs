@@ -1,4 +1,4 @@
-const { WebContentsView } = require('electron');
+const { WebContentsView,clipboard } = require('electron');
 const { randomUUID } = require('node:crypto');
 const { request, transport } = require('./transport.cjs');
 const path = require('node:path');
@@ -24,6 +24,7 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
     // The incumbent owns all media until the server admits a replacement.
     // There is no role assumption based on the return from the IdP.
     let active, pending, switching = false, ended = false, deadline;
+    let totals;
     let attempts = 0, host = target.mode==='host', retrying = false;
     function recover(call,manual) {
         if (ended || switching || active!==call || pending || !sites.has(target.origin)) return;
@@ -64,6 +65,8 @@ function open(panel,target,sites,done,fixture,observe=fixture?.observe) {
                 } else active.send('result',code);
             }
         },fixture,observe,staged,{
+            save(value){ if(call===active)totals=value; },
+            previous:()=>totals,
             recover(manual) { recover(call,manual); },
             begin(devices) {
                 if (ended || call !== active || pending || !sites.has(target.origin)) return;
@@ -133,7 +136,8 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
     const current = () => !signal.aborted && !panel.isDestroyed() && sites.has(target.origin);
     const size = () => {
         const [width,height] = panel.getContentSize();
-        view.setBounds({x:0,y:40,width,height:Math.max(0,height-40)});
+        view.setBounds({x:0,y:0,width,height});
+        view.webContents.send('sdk-full',panel.isFullScreen());
     };
     function send(action,code) {
         if (current() && view && !view.webContents.isDestroyed()) view.webContents.send('sdk-handoff',action,code);
@@ -141,6 +145,8 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
     function attach() {
         panel.contentView.addChildView(view);
         panel.on('resize',size);
+        panel.on('enter-full-screen',size);
+        panel.on('leave-full-screen',size);
         size();
     }
     function close(message,code) {
@@ -154,6 +160,8 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         status.end(code);
         abort.abort();
         panel.off('resize',size);
+        panel.off('enter-full-screen',size);
+        panel.off('leave-full-screen',size);
         if (view) {
             if (!panel.isDestroyed() && !staged) panel.contentView.removeChildView(view);
             const wc = view.webContents;
@@ -307,6 +315,15 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
             else requested.delete(kind);
             return true;
         });
+        wc.ipc.handle('sdk-invite',async event=>{
+            if(!trusted(event.senderFrame)||!ready||staged||leaving||!view.getVisible()||!wc.isFocused())return false;
+            await clipboard.writeText(target.origin+'/'+encodeURIComponent(name));
+            return true;
+        });
+        wc.ipc.on('sdk-checkpoint',(event,value)=>{
+            if(trusted(event.senderFrame)&&ready&&!staged&&Array.isArray(value)&&value.length===5
+                &&value.every(n=>Number.isFinite(n)&&n>=-1&&n<=Number.MAX_SAFE_INTEGER))handoff.save(value);
+        });
         wc.ipc.handle('sdk-start',event => {
             if (!trusted(event.senderFrame) || initialized) return;
             initialized = true;
@@ -379,7 +396,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         else wc.setAudioMuted(true);
         unbind = bindNotifications(panel,view,trusted,fixture?.Native);
         await wc.loadURL(entry);
-        if (current() && !staged) wc.focus();
+        if (current() && !staged) { size(); wc.focus(); }
     }
     Promise.resolve().then(start).catch(failed);
     function resume() {
@@ -394,7 +411,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
         staged = false;
         attach();
         view.webContents.setAudioMuted(false);
-        send('activate');
+        send('activate',handoff.previous());
         view.webContents.focus();
         panel.webContents.send('sdk-joined');
     }

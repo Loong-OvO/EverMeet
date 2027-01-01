@@ -170,7 +170,13 @@ function mediaControls(config) {
         members.update(floating);
         window.meetingUI.people(list);
     }
-    function mixOpen(){ mix(); $('mixer').showModal(); }
+    function mixOpen(){
+        const panel=$('mixer');
+        if(panel.open)return panel.close();
+        mix();
+        panel.show();
+        $('mixClose').focus();
+    }
     function state() {
         const live = !!current;
         $('liveStop').hidden = $('shareLive').hidden = !live;
@@ -578,6 +584,11 @@ function mediaControls(config) {
     }
     function ready() { subscriptions(); roster(); }
     function dispose() { disposed=true; members.dispose(); observer.disconnect(); viewer.close(); stop(); }
-    return {gain,openShare,begin,mixOpen,roster,ready,regroup,watch,unwatch,own,auxiliary:id=>own(id)||Object.hasOwn(owners(),id),microphone,stop,dispose,
+    function summary(){
+        if (!current?.published) return;
+        return {key:current,guest:current.guest,sending:!!(current.audioActive||current.videoActive),
+            pc:current.guest?current.room.getActivePeerConnection()?.peerconnection:undefined};
+    }
+    return {summary,gain,openShare,begin,mixOpen,roster,ready,regroup,watch,unwatch,own,auxiliary:id=>own(id)||Object.hasOwn(owners(),id),microphone,stop,dispose,
         get active(){return !!current;},get regular(){return current && !current.guest;}};
 }

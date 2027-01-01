@@ -85,6 +85,7 @@ module.exports = async (win,view) => {
     }
     if (process.argv.includes('--step=moderation')) return require('./sdk-moderation.cjs')({view,page,js,wait,click,key,shot,size,scenario});
     if (process.argv.includes('--step=chat')) return require('./sdk-chat.cjs')({host,view,page,js,wait,click,key,shot,size,scenario});
+    if (process.argv.includes("--step=bar")) return require("./sdk-native-bar.cjs")({win,view,page,js,click,wait,size,key,output});
     if (process.argv.includes("--step=media")) return require("./sdk-share.cjs")({win,host,view,js,page,wait,click,key,shot,size,scenario});
     if (process.argv.includes('--step=wait')) {
         return require('./sdk-wait.cjs')({win,view,js,page,click,key,wait,shot,size,scenario});
@@ -198,6 +199,8 @@ module.exports = async (win,view) => {
     await page("window.originalTiles=[...document.querySelectorAll('#tiles video')];window.originalRoom=conference;void 0");
     for (const layout of ['speaker','single','grid']) {
         await key(view(),'W');
+        assert.ok(await page("$('layout-grid').getBoundingClientRect().top>$('layout').getBoundingClientRect().bottom"));
+        await click('layout-'+layout,view());
         assert.equal(await page("$('tiles').dataset.layout"),layout);
         await shot('layout-'+layout);
     }
@@ -226,11 +229,27 @@ module.exports = async (win,view) => {
     assert.ok(await page("!$('mixer').open && originalRoom===conference && originalTiles.length===2 && originalTiles.every(t=>t.isConnected&&t.srcObject.active)"));
     console.log('LAYOUT_STABLE_OK');
     await click('overview',view());
+    assert.ok(await page("$('barPopup').textContent.includes('https://meet.invalid/Study')"));
+    await shot('meeting');
+    await click('duration',view());
+    assert.ok(await page("$('barPopup').textContent.includes('全会时长') && $('barPopup').textContent.includes('未知')"));
+    await shot('duration');
+    await click('network',view());
     await wait(()=>page("/[1-9]\\d* kbps/.test($('networkStats').textContent)"),'measured network');
     await shot('network');
     await key(view(),'Escape');
     await size(400,490);
     await shot('07-received-narrow');
+    await click('network',view());
+    await shot('narrow-network');
+    await key(view(),'Escape');
+    assert.ok(await page("document.activeElement===$('network')&&!$('barPopup')"));
+    await click('layout',view());
+    await shot('narrow-layout');
+    await click('layout-top',view());
+    assert.ok(await page("document.querySelector('#tiles .lead').getBoundingClientRect().top>document.querySelector('#tiles section:not(.lead)').getBoundingClientRect().top"));
+    await click('layout',view());
+    await click('layout-grid',view());
     await click('pin',view());
     assert.ok(await page("$('tiles').getBoundingClientRect().bottom <= bar.getBoundingClientRect().top"));
     await shot('07-pinned');
@@ -390,7 +409,7 @@ module.exports.fixture = {
         const xml = body.toString();
         if (!xml.includes(' sid=') && !xml.includes('to="'+expected+'"')) scenario.wrongDomain = true;
         const reply = await require('./sdk-bosh.cjs')(body,signal,{
-            route:scenario.route,authRejected:scenario.authRejected, moderator:token && scenario.moderator,
+            created:scenario.created,route:scenario.route,authRejected:scenario.authRejected, moderator:token && scenario.moderator,
             block(iq) {
                 scenario.attempts.push(Date.now());
                 const attr = iq.match(/ token="([^"]+)"/)?.[1];

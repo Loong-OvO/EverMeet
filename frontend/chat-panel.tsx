@@ -56,7 +56,29 @@ export function ChatPanel(){
     const {timeline,open,peer,contacts,enabled,publicAllowed,privateAllowed,error}=useChat();
     const t=useText();
     const [clearing,setClearing]=useState(false);
-    const narrow=useMediaQuery('(max-width:680px)');
+    const narrow=useMediaQuery('(max-width:899px)');
+    useLayoutEffect(()=>{
+        const panel=el<HTMLDialogElement>('mixer');
+        const button=el('mixButton');
+        if(narrow&&open&&panel.open)panel.close();
+        function toggle(){
+            button.setAttribute('aria-expanded',String(panel.open));
+            if(narrow&&panel.open)useChat.setState({open:false});
+        }
+        function escape(e:KeyboardEvent){
+            if(e.key!=='Escape'||e.isComposing||document.querySelector('dialog:modal,#barPopup'))return;
+            if(panel.open){
+                panel.close();
+                button.focus();
+            }else if(open)close();
+        }
+        panel.addEventListener('toggle',toggle);
+        window.addEventListener('keydown',escape);
+        return ()=>{
+            panel.removeEventListener('toggle',toggle);
+            window.removeEventListener('keydown',escape);
+        };
+    },[open,narrow]);
     const log=useRef<HTMLDivElement>(null);
     const follow=useRef(true);
     const [bottom,setBottom]=useState(true);
@@ -77,7 +99,7 @@ export function ChatPanel(){
         box.scrollTop=box.scrollHeight;
         follow.current=true;
         setBottom(true);
-        if(!document.hidden && !document.querySelector('dialog[open]'))readChat(peer);
+        if(!document.hidden && !document.querySelector('dialog:modal'))readChat(peer);
     }
     useLayoutEffect(()=>{
         setClearing(false);
@@ -107,14 +129,6 @@ export function ChatPanel(){
     }
     return <aside id="chatPanel" aria-label={t('聊天','Chat')} onCopy={guard} onCut={guard}
         onDragStart={e=>e.preventDefault()} onKeyDown={e=>{
-            if(narrow && e.key==='Tab'){
-                const targets=e.currentTarget.querySelectorAll<HTMLElement>('button:enabled, select:enabled, [tabindex="0"], [contenteditable="true"]');
-                const first=targets[0],last=targets[targets.length-1];
-                if(e.shiftKey?document.activeElement===first:document.activeElement===last){
-                    e.preventDefault();
-                    (e.shiftKey?last:first)?.focus();
-                }
-            }
             if(e.key==='Escape'&&!e.nativeEvent.isComposing){e.stopPropagation();close();}
         }}>
         <div className="chatTop">
@@ -139,7 +153,7 @@ export function ChatPanel(){
                 const box=e.currentTarget;
                 follow.current=box.scrollHeight-box.scrollTop-box.clientHeight<12;
                 setBottom(follow.current);
-                if(follow.current&&!document.hidden&&!document.querySelector('dialog[open]'))readChat(peer);
+                if(follow.current&&!document.hidden&&!document.querySelector('dialog:modal'))readChat(peer);
             }}>
             {!rows.length&&<p className="chatEvent">{t('暂无消息','No messages yet')}</p>}
             {rows.map(item=><Entry key={item.key} item={item} mine={item.sender===timeline.self}/>)}
