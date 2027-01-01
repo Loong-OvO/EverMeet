@@ -149,6 +149,8 @@ export function MeetingBar(){
         (box.querySelector<HTMLButtonElement>('[aria-checked=true]')??el('barClose')).focus();
         return ()=>observer.disconnect();
     },[panel]);
+    const compact=t('小窗','Mini');
+    const tip=t('小窗，进入成员悬浮窗','Mini mode, float members');
     const labels={overview:t('会议详情','Meeting details'),network:t('网络状态','Network'),duration:t('会议时长','Duration'),layout};
     const button=(id:Panel,child:ReactNode)=><button id={id} title={labels[id]} aria-label={labels[id]}
         data-panel disabled={!meeting} aria-expanded={panel===id} onClick={()=>panel===id?close():set(id)}>{child}</button>;
@@ -162,6 +164,9 @@ export function MeetingBar(){
                 {button('duration',<time id="clock">{meeting?(meeting.start?clock(Math.max(0,Date.now()-meeting.start)):t('本机 ','You ')+clock(joined)):''}</time>)}
                 {button('network',<span className={'signal '+main?.status}/>)}
                 {button('layout',<svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" fill="currentColor"><path d="M1 1h8v8H1zm10 0h8v8h-8zM1 11h8v8H1zm10 0h8v8h-8z"/></svg>)}
+                <button id="compactMembers" title={tip} aria-label={tip} disabled={!meeting?.connected}>
+                    <img src="/assets/jitsi/pip.svg" alt=""/><span>{compact}</span>
+                </button>
                 <button className="plain" id="tryHost" hidden>{t('尝试主持人登录','Try host sign-in')}</button>
                 <button id="liveStop" onClick={()=>window.controls.stop()} className="danger" hidden>{t('停止共享','Stop sharing')}</button>
             </div>

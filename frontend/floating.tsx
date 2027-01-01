@@ -13,7 +13,7 @@ interface Snapshot {
 }
 const useView=create<Snapshot>(()=>({people:[],audio:false,video:false,lockAudio:true,lockVideo:true,en:false,revision:0}));
 type Layout='group'|'strip'|'speaker';
-type Command='audioOn'|'audioOff'|'videoOn'|'videoOff'|'back'|'close'|'grid'|'gridTools'|'strip'|'stripTools';
+type Command='ready'|'audioOn'|'audioOff'|'videoOn'|'videoOff'|'back'|'close'|'grid'|'gridTools'|'strip'|'stripTools';
 const id=(n:unknown)=>Number.isSafeInteger(n)&&(n as number)>0;
 function valid(s:Snapshot){
     return s&&id(s.revision)&&Array.isArray(s.people)&&s.people.length<=32&&
@@ -60,6 +60,11 @@ function mount(port:MessagePort,token:string){
         useLayoutEffect(()=>{
             sources=keys;revision=s.revision;demand();
         },[keys.join(','),s.revision]);
+        useEffect(()=>{
+            // A loaded document alone cannot take over the meeting. Acknowledge
+            // the first validated roster only after React mounted the controls.
+            if(s.revision>0)command('ready');
+        },[s.revision>0]);
         useLayoutEffect(()=>{
             command(hasVideo?tools?'gridTools':'grid':tools?'stripTools':'strip');
         },[hasVideo,tools]);

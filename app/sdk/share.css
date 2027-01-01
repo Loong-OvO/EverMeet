@@ -98,7 +98,7 @@
 .signal.offline {background:#ff737f}
 .signal.stale {background:#ffcb92}
 #barPopup {
-    position:fixed;z-index:620;width:min(356px,100vw - 16px);max-height:calc(100dvh - var(--bar-height) - 20px);
+    position:fixed;z-index:620;width:min(356px,100vw - 16px);max-height:calc(100dvh - var(--bar-height) - 80px);
     overflow:auto;scrollbar-width:thin;padding:12px 14px;background:#202020;border:1px solid #484848;
     border-radius:10px;box-shadow:0 5px 18px #0003;font-variant-numeric:tabular-nums;overscroll-behavior:contain
 }
@@ -142,15 +142,20 @@ body.cinema:has(#meetingBar:not(.asleep)) :is(#chatPanel,#mixer[open]){top:var(-
     #meetingBar .brand{margin:0}
 }
 @media(max-width:370px){
-    #meetingBar #meetingSummary button{padding-inline:4px}
+    #meetingBar #meetingSummary button{padding-inline:3px}
     #meetingBar #tryHost{font-size:12px;max-width:118px}
-    #meetingBar #overview {min-width:28px}
+    #meetingBar #meetingSummary #overview {min-width:24px}
+    #meetingBar #meetingSummary #liveStop {font-size:12px}
     #meetingBar .brand b{display:none}
 }
 @media(max-height:590px){
     #barPopup {padding:8px 12px}
-    #barPopup .statLine{padding:1px 0;line-height:18px}
+    #barPopup .statLine{padding:0;line-height:17px;font-size:13px}
     #barPopup hr{margin:4px 0}
     #barPopup h3{margin:3px 32px 6px 0}
     #barPopup .route{margin-top:4px}
+}
+#meetingBar #compactMembers {gap:5px}
+@media(max-width:760px){
+    #compactMembers span {display:none}
 }

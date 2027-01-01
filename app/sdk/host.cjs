@@ -343,7 +343,7 @@ function connect(panel,target,sites,done,fixture,observe,staged,handoff) {
             if (!trusted(event.senderFrame)) return;
             if (['NETWORK','leaving','retired','retiringTransport'].includes(value)){
                 offline=true;
-                closeMembers();
+                closeMembers(value!=='NETWORK');
             } else if(value==='RESTORED')offline=false;
             if (value==='leaving' || value==='retired') {
                 leaving=true;

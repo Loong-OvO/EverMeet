@@ -33,6 +33,7 @@ set -eu
 test "$DISPLAY" = :173
 test "$WAYLAND_DISPLAY" = wayland-0
 export PLUS_VIRTUAL_X11=yes
+ulimit -c 0
 if test "$PLUS_BARS_RTC" = sdk; then
     set -- . --offline-sdk --step=bar
 elif test "$PLUS_NOTICE_TEST" = 1; then

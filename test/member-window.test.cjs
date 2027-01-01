@@ -8,6 +8,9 @@ test('only commands from the current local member window and generation pass',()
     const event={sender:page,senderFrame:page.mainFrame};
     const allow=(e=event,id='current',action='audioOff')=>authorize(e,page,'current',id,action);
     assert.ok(allow());
+    assert.ok(allow(event,'current','ready'));
+    assert.ok(!allow(event,'old','ready'));
+    assert.ok(!allow({...event,senderFrame:{url}},'current','ready'));
     assert.ok(!allow(event,'old'));
     assert.ok(!allow(event,'current','share'));
     assert.ok(!allow(event,'current',{}));
@@ -24,7 +27,7 @@ test('only requested video is cloned, old generations and arbitrary port data ca
     let connect,command,user,opened,closed=0,devices=0,snapshot;
     const el={setAttribute(){},close(){}};
     const context={
-        $:()=>el, window:{addEventListener:(_name,fn)=>{connect=fn;},controls:{audio(){devices++;}}},
+        $:()=>el, window:{addEventListener:(_name,fn)=>{connect=fn;},removeEventListener(){},controls:{audio(){devices++;}}},
         document:{documentElement:{lang:'zh-CN'}},location:{origin:'https://sdk.invalid'},
         client:{view:fn=>{command=fn;},members:async(id,open)=>{if(open)opened=id;else closed++;return true;}},
         crypto:{randomUUID:()=>String(++user)},performance,joined:true,detached:false,interrupted:false,staged:false,closed:false,
@@ -60,4 +63,9 @@ test('only requested video is cloned, old generations and arbitrary port data ca
     assert.equal(closed,1);
     assert.equal(devices,0);
     assert.ok(!member.shows('item-v0'));
+    await el.onclick({isTrusted:true});
+    assert.equal(opened,'2');
+    context.closed=true;
+    member.dispose();
+    assert.equal(closed,1,'leave must not request an ordinary close and restore the stale window');
 });

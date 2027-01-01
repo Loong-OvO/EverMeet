@@ -37,6 +37,7 @@ module.exports=async function({tap,wc,page,wait,shot,key,size}){
     await tap('network');
     await tap('switchNetwork');
     await shot('sdk-narrow',wc);
+    assert.ok(await page("$('barPopup').getBoundingClientRect().bottom<=document.querySelector('nav').getBoundingClientRect().top"),'network clear of controls');
     await key(wc,'Escape');
     await size(1024,720);
 };

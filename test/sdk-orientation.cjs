@@ -13,7 +13,9 @@ module.exports = async function verify({page,view,size,wait,shot}) {
                     if (!v.videoWidth) return;
                     const r = v.getBoundingClientRect();
                     const width = Math.min(r.width,r.height*v.videoWidth/v.videoHeight);
-                    return [r.x+r.width/2,r.y+r.height/2-width*.135,width];
+                    // Sample below the text, clear of both watch controls
+                    // (always shown on touch screens) and the bottom bar.
+                    return [r.x+r.width/2,r.y+r.height/2+width*.08,width];
                 })()`);
                 if (!box) return false;
                 const image = await view().capturePage();
